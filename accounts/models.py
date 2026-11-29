@@ -4,6 +4,22 @@ from django.db.models.signals import post_save
 from django.dispatch import receiver
 
 
+class QRLoginChallenge(models.Model):
+    """A short-lived approval bound to the browser that requested it."""
+
+    browser_digest = models.CharField(max_length=64, unique=True)
+    token_digest = models.CharField(max_length=64, unique=True)
+    expires_at = models.DateTimeField(db_index=True)
+    approved_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='+',
+    )
+    approved_auth_hash = models.CharField(max_length=64, blank=True)
+
+
 class UserProfile(models.Model):
     """
     Extended profile for Django's built-in User model.

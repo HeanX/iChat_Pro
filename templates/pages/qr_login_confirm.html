@@ -1,0 +1,27 @@
+{% extends 'base_auth.html' %}
+
+{% block title %}确认扫码登录 - iChat Pro{% endblock %}
+{% block auth_wrapper_class %}auth-wrapper-login{% endblock %}
+{% block auth_card_class %}auth-card-login{% endblock %}
+
+{% block auth_card %}
+<section class="login-form-panel qr-confirmation" aria-labelledby="qr-confirmation-title">
+  {% if state == 'confirm' %}
+    <h1 class="auth-section-title" id="qr-confirmation-title">确认扫码登录</h1>
+    <p class="auth-section-sub">账号 <strong>{{ request.user.get_username }}</strong> 将登录到显示此核对码的设备。</p>
+    <p class="qr-confirmation-code" id="qr-confirmation-code">{{ code }}</p>
+    <p class="auth-section-sub">请确认这是你正在使用的登录页面，且两端的核对码一致。</p>
+    <form method="post" class="qr-confirmation-actions">
+      {% csrf_token %}
+      <button type="submit" class="auth-submit" id="qr-confirm-submit">确认登录</button>
+      <a class="login-help-link" href="{% url 'index' %}">取消</a>
+    </form>
+  {% elif state == 'approved' %}
+    <h1 class="auth-section-title" id="qr-confirmation-title">已确认登录</h1>
+    <p class="auth-section-sub">请返回刚才的设备，登录页会自动进入聊天。</p>
+  {% else %}
+    <h1 class="auth-section-title" id="qr-confirmation-title">二维码已失效</h1>
+    <p class="auth-section-sub">请在需要登录的设备上刷新二维码，再用手机扫描。</p>
+  {% endif %}
+</section>
+{% endblock %}

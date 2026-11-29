@@ -1,5 +1,6 @@
 Django==6.0.5
 Pillow==11.3.0
+qrcode==8.2
 channels[daphne]==4.3.2
 channels-redis==4.3.0
 asgiref==3.11.1

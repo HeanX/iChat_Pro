@@ -1,10 +1,13 @@
 from django.urls import path
 
-from . import views
+from . import qr_login, views
 
 urlpatterns = [
     # Auth
     path('login/', views.login_view, name='login'),
+    path('login/qr/start/', qr_login.start, name='qr-login-start'),
+    path('login/qr/status/', qr_login.status, name='qr-login-status'),
+    path('login/qr/confirm/<str:token>/', qr_login.confirm, name='qr-login-confirm'),
     path('register/', views.register_view, name='register'),
     path('logout/', views.logout_view, name='logout'),
 

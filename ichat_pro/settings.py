@@ -12,6 +12,7 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
 
@@ -211,6 +212,30 @@ AUTH_PASSWORD_VALIDATORS = [
         'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator',
     },
 ]
+
+
+# The production application submits to the loopback Postfix listener.
+EMAIL_BACKEND = os.environ.get(
+    'DJANGO_EMAIL_BACKEND',
+    'django.core.mail.backends.console.EmailBackend' if DEBUG else 'django.core.mail.backends.smtp.EmailBackend',
+)
+EMAIL_HOST = os.environ.get('DJANGO_EMAIL_HOST', '127.0.0.1')
+EMAIL_PORT = int(os.environ.get('DJANGO_EMAIL_PORT', '25'))
+EMAIL_TIMEOUT = 10
+DEFAULT_FROM_EMAIL = os.environ.get('DJANGO_EMAIL_FROM', 'iChat Pro <no-reply@localhost>')
+EMAIL_LINK_ORIGIN = os.environ.get('DJANGO_EMAIL_LINK_ORIGIN', '').rstrip('/')
+if EMAIL_LINK_ORIGIN:
+    _EMAIL_ORIGIN = urlsplit(EMAIL_LINK_ORIGIN)
+    if (
+        _EMAIL_ORIGIN.scheme not in ({'http', 'https'} if DEBUG else {'https'})
+        or not _EMAIL_ORIGIN.hostname
+        or _EMAIL_ORIGIN.username is not None
+        or _EMAIL_ORIGIN.path
+        or _EMAIL_ORIGIN.query
+        or _EMAIL_ORIGIN.fragment
+    ):
+        raise ImproperlyConfigured('DJANGO_EMAIL_LINK_ORIGIN must be a public origin with no path.')
+PASSWORD_RESET_TIMEOUT = 30 * 60
 
 
 # Internationalization

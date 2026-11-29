@@ -296,6 +296,26 @@
   cursor: pointer;
 }
 
+.auth-input.auth-input-plain {
+  padding-inline: 12px;
+}
+
+.auth-code-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.auth-code-row .auth-demo-btn {
+  white-space: nowrap;
+}
+
+.auth-code-status {
+  margin: 8px 0 0;
+  font-size: 0.875rem;
+}
+
 .auth-forgot {
   font-size: 0.78rem;
   color: var(--color-text-secondary);

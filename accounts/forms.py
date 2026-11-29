@@ -1,17 +1,42 @@
 import re
+from urllib.parse import urlsplit
 
 from django import forms
-from django.contrib.auth.forms import UserCreationForm
+from django.conf import settings
+from django.contrib.auth.forms import PasswordResetForm, UserCreationForm
 from django.contrib.auth.models import User
 
 from .models import UserProfile
 
 
-class RegistrationForm(UserCreationForm):
+def normalize_email(email):
+    return email.strip().lower()
+
+
+class EmailAddressForm(forms.Form):
+    email = forms.EmailField(max_length=254)
+
+    def clean_email(self):
+        return normalize_email(self.cleaned_data['email'])
+
+
+class EmailCodeForm(forms.Form):
+    code = forms.RegexField(
+        regex=r'\A[0-9]{6}\Z',
+        max_length=6,
+        error_messages={
+            'required': '请输入邮箱验证码。',
+            'invalid': '请输入六位数字验证码。',
+        },
+    )
+
+
+class RegistrationForm(UserCreationForm, EmailCodeForm):
     """Custom registration form with enhanced validation."""
 
     email = forms.EmailField(
         required=True,
+        max_length=254,
         error_messages={
             'required': 'Email address is required.',
             'invalid': 'Please enter a valid email address.',
@@ -50,9 +75,11 @@ class RegistrationForm(UserCreationForm):
         return username
 
     def clean_email(self):
-        email = self.cleaned_data.get('email', '').strip().lower()
-
-        if User.objects.filter(email__iexact=email).exists():
+        email = normalize_email(self.cleaned_data['email'])
+        if (
+            User.objects.filter(email__iexact=email).exists()
+            or UserProfile.objects.filter(verified_email=email).exists()
+        ):
             raise forms.ValidationError(
                 'A user with that email address already exists.',
             )
@@ -94,6 +121,20 @@ class RegistrationForm(UserCreationForm):
         profile.user_type = user_type
         profile.save()
         return user
+
+
+class VerifiedPasswordResetForm(PasswordResetForm):
+    def get_users(self, email):
+        for user in super().get_users(email):
+            profile = getattr(user, 'profile', None)
+            if profile and profile.verified_email == normalize_email(email):
+                yield user
+
+    def save(self, **kwargs):
+        if settings.EMAIL_LINK_ORIGIN:
+            origin = urlsplit(settings.EMAIL_LINK_ORIGIN)
+            kwargs.update(domain_override=origin.netloc, use_https=origin.scheme == 'https')
+        return super().save(**kwargs)
 
 
 class ProfileForm(forms.ModelForm):

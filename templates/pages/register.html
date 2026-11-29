@@ -56,6 +56,7 @@
           class="auth-input"
           placeholder="e.g. bob_alice"
           autocomplete="username"
+          value="{{ form.username.value|default:'' }}"
           required
         >
       </div>
@@ -75,10 +76,15 @@
           class="auth-input"
           placeholder="e.g. bob@example.com"
           autocomplete="email"
+          value="{{ form.email.value|default:'' }}"
+          maxlength="254"
           required
         >
       </div>
     </div>
+
+    {% url 'register-email-code' as email_code_url %}
+    {% include 'components/email_code_field.html' %}
 
     <!-- Identity Type Selection (User / Agent / Bot) -->
     <div class="auth-field">
@@ -178,7 +184,7 @@
     <div class="auth-agreement">
       <input type="checkbox" id="terms" required>
       <label for="terms">
-        我了解并接受隐私政策。丢失密码将无法找回消息（不支持密码恢复）。
+        我了解并接受隐私政策。解密历史消息需要原设备上的端到端加密密钥或对应备份。
       </label>
     </div>
 
@@ -207,6 +213,7 @@
 {% endblock %}
 
 {% block extra_js %}
+<script src="{% static 'js/email-code.js' %}" defer></script>
 <script nonce="{{ request.csp_nonce }}">
   // --- Password visibility toggle ---
   function togglePw(fieldId, iconId) {

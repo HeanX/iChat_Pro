@@ -13,7 +13,7 @@ from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.models import User
-from django.db import models, transaction
+from django.db import IntegrityError, models, transaction
 from django.core.files.base import ContentFile
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -25,6 +25,7 @@ from django.views.decorators.http import require_GET, require_POST, require_http
 
 from chat.models import Conversation, ConversationMember as ChatMember
 
+from .email_auth import INVALID_CODE, REGISTRATION, consume_email_code
 from .forms import ProfileForm, RegistrationForm
 from .models import (
     Contact,
@@ -111,6 +112,7 @@ def _ensure_single_conversation(user, peer):
     return conversation, True
 
 
+@never_cache
 def register_view(request):
     if request.user.is_authenticated:
         return redirect('index')
@@ -118,20 +120,25 @@ def register_view(request):
     if request.method == 'POST':
         form = RegistrationForm(request.POST)
         if form.is_valid():
-            user = form.save()
-            user.email = request.POST.get('email', '').strip()
-            user.save(update_fields=['email'])
-            login(request, user)
-            messages.success(
-                request,
-                'Registration successful! Welcome to iChat Pro.',
-            )
-            return redirect('index')
-
-        # Collect field-level errors for display
-        for field, errors in form.errors.items():
-            for error in errors:
-                messages.error(request, error)
+            email = form.cleaned_data['email']
+            user = None
+            try:
+                with transaction.atomic():
+                    if consume_email_code(email, REGISTRATION, form.cleaned_data['code']):
+                        user = form.save()
+                        UserProfile.objects.filter(user=user).update(verified_email=email)
+                    else:
+                        form.add_error('code', INVALID_CODE)
+            except IntegrityError:
+                user = None
+                form.add_error(None, '账号信息已被占用，请检查后重试。')
+            if user is not None:
+                login(request, user)
+                messages.success(
+                    request,
+                    'Registration successful! Welcome to iChat Pro.',
+                )
+                return redirect('index')
     else:
         form = RegistrationForm()
 

@@ -214,3 +214,28 @@ SMOKE_PASSWORD=<与上面 set_password 相同的强随机密码>
 - **回滚到 #204 之前的版本**：目标树没有 `deploy/smoke.sh`，门禁打印 WARNING 并记 `smoke=skipped-no-script`，**不会**让回滚失败。
 - **紧急例外**：若登录链路已确认损坏、需要先发布修复，可在该次发布前 `export ICHAT_SKIP_SMOKE=1`。这会把 `smoke=skipped` 明确写进 `DEPLOYMENTS.log`，属于可追溯的例外，**不是常规路径**。
 - 缺 `SMOKE_USERNAME`/`SMOKE_PASSWORD` 时 deploy.sh **直接失败**（不会跳过），这是刻意设计：没有冒烟证据的发布不允许静默通过。
+
+## 8. 注册和找回密码邮件
+
+Django 把验证码和重置链接提交给本机 Postfix。Postfix 排队并经 STARTTLS 连接东京 SES 的 `email-smtp.ap-northeast-1.amazonaws.com:587`。Postfix 监听 `127.0.0.1:25`。发件地址为 `no-reply@notify.20060810.xyz`。
+
+### 发件域验证
+
+以下 Easy DKIM 记录已发布到 Spaceship 的 `20060810.xyz` 区域。第一列是相对记录名。两台 Spaceship 权威服务器均返回预期的 CNAME。东京 SES 已确认发件域通过验证，2048 位 DKIM 配置成功。
+
+```dns
+nkn5t33x3q2d5q7oosz3ydfpbu6r4esi._domainkey.notify  CNAME  nkn5t33x3q2d5q7oosz3ydfpbu6r4esi.dkim.amazonses.com
+gjr5mrjtxa5pkj7a6kb6d3ypcdr2bumt._domainkey.notify  CNAME  gjr5mrjtxa5pkj7a6kb6d3ypcdr2bumt.dkim.amazonses.com
+3tnuyx46favu5dfob23m6xteqzbmrtsq._domainkey.notify  CNAME  3tnuyx46favu5dfob23m6xteqzbmrtsq.dkim.amazonses.com
+```
+
+SES 仍处于沙盒时，测试收件地址须已验证。向其他用户发信前，以 Transactional 类型申请东京区域的生产访问。站点地址为 `https://chat.20060810.xyz:8443`。[SES 生产访问文档](https://docs.aws.amazon.com/ses/latest/dg/request-production-access.html)
+
+东京 SES 的账户级抑制已启用硬退信和投诉两种原因。遇到收不到邮件的反馈时，先按收件地址查 SES 抑制列表，再在账户控制面板查看退信率和投诉率。保留有硬退信或投诉的抑制项，待收件地址纠正或有效性重新确认后再评估解除。[SES 抑制列表说明](https://docs.aws.amazon.com/ses/latest/dg/sending-email-suppression-list.html)
+
+### 中继和上线验证
+
+1. 为中继创建专用 IAM 身份。为 `notify.20060810.xyz` 授权 `ses:SendRawEmail`，通过 `ses:FromAddress` 将发件地址限定为 `no-reply@notify.20060810.xyz`。将东京 SES SMTP 凭据写入 root 专用的 `/etc/postfix/sasl_passwd`。条目以 `[email-smtp.ap-northeast-1.amazonaws.com]:587` 为键，执行 `sudo postmap hash:/etc/postfix/sasl_passwd`。原文件和生成的 `.db` 权限均设为 `0600`。[SES IAM 权限说明](https://docs.aws.amazon.com/ses/latest/dg/control-user-access.html)
+2. 备份 Postfix 配置。设置 `relayhost = [email-smtp.ap-northeast-1.amazonaws.com]:587`、`smtp_sasl_auth_enable = yes`、`smtp_sasl_security_options = noanonymous`、`smtp_sasl_password_maps = hash:/etc/postfix/sasl_passwd`、`smtp_tls_security_level = secure` 和 `smtp_tls_CAfile = /etc/ssl/certs/ca-bundle.crt`。恢复 `default_transport = smtp`，确认 `relay_transport` 使用该传输，清空准备期间的 `smtpd_recipient_restrictions`。SES 使用已发布的 Easy DKIM 记录签名，因此切换时清空 `smtpd_milters` 和 `non_smtpd_milters`，避免附加本机未发布的签名。保留只监听 loopback 和现有中继访问控制。运行 `sudo postfix check` 与 `sudo postfix reload`。如配置检查或重载失败，恢复原 `main.cf` 后重新加载。[SES Postfix 中继文档](https://docs.aws.amazon.com/ses/latest/dg/postfix.html)
+3. 先用指定测试收件箱验收发件域，核对 Postfix 的 `status=sent` 和收件方邮件头中的 DKIM 结果。生产环境设置 `DJANGO_EMAIL_FROM` 为 `iChat Pro <no-reply@notify.20060810.xyz>`，并设置 `DJANGO_EMAIL_LINK_ORIGIN=https://chat.20060810.xyz:8443`。
+4. 出沙盒并验证真实外部投递后，按第 3 节发布应用。用测试邮箱走一次注册、退出和重置密码，确认验证码只能用一次，重置链接打开生产站点。旧账号登录后可以在个人资料验证当前邮箱。

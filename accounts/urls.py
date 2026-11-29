@@ -1,6 +1,7 @@
-from django.urls import path
+from django.contrib.auth import views as auth_views
+from django.urls import path, reverse_lazy
 
-from . import qr_login, views
+from . import email_auth, qr_login, views
 
 urlpatterns = [
     # Auth
@@ -9,6 +10,35 @@ urlpatterns = [
     path('login/qr/status/', qr_login.status, name='qr-login-status'),
     path('login/qr/confirm/<str:token>/', qr_login.confirm, name='qr-login-confirm'),
     path('register/', views.register_view, name='register'),
+    path('register/email-code/', email_auth.send_registration_code, name='register-email-code'),
+    path('profile/verify-email/', email_auth.verify_account_email, name='verify-account-email'),
+    path('profile/verify-email/code/', email_auth.send_account_email_code, name='account-email-code'),
+    path('password-reset/', email_auth.VerifiedPasswordResetView.as_view(), name='password_reset'),
+    path(
+        'password-reset/done/',
+        auth_views.PasswordResetDoneView.as_view(
+            template_name='pages/password_reset.html',
+            extra_context={'stage': 'done'},
+        ),
+        name='password_reset_done',
+    ),
+    path(
+        'reset/<uidb64>/<token>/',
+        auth_views.PasswordResetConfirmView.as_view(
+            template_name='pages/password_reset.html',
+            success_url=reverse_lazy('password_reset_complete'),
+            extra_context={'stage': 'confirm'},
+        ),
+        name='password_reset_confirm',
+    ),
+    path(
+        'reset/done/',
+        auth_views.PasswordResetCompleteView.as_view(
+            template_name='pages/password_reset.html',
+            extra_context={'stage': 'complete'},
+        ),
+        name='password_reset_complete',
+    ),
     path('logout/', views.logout_view, name='logout'),
 
     # Profile

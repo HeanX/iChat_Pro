@@ -212,13 +212,24 @@ class RegistrationViewTests(TestCase):
         'password2': 'secure1234',
     }
 
+    def _register_with_code(self, data):
+        from unittest.mock import patch
+
+        from django.core.cache import cache
+
+        cache.clear()
+        with patch('accounts.email_auth.randbelow', return_value=321):
+            response = self.client.post(reverse('register-email-code'), {'email': data['email']})
+        self.assertEqual(response.status_code, 200)
+        return self.client.post(self.REGISTER_URL, {**data, 'code': '000321'})
+
     def test_register_page_loads(self):
         response = self.client.get(self.REGISTER_URL)
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, 'pages/register.html')
 
     def test_register_with_valid_data(self):
-        response = self.client.post(self.REGISTER_URL, self.VALID_DATA)
+        response = self._register_with_code(self.VALID_DATA)
         self.assertRedirects(response, self.INDEX_URL)
         self.assertTrue(User.objects.filter(username='newuser').exists())
         user = User.objects.get(username='newuser')
@@ -226,32 +237,32 @@ class RegistrationViewTests(TestCase):
 
     def test_register_as_agent(self):
         data = {**self.VALID_DATA, 'username': 'agentuser', 'user_type': 'agent'}
-        response = self.client.post(self.REGISTER_URL, data)
+        response = self._register_with_code(data)
         self.assertRedirects(response, self.INDEX_URL)
         user = User.objects.get(username='agentuser')
         self.assertEqual(user.profile.user_type, 'agent')
 
     def test_register_as_bot(self):
         data = {**self.VALID_DATA, 'username': 'botuser', 'user_type': 'bot'}
-        response = self.client.post(self.REGISTER_URL, data)
+        response = self._register_with_code(data)
         self.assertRedirects(response, self.INDEX_URL)
         user = User.objects.get(username='botuser')
         self.assertEqual(user.profile.user_type, 'bot')
 
     def test_register_creates_user(self):
-        self.client.post(self.REGISTER_URL, self.VALID_DATA)
+        self._register_with_code(self.VALID_DATA)
         user = User.objects.get(username='newuser')
         self.assertEqual(user.email, 'new@example.com')
         self.assertTrue(user.is_active)
 
     def test_register_logs_user_in(self):
-        response = self.client.post(self.REGISTER_URL, self.VALID_DATA)
+        response = self._register_with_code(self.VALID_DATA)
         self.assertRedirects(response, self.INDEX_URL)
         response = self.client.get(self.INDEX_URL)
         self.assertEqual(response.status_code, 200)
 
     def test_registered_user_can_login_again_with_username_or_email(self):
-        response = self.client.post(self.REGISTER_URL, self.VALID_DATA)
+        response = self._register_with_code(self.VALID_DATA)
         self.assertRedirects(response, self.INDEX_URL)
 
         self.client.get(reverse('logout'))
@@ -354,7 +365,7 @@ class RegistrationViewTests(TestCase):
     def test_register_creates_profile(self):
         """Registration must create a UserProfile immediately (T27)."""
         from .models import UserProfile
-        response = self.client.post(self.REGISTER_URL, self.VALID_DATA)
+        response = self._register_with_code(self.VALID_DATA)
         self.assertEqual(response.status_code, 302)
         user = User.objects.get(username=self.VALID_DATA['username'])
         self.assertTrue(

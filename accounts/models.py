@@ -43,6 +43,7 @@ class UserProfile(models.Model):
     nickname = models.CharField(max_length=100, blank=True)
     avatar = models.ImageField(upload_to='avatars/', blank=True, null=True)
     bio = models.TextField(max_length=500, blank=True)
+    verified_email = models.EmailField(blank=True, default='', editable=False)
 
     # P2 T29: extended profile fields
     phone_number = models.CharField(max_length=20, blank=True)
@@ -52,8 +53,25 @@ class UserProfile(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['verified_email'],
+                condition=~models.Q(verified_email=''),
+                name='accounts_unique_verified_email',
+            ),
+        ]
+
     def __str__(self):
         return self.nickname or self.user.get_short_name() or self.user.username
+
+
+class EmailVerificationCode(models.Model):
+    key = models.CharField(primary_key=True, max_length=64)
+    nonce = models.CharField(max_length=32)
+    digest = models.CharField(max_length=64)
+    expires_at = models.DateTimeField(db_index=True)
+    attempts_remaining = models.PositiveSmallIntegerField()
 
 
 class UserPrivacySettings(models.Model):

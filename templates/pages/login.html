@@ -6,33 +6,35 @@
 {% block auth_card_class %}auth-card-login auth-card-scan{% endblock %}
 
 {% block auth_card %}
-<section class="login-scan-panel" id="scan-panel" aria-labelledby="scan-title">
+<section class="login-scan-panel{% if password_only %} is-hidden{% endif %}" id="scan-panel"
+  aria-labelledby="scan-title" data-qr-start="{% url 'qr-login-start' %}"
+  data-qr-status="{% url 'qr-login-status' %}">
   <div class="login-scan-copy">
     <h1 id="scan-title">扫码登录</h1>
     <ol class="login-scan-steps">
-      <li><span>1</span>打开 iChat Pro 手机端</li>
-      <li><span>2</span>进入设置，选择已登录设备</li>
-      <li><span>3</span>扫描二维码以关联你的账户</li>
+      <li><span>1</span>用手机相机扫描二维码</li>
+      <li><span>2</span>核对两端显示的号码，在手机上确认登录</li>
     </ol>
     <a class="login-help-link" href="{% url 'register' %}">
       没有 iChat Pro 账号？立即注册
       <i data-lucide="arrow-up-right"></i>
     </a>
     <label class="login-keep-signed">
-      <input type="checkbox" checked>
+      <input type="checkbox" id="qr-remember-me" checked>
       <span>在此浏览器上保持登录状态</span>
-      <i data-lucide="info"></i>
     </label>
   </div>
 
   <div class="login-qr-column" aria-label="扫码区域">
-    <div class="login-qr-card" aria-hidden="true">
+    <div class="login-qr-card">
       <div class="login-qr-code">
-        <img src="{% static 'images/login-qr.png' %}" alt="iChat Pro QR Code">
-        <div class="login-qr-logo">
-          <i data-lucide="shield-check"></i>
-        </div>
+        <img id="qr-login-image" alt="用于登录此浏览器的二维码" hidden>
       </div>
+    </div>
+    <div class="login-qr-info">
+      <p id="qr-login-status" role="status"></p>
+      <p id="qr-login-code" hidden>核对码 <strong></strong></p>
+      <button type="button" class="login-text-link" id="qr-login-refresh">刷新二维码</button>
     </div>
     <button type="button" class="login-text-link" data-ichat-onclick="showPasswordLogin()">
       使用用户名登录
@@ -41,9 +43,11 @@
   </div>
 </section>
 
-<section class="login-form-panel is-hidden" id="password-panel" aria-labelledby="login-title">
+<section class="login-form-panel{% if not password_only %} is-hidden{% endif %}" id="password-panel" aria-labelledby="login-title">
   <h1 class="auth-section-title" id="login-title">输入用户名</h1>
-  <p class="auth-section-sub">请输入你的用户名和密码以登录 iChat Pro。</p>
+  <p class="auth-section-sub">
+    {% if password_only %}请先登录，再确认另一台设备的扫码请求。{% else %}请输入你的用户名和密码以登录 iChat Pro。{% endif %}
+  </p>
 
   <div class="auth-error" id="validation-error-box" role="alert">
     <i data-lucide="alert-circle"></i>
@@ -52,7 +56,8 @@
 
   <form id="login-form" method="POST" action="{% url 'login' %}" data-ichat-onsubmit="handleFormSubmit(event)">
     {% csrf_token %}
-    <input type="hidden" name="next" value="{{ request.GET.next|default:'' }}">
+    <input type="hidden" name="next" value="{{ next_url }}">
+    {% if password_only %}<input type="hidden" name="mode" value="password">{% endif %}
 
     <div class="auth-field">
       <label class="auth-label" for="username">用户名</label>
@@ -117,12 +122,14 @@
     </button>
   </div>
 
-  <div style="display: flex; justify-content: center; margin-top: 24px;">
-    <button type="button" class="login-back-link" data-ichat-onclick="showScanLogin()">
-      使用二维码登录
-      <i data-lucide="chevron-right"></i>
-    </button>
-  </div>
+  {% if not password_only %}
+    <div style="display: flex; justify-content: center; margin-top: 24px;">
+      <button type="button" class="login-back-link" data-ichat-onclick="showScanLogin()">
+        使用二维码登录
+        <i data-lucide="chevron-right"></i>
+      </button>
+    </div>
+  {% endif %}
 
   <div class="auth-nav" style="display: flex; justify-content: center; margin-top: 16px;">
     还没有账号？<a href="{% url 'register' %}" id="register-link">立即注册</a>
@@ -131,6 +138,7 @@
 {% endblock %}
 
 {% block extra_js %}
+<script src="{% static 'js/qr-login.js' %}"></script>
 {% if messages or errors %}
 <script id="login-server-messages" type="application/json">
 [
@@ -188,7 +196,7 @@
     if (options && options.type === 'error') toast.classList.add('is-error');
     toast.innerHTML = '<i data-lucide="' + ((options && options.icon) || 'info') + '"></i><span>' + escapeToastHtml(message) + '</span>';
     container.appendChild(toast);
-    lucide.createIcons();
+    window.lucide?.createIcons();
     window.setTimeout(function () {
       toast.classList.add('is-hiding');
       window.setTimeout(function () { toast.remove(); }, 260);
@@ -201,11 +209,12 @@
     const showPassword = mode === 'password';
     scanPanel.classList.toggle('is-hidden', showPassword);
     passwordPanel.classList.toggle('is-hidden', !showPassword);
+    window.iChatQrLogin?.setActive(!showPassword);
     if (showPassword) {
       const username = document.getElementById('username');
       if (username) username.focus();
     }
-    lucide.createIcons();
+    window.lucide?.createIcons();
   }
 
   function showPasswordLogin() {
@@ -222,7 +231,7 @@
     const isHidden = input.type === 'password';
     input.type = isHidden ? 'text' : 'password';
     icon.setAttribute('data-lucide', isHidden ? 'eye-off' : 'eye');
-    lucide.createIcons();
+    window.lucide?.createIcons();
   }
 
   function fillDemo() {
@@ -269,8 +278,9 @@
 
   document.addEventListener('DOMContentLoaded', function () {
     const serverMessages = document.getElementById('login-server-messages');
+    const passwordOnly = document.querySelector('#login-form [name="mode"]');
+    setLoginMode(serverMessages || passwordOnly ? 'password' : 'scan');
     if (serverMessages) {
-      setLoginMode('password');
       try {
         JSON.parse(serverMessages.textContent || '[]').forEach(function (message, index) {
           window.setTimeout(function () {

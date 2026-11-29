@@ -20,6 +20,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
 from chat.models import Conversation, ConversationMember as ChatMember
@@ -144,9 +145,12 @@ def _safe_next_url(next_url, fallback='index'):
     return fallback
 
 
+@never_cache
 def login_view(request):
+    next_url = request.POST.get('next') or request.GET.get('next') or ''
+    password_only = (request.POST.get('mode') or request.GET.get('mode')) == 'password'
     if request.user.is_authenticated:
-        return redirect('index')
+        return redirect(_safe_next_url(next_url) if password_only else 'index')
 
     if request.method == 'POST':
         post_data = request.POST.copy()
@@ -172,10 +176,7 @@ def login_view(request):
                     request,
                     f'Welcome back, {user.get_short_name() or username}!',
                 )
-                next_url = _safe_next_url(
-                    request.POST.get('next') or request.GET.get('next') or '',
-                )
-                return redirect(next_url)
+                return redirect(_safe_next_url(next_url))
 
             # credentials were valid format but authenticate returned None
             if target is not None and not target.is_active:
@@ -210,7 +211,11 @@ def login_view(request):
     else:
         form = AuthenticationForm()
 
-    return render(request, 'pages/login.html', {'form': form})
+    return render(request, 'pages/login.html', {
+        'form': form,
+        'next_url': next_url,
+        'password_only': password_only,
+    })
 
 
 def logout_view(request):

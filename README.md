@@ -32,6 +32,10 @@ python manage.py runserver 127.0.0.1:8000
 
 settings.py 从进程环境读取配置，不会自动加载 `.env`。`.env.example` 是占位说明；复制文件不会使配置生效。PowerShell 可明确设置 `$env:DJANGO_DEBUG = 'True'` 等变量。生产配置用 [deploy/env.production.example](deploy/env.production.example)，由部署脚本和 systemd 加载，说明见 [Runbook](deploy/runbook.md)。
 
+### 扫码登录
+
+电脑打开登录页，用手机相机扫描页面生成的二维码。手机浏览器未登录时，先用账号密码登录，再核对两端的六位号码并确认。电脑会自动进入聊天。二维码两分钟内有效，过期后可在电脑上刷新。跨设备测试时，手机需要能访问电脑上打开的站点地址。
+
 ## Windows 客户端
 
 ```powershell

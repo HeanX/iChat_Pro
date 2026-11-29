@@ -999,7 +999,7 @@
   flex-direction: column;
   align-items: flex-end;
   justify-content: center;
-  gap: 30px;
+  gap: 14px;
 }
 
 .login-qr-card {
@@ -1029,25 +1029,47 @@
   display: block;
 }
 
-.login-qr-logo {
-  position: absolute;
-  inset: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  background: var(--color-primary);
-  color: #fff;
-  transform: translate(-50%, -50%);
-  z-index: 4;
-  box-shadow: 0 0 0 8px #fff;
+.login-qr-code img[hidden] {
+  display: none;
 }
 
-.login-qr-logo svg {
-  width: 27px;
-  height: 27px;
+.login-qr-info {
+  text-align: right;
+  color: var(--color-text-secondary);
+  font-size: 0.85rem;
+  line-height: 1.55;
+}
+
+.login-qr-info p {
+  margin: 0 0 5px;
+}
+
+.login-qr-info strong,
+.qr-confirmation-code {
+  color: var(--color-text-main);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.12em;
+}
+
+.login-qr-info button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.qr-confirmation {
+  text-align: center;
+}
+
+.qr-confirmation-code {
+  margin: 16px 0;
+  font-size: 1.8rem;
+  font-weight: 700;
+}
+
+.qr-confirmation-actions {
+  display: grid;
+  justify-items: center;
+  margin-top: 22px;
 }
 
 .login-text-link,
@@ -1316,7 +1338,10 @@
 
   .login-qr-column {
     align-items: center;
-    gap: 24px;
+  }
+
+  .login-qr-info {
+    text-align: center;
   }
 
   .login-keep-signed {

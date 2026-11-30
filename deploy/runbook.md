@@ -235,7 +235,9 @@ SES 仍处于沙盒时，测试收件地址须已验证。向其他用户发信�
 
 ### 中继和上线验证
 
-1. 为中继创建专用 IAM 身份。为 `notify.20060810.xyz` 授权 `ses:SendRawEmail`，通过 `ses:FromAddress` 将发件地址限定为 `no-reply@notify.20060810.xyz`。将东京 SES SMTP 凭据写入 root 专用的 `/etc/postfix/sasl_passwd`。条目以 `[email-smtp.ap-northeast-1.amazonaws.com]:587` 为键，执行 `sudo postmap hash:/etc/postfix/sasl_passwd`。原文件和生成的 `.db` 权限均设为 `0600`。[SES IAM 权限说明](https://docs.aws.amazon.com/ses/latest/dg/control-user-access.html)
+1. 为中继创建专用 IAM 身份。对本账户东京区域的 SES `identity/*` 资源授权 `ses:SendRawEmail`，并用 `ses:FromAddress` 精确限定发件地址 `no-reply@notify.20060810.xyz`。沙盒内的投递也会检查已验证的收件身份。将东京 SES SMTP 凭据写入 root 专用的 `/etc/postfix/sasl_passwd`。条目以 `[email-smtp.ap-northeast-1.amazonaws.com]:587` 为键，执行 `sudo postmap hash:/etc/postfix/sasl_passwd`。原文件和生成的 `.db` 权限均设为 `0600`。[SES IAM 权限说明](https://docs.aws.amazon.com/ses/latest/dg/control-user-access.html)
 2. 备份 Postfix 配置。设置 `relayhost = [email-smtp.ap-northeast-1.amazonaws.com]:587`、`smtp_sasl_auth_enable = yes`、`smtp_sasl_security_options = noanonymous`、`smtp_sasl_password_maps = hash:/etc/postfix/sasl_passwd`、`smtp_tls_security_level = secure` 和 `smtp_tls_CAfile = /etc/ssl/certs/ca-bundle.crt`。恢复 `default_transport = smtp`，确认 `relay_transport` 使用该传输，清空准备期间的 `smtpd_recipient_restrictions`。SES 使用已发布的 Easy DKIM 记录签名，因此切换时清空 `smtpd_milters` 和 `non_smtpd_milters`，避免附加本机未发布的签名。保留只监听 loopback 和现有中继访问控制。运行 `sudo postfix check` 与 `sudo postfix reload`。如配置检查或重载失败，恢复原 `main.cf` 后重新加载。[SES Postfix 中继文档](https://docs.aws.amazon.com/ses/latest/dg/postfix.html)
 3. 先用指定测试收件箱验收发件域，核对 Postfix 的 `status=sent` 和收件方邮件头中的 DKIM 结果。生产环境设置 `DJANGO_EMAIL_FROM` 为 `iChat Pro <no-reply@notify.20060810.xyz>`，并设置 `DJANGO_EMAIL_LINK_ORIGIN=https://chat.20060810.xyz:8443`。
 4. 出沙盒并验证真实外部投递后，按第 3 节发布应用。用测试邮箱走一次注册、退出和重置密码，确认验证码只能用一次，重置链接打开生产站点。旧账号登录后可以在个人资料验证当前邮箱。
+
+2026-11-30 在东京节点验收了此中继。SES SMTP 通过 TLS 1.3 完成认证。Postfix 的 `status=sent` 与 Gmail 收件箱中的测试邮件一致。

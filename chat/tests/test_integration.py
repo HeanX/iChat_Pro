@@ -2,6 +2,7 @@
 T20 integration tests — fill coverage gaps for conversation list,
 permission enforcement, ciphertext integrity, and edge cases.
 """
+import base64
 import json
 
 from django.contrib.auth import get_user_model
@@ -16,6 +17,7 @@ from chat.models import (
     GroupMessage,
     GroupMessageRecipient,
 )
+from chat.tests.fixtures import public_key_der_fixture
 
 User = get_user_model()
 
@@ -281,7 +283,7 @@ class PublicKeyEdgeCasesTests(TestCase):
 
     def test_upload_same_key_twice_is_idempotent(self):
         key_data = {
-            'identity_public_key': 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE' * 2,
+            'identity_public_key': base64.b64encode(public_key_der_fixture()).decode("ascii"),
         }
         first = self.client.post(
             reverse('upload-public-key'),
@@ -302,10 +304,10 @@ class PublicKeyEdgeCasesTests(TestCase):
 
     def test_key_version_increments_on_new_key(self):
         k1 = {
-            'identity_public_key': 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE' + 'A' * 64,
+            'identity_public_key': base64.b64encode(public_key_der_fixture()).decode("ascii"),
         }
         k2 = {
-            'identity_public_key': 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE' + 'B' * 64,
+            'identity_public_key': base64.b64encode(public_key_der_fixture()).decode("ascii"),
         }
         self.client.post(
             reverse('upload-public-key'), json.dumps(k1), content_type='application/json'

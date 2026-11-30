@@ -20,6 +20,8 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
+from chat.tests.fixtures import public_key_der_fixture
+
 from .models import KeyTrust
 
 User = get_user_model()
@@ -27,9 +29,8 @@ User = get_user_model()
 ALGORITHM = 'ECDH-P256'
 
 
-def _key_payload(seed):
-    """Render a deterministic, base64-decodable pseudo public key."""
-    raw = b'\x04' + bytes([seed]) * 64
+def _key_payload():
+    raw = public_key_der_fixture()
     return {
         'identity_public_key': base64.b64encode(raw).decode(),
         'key_fingerprint': hashlib.sha256(raw).hexdigest().upper(),
@@ -48,8 +49,8 @@ class KeyChangeReminderTests(TestCase):
         self.bob_client = self.client_class()
         self.bob_client.force_login(self.bob)
 
-        self.v1 = _key_payload(1)
-        self.v2 = _key_payload(2)
+        self.v1 = _key_payload()
+        self.v2 = _key_payload()
 
     # ── helpers ──────────────────────────────────────────────────────
 
@@ -168,7 +169,7 @@ class KeyChangeReminderTests(TestCase):
         self._bob_uploads(self.v1)
         self._trust('verified')
         self._bob_uploads(self.v2)
-        self._bob_uploads(_key_payload(3))
+        self._bob_uploads(_key_payload())
 
         row = self._trust_list_row()
         self.assertEqual(row['key_version'], 3)

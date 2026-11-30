@@ -5,7 +5,7 @@
 
 ## 本次更新
 
-2026-12-01 Web 候选补上监控目标校验、systemd 已加载单元的隔离核对、发布记录与 checkout 的状态区分，以及独立 PostgreSQL 恢复演练。生产监控投递、staging 实机和正式版本回滚各自保留验收记录。
+2026-12-01 Web 候选补上监控目标校验、systemd 已加载单元的隔离核对、发布记录与 checkout 的状态区分，以及独立 PostgreSQL 恢复演练。生产 webhook 投递、staging 实机和正式版本回滚仍待现场验收。
 
 2026-10-18（#204 / P4 Test T23）：发布流程在 readiness 之后加了一道**冒烟门禁** `deploy/smoke.sh`，覆盖登录、CSRF、会话与核心 API；失败不写 `DEPLOYMENTS.log` 且 deploy 退出非零。新增第 7 节说明冒烟账号策略与前置条件。该门禁目前只在本地 SQLite + Django live server 下验证过（19 条用例，其中 6 条锚定 deploy.sh 的日志语义），**未在生产验证**。
 

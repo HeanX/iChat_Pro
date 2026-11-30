@@ -13,6 +13,7 @@ from chat.models import (
     GroupMessage, GroupMessageRecipient, GroupAnnouncement,
     UserMessageDeletion, UserPresence,
 )
+from chat.tests.fixtures import public_key_der_fixture
 from accounts.models import Contact, KeyTrust, KeyVerificationRequest, UserPublicKey
 
 User = get_user_model()
@@ -255,8 +256,6 @@ class KeyTrustTests(TestCase):
         Contact.objects.create(user=self.u1, contact=self.u2)
         # Upload keys
         import base64, hashlib
-        from chat.tests.fixtures import public_key_der_fixture
-
         self.key1_raw = public_key_der_fixture()
         self.key1_b64 = base64.b64encode(self.key1_raw).decode()
         self.fp1 = hashlib.sha256(self.key1_raw).hexdigest().upper()
@@ -361,10 +360,11 @@ class KeyTrustTests(TestCase):
         )
         request_id = create_resp.json()['request']['id']
 
-        raw = b'\x04' + b'\x09' * 64
+        raw = public_key_der_fixture()
         import hashlib
         fp = hashlib.sha256(raw).hexdigest().upper()
-        self._upload_key(self.c2, raw, fp)
+        rotation = self._upload_key(self.c2, raw, fp)
+        self.assertEqual(rotation.status_code, 201, rotation.content)
 
         accept_resp = self.c2.post(
             f'/api/keys/verification-requests/{request_id}/respond/',

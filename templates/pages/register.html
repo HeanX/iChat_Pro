@@ -2,17 +2,19 @@
 {% load static %}
 
 {% block title %}注册 — iChat Pro{% endblock %}
+{% block auth_page_class %}auth-page-sign-in{% endblock %}
+{% block auth_wrapper_class %}auth-wrapper-register{% endblock %}
+{% block auth_card_class %}auth-card-register{% endblock %}
 
 {% block auth_card %}
 <div class="register-form-panel">
   <!-- Card Section Title -->
   <h1 class="auth-section-title">创建账号</h1>
-  <p class="auth-section-sub">在本地生成您的去中心化密钥对</p>
 
   <!-- Zero-Knowledge Notice -->
   <div class="auth-notice">
     <i data-lucide="info"></i>
-    <span><strong>零知识架构：</strong>您的端对端加密密钥在浏览器本地生成。密码不会以明文形式传输。</span>
+    <span><strong>端到端加密：</strong>聊天密钥在本设备的浏览器中生成和管理。</span>
   </div>
 
   <!-- Server-side Error Messages -->
@@ -87,8 +89,8 @@
     {% include 'components/email_code_field.html' %}
 
     <!-- Identity Type Selection (User / Agent / Bot) -->
-    <div class="auth-field">
-      <label class="auth-label">注册身份</label>
+    <fieldset class="auth-field register-identity-field">
+      <legend class="auth-label">注册身份</legend>
       <div class="identity-selector">
         <!-- User Choice -->
         <label class="identity-card" for="id_type_user">
@@ -126,7 +128,7 @@
           </div>
         </label>
       </div>
-    </div>
+    </fieldset>
 
     <!-- Password -->
     <div class="auth-field">
@@ -145,9 +147,9 @@
           required
           data-ichat-oninput="checkStrength()"
         >
-        <button type="button" class="auth-pw-toggle" data-ichat-onclick="togglePw('password1','pw-icon-1')" aria-label="显示/隐藏密码">
-          <i data-lucide="eye" id="pw-icon-1"></i>
-        </button>
+        <button type="button" class="auth-pw-toggle auth-pw-toggle-text" id="pw-toggle-1"
+          data-ichat-onclick="togglePw('password1', 'pw-toggle-1')"
+          aria-controls="password1" aria-pressed="false" aria-label="显示密码">显示</button>
       </div>
       <!-- Strength meter -->
       <div class="auth-strength">
@@ -174,9 +176,9 @@
           autocomplete="new-password"
           required
         >
-        <button type="button" class="auth-pw-toggle" data-ichat-onclick="togglePw('password2','pw-icon-2')" aria-label="显示/隐藏密码">
-          <i data-lucide="eye" id="pw-icon-2"></i>
-        </button>
+        <button type="button" class="auth-pw-toggle auth-pw-toggle-text" id="pw-toggle-2"
+          data-ichat-onclick="togglePw('password2', 'pw-toggle-2')"
+          aria-controls="password2" aria-pressed="false" aria-label="显示密码">显示</button>
       </div>
     </div>
 
@@ -193,14 +195,14 @@
       <div class="auth-keygen-spinner">
         <i data-lucide="key"></i>
       </div>
-      <p class="auth-keygen-title">正在本地生成密钥对…</p>
-      <p class="auth-keygen-sub">计算 256-bit 椭圆曲线密钥中</p>
+      <p class="auth-keygen-title">正在创建账号…</p>
+      <p class="auth-keygen-sub">正在提交注册信息</p>
     </div>
 
     <!-- Submit Button -->
     <div style="display: flex; justify-content: center; margin-top: 24px;">
       <button type="submit" id="submit-btn" class="auth-submit">
-        <span id="submit-text">生成密钥并注册</span>
+        <span id="submit-text">创建账号</span>
       </button>
     </div>
   </form>
@@ -216,13 +218,13 @@
 <script src="{% static 'js/email-code.js' %}" defer></script>
 <script nonce="{{ request.csp_nonce }}">
   // --- Password visibility toggle ---
-  function togglePw(fieldId, iconId) {
+  function togglePw(fieldId, buttonId) {
     const input = document.getElementById(fieldId);
-    const icon  = document.getElementById(iconId);
-    const isHidden = input.type === 'password';
-    input.type = isHidden ? 'text' : 'password';
-    icon.setAttribute('data-lucide', isHidden ? 'eye-off' : 'eye');
-    lucide.createIcons();
+    const button = document.getElementById(buttonId);
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    button.textContent = show ? '隐藏' : '显示';
+    button.setAttribute('aria-pressed', String(show));
   }
 
   // --- Strength meter ---

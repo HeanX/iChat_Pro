@@ -5,12 +5,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}iChat Pro{% endblock %}</title>
+    <link rel="stylesheet" href="{% static 'css/tailwind.css' %}">
     {% if use_tailwind_cdn %}
-    <link rel="stylesheet" href="{% static 'css/tailwind.css' %}?v=20260611-local-fallback">
     <!-- Tailwind CSS Play CDN (development) -->
     <script src="https://cdn.tailwindcss.com"></script>
     <script nonce="{{ request.csp_nonce }}">
-        tailwind.config = {
+        if (window.tailwind) window.tailwind.config = {
             darkMode: ['class', '[data-theme="dark"]'],
             theme: {
                 extend: {
@@ -36,9 +36,6 @@
             }
         }
     </script>
-    {% else %}
-    <!-- Tailwind CSS static build (production) — built via: npm run build:css -->
-    <link rel="stylesheet" href="{% static 'css/tailwind.css' %}">
     {% endif %}
     <!-- Local Lucide bundle with subresource integrity -->
     {% include 'components/lucide.html' %}
@@ -51,7 +48,7 @@
     {% block content %}{% endblock %}
 
     <script src="{% static 'js/event-dispatcher.js' %}?v=20260620-csp-events"></script>
-    <script src="{% static 'js/translations_data.js' %}?v=20260624-i18n"></script>
+    <script src="{% static 'js/translations_data.js' %}?v=20261130-i18n"></script>
     <script src="{% static 'js/base-init.js' %}?v=20260620-csp-nonce"></script>
     {% block extra_js %}{% endblock %}
 </body>

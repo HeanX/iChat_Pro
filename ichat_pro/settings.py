@@ -280,8 +280,8 @@ _CSRF_ORIGINS_RAW = os.environ.get('DJANGO_CSRF_TRUSTED_ORIGINS', '')
 CSRF_TRUSTED_ORIGINS = [o.strip() for o in _CSRF_ORIGINS_RAW.split(',') if o.strip()]
 
 
-# Tailwind CSS: use Play CDN in dev, static build in production
-TAILWIND_CDN = DEBUG
+# The local CSS is always available. The Play CDN is an opt-in debugging aid.
+TAILWIND_CDN = DEBUG and os.environ.get('DJANGO_TAILWIND_CDN', '').lower() in ('true', '1', 'yes')
 CSP_ALLOW_UNSAFE_INLINE_SCRIPT = os.environ.get('CSP_ALLOW_UNSAFE_INLINE_SCRIPT', 'false').lower() in (
     '1',
     'true',

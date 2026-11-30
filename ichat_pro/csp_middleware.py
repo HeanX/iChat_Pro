@@ -64,7 +64,7 @@ class CSPMiddleware:
         host = request.get_host()
 
         # In production (TAILWIND_CDN=False) drop the Tailwind CDN from CSP whitelist
-        use_tailwind_cdn = getattr(settings, "TAILWIND_CDN", settings.DEBUG)
+        use_tailwind_cdn = getattr(settings, "TAILWIND_CDN", False)
         tailwind_cdn = "https://cdn.tailwindcss.com " if use_tailwind_cdn else ""
         nonce = getattr(request, "csp_nonce", "")
         script_sources = [

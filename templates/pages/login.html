@@ -2,7 +2,8 @@
 {% load static %}
 
 {% block title %}登录 - iChat Pro{% endblock %}
-{% block auth_wrapper_class %}auth-wrapper-login auth-wrapper-scan{% endblock %}
+{% block auth_page_class %}auth-page-sign-in{% endblock %}
+{% block auth_wrapper_class %}auth-wrapper-login{% if password_only %} auth-wrapper-password{% else %} auth-wrapper-scan{% endif %}{% endblock %}
 {% block auth_card_class %}auth-card-login auth-card-scan{% endblock %}
 
 {% block auth_card %}
@@ -10,10 +11,10 @@
   aria-labelledby="scan-title" data-qr-start="{% url 'qr-login-start' %}"
   data-qr-status="{% url 'qr-login-status' %}">
   <div class="login-scan-copy">
-    <h1 id="scan-title">扫码登录</h1>
+    <h1 class="auth-section-title" id="scan-title">扫码登录</h1>
     <ol class="login-scan-steps">
-      <li><span>1</span>用手机相机扫描二维码</li>
-      <li><span>2</span>核对两端显示的号码，在手机上确认登录</li>
+      <li><span aria-hidden="true">1</span>用手机相机扫描二维码</li>
+      <li><span aria-hidden="true">2</span>核对两端显示的号码，在手机上确认登录</li>
     </ol>
     <a class="login-help-link" href="{% url 'register' %}">
       没有 iChat Pro 账号？立即注册
@@ -32,21 +33,21 @@
       </div>
     </div>
     <div class="login-qr-info">
-      <p id="qr-login-status" role="status"></p>
+      <p id="qr-login-status" role="status" aria-atomic="true"></p>
       <p id="qr-login-code" hidden>核对码 <strong></strong></p>
       <button type="button" class="login-text-link" id="qr-login-refresh">刷新二维码</button>
     </div>
-    <button type="button" class="login-text-link" data-ichat-onclick="showPasswordLogin()">
-      使用用户名登录
+    <button type="button" class="login-text-link" id="login-mode-account" data-ichat-onclick="showPasswordLogin()">
+      使用用户名或邮箱登录
       <i data-lucide="chevron-right"></i>
     </button>
   </div>
 </section>
 
 <section class="login-form-panel{% if not password_only %} is-hidden{% endif %}" id="password-panel" aria-labelledby="login-title">
-  <h1 class="auth-section-title" id="login-title">输入用户名</h1>
+  <h1 class="auth-section-title" id="login-title">账号登录</h1>
   <p class="auth-section-sub">
-    {% if password_only %}请先登录，再确认另一台设备的扫码请求。{% else %}请输入你的用户名和密码以登录 iChat Pro。{% endif %}
+    {% if password_only %}请先登录，再确认另一台设备的扫码请求。{% else %}使用用户名或邮箱和密码登录。{% endif %}
   </p>
 
   <div class="auth-error" id="validation-error-box" role="alert">
@@ -60,7 +61,7 @@
     {% if password_only %}<input type="hidden" name="mode" value="password">{% endif %}
 
     <div class="auth-field">
-      <label class="auth-label" for="username">用户名</label>
+      <label class="auth-label" for="username">用户名或邮箱</label>
       <div class="auth-input-wrap">
         <span class="auth-input-icon">
           <i data-lucide="user"></i>
@@ -70,8 +71,9 @@
           id="username"
           name="username"
           class="auth-input"
-          placeholder="请输入用户名"
+          placeholder="请输入用户名或邮箱"
           autocomplete="username"
+          autocapitalize="none"
           required
         >
       </div>
@@ -95,9 +97,8 @@
           autocomplete="current-password"
           required
         >
-        <button type="button" class="auth-pw-toggle" data-ichat-onclick="togglePw()" aria-label="显示或隐藏密码">
-          <i data-lucide="eye" id="pw-toggle-icon"></i>
-        </button>
+        <button type="button" class="auth-pw-toggle auth-pw-toggle-text" id="password-visibility-toggle"
+          data-ichat-onclick="togglePw()" aria-controls="password" aria-pressed="false" aria-label="显示密码">显示</button>
       </div>
     </div>
 
@@ -108,31 +109,29 @@
       </label>
     </div>
 
-    <div style="display: flex; justify-content: center;">
-      <button type="submit" id="submit-btn" class="auth-submit">
-        <span id="submit-text">登录</span>
-      </button>
-    </div>
+    <button type="submit" id="submit-btn" class="auth-submit">
+      <span class="auth-btn-spinner" id="submit-spinner" aria-hidden="true" hidden></span>
+      <span id="submit-text">登录</span>
+    </button>
   </form>
 
-  <div class="auth-demo-strip" style="display: flex; justify-content: center; margin-top: 16px;">
+  <div class="auth-demo-strip login-demo-strip">
     <button type="button" class="auth-demo-btn" data-ichat-onclick="fillDemo()">
       <i data-lucide="zap"></i>
       <span>快速填入演示账户</span>
     </button>
   </div>
 
-  {% if not password_only %}
-    <div style="display: flex; justify-content: center; margin-top: 24px;">
+  <div class="login-form-actions">
+    {% if not password_only %}
       <button type="button" class="login-back-link" data-ichat-onclick="showScanLogin()">
         使用二维码登录
         <i data-lucide="chevron-right"></i>
       </button>
+    {% endif %}
+    <div class="auth-nav">
+      还没有账号？<a href="{% url 'register' %}" id="register-link">立即注册</a>
     </div>
-  {% endif %}
-
-  <div class="auth-nav" style="display: flex; justify-content: center; margin-top: 16px;">
-    还没有账号？<a href="{% url 'register' %}" id="register-link">立即注册</a>
   </div>
 </section>
 {% endblock %}
@@ -206,9 +205,12 @@
   function setLoginMode(mode) {
     const scanPanel = document.getElementById('scan-panel');
     const passwordPanel = document.getElementById('password-panel');
+    const wrapper = scanPanel.closest('.auth-wrapper-login');
     const showPassword = mode === 'password';
     scanPanel.classList.toggle('is-hidden', showPassword);
     passwordPanel.classList.toggle('is-hidden', !showPassword);
+    wrapper.classList.toggle('auth-wrapper-scan', !showPassword);
+    wrapper.classList.toggle('auth-wrapper-password', showPassword);
     window.iChatQrLogin?.setActive(!showPassword);
     if (showPassword) {
       const username = document.getElementById('username');
@@ -223,15 +225,16 @@
 
   function showScanLogin() {
     setLoginMode('scan');
+    document.getElementById('login-mode-account').focus();
   }
 
   function togglePw() {
     const input = document.getElementById('password');
-    const icon = document.getElementById('pw-toggle-icon');
-    const isHidden = input.type === 'password';
-    input.type = isHidden ? 'text' : 'password';
-    icon.setAttribute('data-lucide', isHidden ? 'eye-off' : 'eye');
-    window.lucide?.createIcons();
+    const button = document.getElementById('password-visibility-toggle');
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    button.textContent = show ? '隐藏' : '显示';
+    button.setAttribute('aria-pressed', String(show));
   }
 
   function fillDemo() {
@@ -258,7 +261,7 @@
 
     if (username.length < 3) {
       event.preventDefault();
-      showError('用户名至少需要 3 个字符。');
+      showError('请输入有效的用户名或邮箱。');
       return false;
     }
 
@@ -269,10 +272,8 @@
     }
 
     submitBtn.disabled = true;
-    submitBtn.innerHTML = `
-      <span class="auth-btn-spinner"></span>
-      <span>验证中...</span>
-    `;
+    document.getElementById('submit-spinner').hidden = false;
+    document.getElementById('submit-text').textContent = '验证中…';
     return true;
   }
 

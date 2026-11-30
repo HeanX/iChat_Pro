@@ -127,13 +127,11 @@ MIDDLEWARE = [
 | 依赖 | 版本 | 固定方式 | SRI |
 | --- | --- | --- | --- |
 | **lucide** (图标库) | `0.462.0` | 固定版本 URL | ✅ 已添加 |
-| **tailwindcss** | 生产：静态 CSS 构建 / 开发：Play CDN | `TAILWIND_CDN` 配置开关 | N/A（生产自托管） |
+| **tailwindcss** | 默认使用本地静态 CSS，调试时可启用 Play CDN | `DJANGO_TAILWIND_CDN` 调试开关 | N/A（生产自托管） |
 
 ### 3.2 Tailwind CSS 生产构建
 
-**开发环境**（`DEBUG=True`）：自动使用 Tailwind Play CDN（实时类名变更）。
-
-**生产环境**（`DEBUG=False` / `TAILWIND_CDN=False`）：使用预构建的静态 CSS 文件。
+**默认入口**使用仓库中的预构建静态 CSS。调试配置可通过 `DJANGO_TAILWIND_CDN=1` 启用 Play CDN。
 
 ```bash
 # 首次部署或更新 Tailwind 配置后执行

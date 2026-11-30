@@ -1,5 +1,4 @@
 /* ==========================================================================
-/* ==========================================================================
    iChat Pro CSS - auth.css
    Redesigned to match the settings / chat GUI design language.
    ========================================================================== */
@@ -851,23 +850,42 @@
 }
 
 /* --------------------------------------------------------------------------
-   Login redesign - WhatsApp Web inspired layout with iChat Pro branding
+   Login and registration
    -------------------------------------------------------------------------- */
-.auth-wrapper-login {
-  max-width: 900px;
-  align-items: stretch;
+.auth-page-sign-in {
+  width: 100%;
+  height: 100dvh;
+  padding-top: max(24px, env(safe-area-inset-top));
+  padding-bottom: max(24px, env(safe-area-inset-bottom));
 }
 
-.auth-wrapper-login .auth-brand {
+.auth-page-sign-in .auth-wrapper {
+  align-items: stretch;
+  animation-duration: 0.2s;
+}
+
+.auth-wrapper-scan {
+  max-width: 820px;
+}
+
+.auth-wrapper-password {
+  max-width: 440px;
+}
+
+.auth-wrapper-register {
+  max-width: 552px;
+}
+
+.auth-page-sign-in .auth-brand {
   align-self: flex-start;
   flex-direction: row;
   gap: 10px;
   text-align: left;
-  margin-bottom: 34px;
+  margin-bottom: 16px;
   margin-left: 2px;
 }
 
-.auth-wrapper-login .auth-logo-ring {
+.auth-page-sign-in .auth-logo-ring {
   width: 38px;
   height: 38px;
   margin: 0;
@@ -875,12 +893,17 @@
   animation: none;
 }
 
-.auth-wrapper-login .auth-logo-ring svg {
+.auth-page-sign-in .auth-logo-ring svg {
   width: 21px;
   height: 21px;
 }
 
-.auth-wrapper-login .auth-brand-name {
+.auth-brand-copy {
+  display: grid;
+  gap: 4px;
+}
+
+.auth-page-sign-in .auth-brand-name {
   font-size: 1.16rem;
   line-height: 1;
 }
@@ -889,18 +912,24 @@
   display: none;
 }
 
+.auth-card-login,
+.auth-card-register {
+  border: 1px solid var(--color-border);
+  border-radius: 24px;
+  box-shadow: 0 8px 24px rgb(10 19 34 / 0.14);
+}
+
 .auth-card-login {
   display: block;
-  min-height: 380px;
   padding: 0;
-  overflow: hidden;
-  border-radius: 20px;
-  border: 1px solid var(--color-border);
-  box-shadow: none;
 }
 
 .login-form-panel {
-  padding: 42px 48px 32px;
+  padding: 32px;
+}
+
+.auth-card-register {
+  padding: 32px;
 }
 
 .auth-card-scan .is-hidden {
@@ -909,11 +938,11 @@
 
 .login-scan-panel {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 278px;
-  gap: 54px;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 278px);
+  gap: 32px;
   min-height: 380px;
-  padding: 44px 48px 34px;
-  background: var(--color-sidebar-bg);
+  padding: 40px;
+  align-items: center;
 }
 
 .login-scan-copy {
@@ -1017,15 +1046,16 @@
 .login-qr-column {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
-  gap: 14px;
+  gap: 10px;
 }
 
 .login-qr-card {
-  width: 220px;
-  height: 220px;
+  width: min(220px, 100%);
+  aspect-ratio: 1;
   padding: 12px;
+  border-radius: 16px;
   background: #fff;
   border: 1px solid rgba(15, 23, 42, 0.08);
   box-shadow: 0 12px 26px rgba(15, 23, 42, 0.06);
@@ -1054,7 +1084,8 @@
 }
 
 .login-qr-info {
-  text-align: right;
+  min-height: 55px;
+  text-align: center;
   color: var(--color-text-secondary);
   font-size: 0.85rem;
   line-height: 1.55;
@@ -1272,68 +1303,89 @@
   margin-top: 28px;
 }
 
-/* WhatsApp style Username Login Panel layout */
-.login-form-panel .auth-section-title {
-  text-align: center;
-  font-size: 1.75rem;
-  font-weight: 300;
+/* Account sign-in and registration share the form rhythm. */
+.login-form-panel .auth-section-title,
+.register-form-panel .auth-section-title {
+  text-align: left;
+  font-size: 1.65rem;
+  font-weight: 650;
   line-height: 1.2;
   margin-bottom: 12px;
 }
 
 .login-form-panel .auth-section-sub {
-  text-align: center;
-  margin-left: auto;
-  margin-right: auto;
+  text-align: left;
   font-size: 0.9rem;
   line-height: 1.5;
-  font-weight: 300;
   color: var(--color-text-secondary);
 }
 
-.login-form-panel .auth-submit {
-  width: 100%;
-  max-width: 160px;
-  height: 42px;
-  border-radius: 999px;
-  font-size: 0.92rem;
-  font-weight: 500;
-  margin: 12px auto 0;
-}
-
-.login-form-panel .login-back-link {
-  margin-bottom: 0;
-  font-weight: 400;
-}
-
-/* WhatsApp style Register Panel layout */
-.register-form-panel .auth-section-title {
-  text-align: center;
-  font-size: 1.75rem;
-  font-weight: 300;
-  line-height: 1.2;
-  margin-bottom: 12px;
-}
-
-.register-form-panel .auth-section-sub {
-  text-align: center;
-  margin-left: auto;
-  margin-right: auto;
-  font-size: 0.9rem;
-  line-height: 1.5;
-  font-weight: 300;
-  color: var(--color-text-secondary);
-  margin-bottom: 24px;
-}
-
+.login-form-panel .auth-submit,
 .register-form-panel .auth-submit {
   width: 100%;
-  max-width: 220px;
-  height: 42px;
-  border-radius: 999px;
-  font-size: 0.92rem;
-  font-weight: 500;
+  min-height: 44px;
   margin: 12px auto 0;
+}
+
+.auth-btn-spinner[hidden] {
+  display: none;
+}
+
+.login-form-actions,
+.login-demo-strip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.login-form-actions .auth-nav {
+  margin-top: 0;
+}
+
+.auth-card-login .auth-input,
+.auth-card-register .auth-input {
+  min-height: 46px;
+}
+
+.auth-card-login .auth-input[autocomplete$="password"],
+.auth-card-register .auth-input[autocomplete$="password"] {
+  padding-right: 60px;
+}
+
+.auth-pw-toggle-text {
+  min-width: 44px;
+  min-height: 44px;
+  justify-content: center;
+  padding: 0 6px;
+  font: inherit;
+  font-size: 0.82rem;
+  color: var(--color-text-secondary);
+}
+
+.register-identity-field {
+  min-width: 0;
+  margin-inline: 0;
+  border: 0;
+  padding: 0;
+}
+
+.register-identity-field legend {
+  margin-bottom: 8px;
+  padding: 0;
+}
+
+.auth-page-sign-in :is(button, input, a):focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-page-sign-in .auth-wrapper,
+  .auth-page-sign-in .auth-card {
+    animation: none;
+  }
 }
 
 @media (max-width: 860px) {
@@ -1398,8 +1450,8 @@
     padding: 20px 14px;
   }
 
-  .auth-wrapper-login .auth-brand {
-    margin-bottom: 22px;
+  .auth-page-sign-in .auth-brand {
+    margin-bottom: 14px;
   }
 
   .auth-card-login {
@@ -1425,8 +1477,9 @@
     aspect-ratio: 1;
   }
 
-  .login-form-panel {
-    padding: 28px 18px 24px;
+  .login-form-panel,
+  .auth-card-register {
+    padding: 24px 18px;
   }
 
   .auth-card-login .auth-section-title {

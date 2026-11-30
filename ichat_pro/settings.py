@@ -224,6 +224,14 @@ EMAIL_PORT = int(os.environ.get('DJANGO_EMAIL_PORT', '25'))
 EMAIL_TIMEOUT = 10
 DEFAULT_FROM_EMAIL = os.environ.get('DJANGO_EMAIL_FROM', 'iChat Pro <no-reply@localhost>')
 EMAIL_LINK_ORIGIN = os.environ.get('DJANGO_EMAIL_LINK_ORIGIN', '').rstrip('/')
+EMAIL_FILE_PATH = os.environ.get('DJANGO_EMAIL_FILE_PATH', '').strip()
+if EMAIL_BACKEND == 'django.core.mail.backends.filebased.EmailBackend' and not EMAIL_FILE_PATH:
+    raise ImproperlyConfigured('DJANGO_EMAIL_FILE_PATH is required for the file email backend.')
+if not DEBUG and EMAIL_BACKEND == 'django.core.mail.backends.smtp.EmailBackend':
+    if not os.environ.get('DJANGO_EMAIL_FROM', '').strip() or not EMAIL_LINK_ORIGIN:
+        raise ImproperlyConfigured(
+            'Production SMTP requires DJANGO_EMAIL_FROM and DJANGO_EMAIL_LINK_ORIGIN.'
+        )
 if EMAIL_LINK_ORIGIN:
     _EMAIL_ORIGIN = urlsplit(EMAIL_LINK_ORIGIN)
     if (

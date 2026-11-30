@@ -136,6 +136,7 @@ staging 与生产共用一台 t3.small，但**不共享任何配置、数据、�
 ```bash
 sudo useradd -r -s /sbin/nologin ichat-staging
 sudo install -d -o ichat-staging -g ichat-staging /opt/ichat-staging /var/lib/ichat-staging
+sudo install -d -m 700 -o ichat-staging -g ichat-staging /var/lib/ichat-staging/mail
 sudo -u postgres psql -c "CREATE ROLE ichat_staging LOGIN;"   # 交互 \password，勿进 shell 历史
 sudo -u postgres psql -c "CREATE DATABASE ichat_staging OWNER ichat_staging;"
 # 填 deploy/staging/env.staging.example -> /opt/ichat-staging/.env (600, ichat-staging)
@@ -163,6 +164,8 @@ sudo deploy/staging/check_isolation.sh --check-data
 `--check-data` 会**真的连接**：用 `psql` 读两库各自的 `current_user`（登录角色）；用 `redis-cli -n <URL 里的库号> client info` 读连接实际所在的逻辑库（`db=` 出现在单行输出的中间，按字段解析而不是按行首匹配），再比较。URL 里没有库号、输出里没有 `db=`、或服务器实际库号与 URL 不符时，该维度报 `UNVERIFIED` 并 exit 1——不会把“没查”或“查不准”写成 `ISOLATED`。凭据只走 `PGPASSWORD` 环境变量，不出现在 argv。
 
 staging 的发布走同一条 deploy.sh（审批门禁可用 `ICHAT_REQUIRE_APPROVAL=0`，因为 staging 本身就是审批前验证环节），冒烟门禁照常运行（staging 有自己的 `SMOKE_USERNAME/SMOKE_PASSWORD`）。
+测试环境的注册验证码和重置链接写入 staging 专用邮件目录，由测试人员在服务端读取。通过 `DJANGO_EMAIL_LINK_ORIGIN` 指向测试环境自己的 HTTPS 地址和端口。
+
 ## 4. 备份与恢复（T13）
 
 - 每日备份（root crontab）：`30 17 * * * /opt/ichat/repo/deploy/backup.sh`（UTC 17:30 = 东京 02:30）。

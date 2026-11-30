@@ -13,3 +13,6 @@ mobile/android/gradlew text eol=lf
 *.sh text eol=lf
 
 mobile/android/gradle/wrapper/gradle-wrapper.jar binary
+
+# Preserve the pinned subresource integrity digest across platforms.
+static/vendor/lucide/0.462.0/lucide.min.js -text

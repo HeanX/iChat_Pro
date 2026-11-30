@@ -2,7 +2,7 @@
 CSP (Content-Security-Policy) middleware for iChat Pro.
 
 Adds a baseline CSP header that:
-- Restricts script sources to self + pinned CDN origins
+- Restricts scripts to the app origin and the Tailwind CDN used in development
 - Allows inline scripts/styles (Phase 1 pragmatism — see threat model for
   the plan to eliminate 'unsafe-inline' in Phase 2)
 - Restricts connect-src for WebSocket (wss:) connections
@@ -71,7 +71,6 @@ class CSPMiddleware:
             "'self'",
             f"'nonce-{nonce}'",
             tailwind_cdn.strip(),
-            "https://unpkg.com",
         ]
         style_sources = [
             "'self'",

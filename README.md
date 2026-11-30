@@ -11,7 +11,7 @@ iChat Pro 是基于 Django、Channels 和 Web Crypto 的安全即时通信课程
 | 服务端 | Python 3.13+、Django 6.0.5、Channels 4.3.2、Daphne（由 channels[daphne] 安装，本地复核为 4.2.1） |
 | 数据库 | 本地默认 SQLite；生产 PostgreSQL 16，驱动 psycopg 3.3.6 |
 | 分发与缓存 | 本地内存；生产 Redis 6 系列、channels-redis 4.3.0；CI Redis 7 |
-| Web | Django 模板、JavaScript、Web Crypto、生产自托管 Tailwind CSS |
+| Web | Django 模板、JavaScript、Web Crypto、生产自托管 Tailwind CSS 和 Lucide |
 | Windows | Electron 39 系列、electron-builder 25 系列、NSIS，应用版本 1.0.0 |
 
 具体 Python 版本锁定见 [requirements.txt](requirements.txt)，Node 依赖以两份 package-lock.json 为准。Python `redis==8.1.0` 是客户端库版本，不是服务器版本。

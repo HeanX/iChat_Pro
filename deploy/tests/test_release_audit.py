@@ -198,7 +198,7 @@ class ApprovalGateTests(unittest.TestCase):
 
     """An unapproved release must be refused and must change nothing."""
 
-    def run_gate(self, *, approval, commit, require="1"):
+    def run_gate(self, *, approval, commit, require="1", recorded=None):
         """Run the approval block with the same variables deploy.sh sets.
 
         ICHAT_APPROVAL/ICHAT_REQUIRE_APPROVAL arrive through the environment so
@@ -208,7 +208,8 @@ class ApprovalGateTests(unittest.TestCase):
         workdir = Path(tempfile.mkdtemp(prefix="ichat-approval-"))
         self.addCleanup(shutil.rmtree, workdir, True)
         log = workdir / "DEPLOYMENTS.log"
-        log.touch()
+        log.write_text(f"ts=2026-12-01T00:00:00Z sha={recorded} target=main kind=deploy\n"
+                       if recorded else "", encoding="utf-8")
         # The extracted range continues past the gate to the python-env
         # banner, and the .env guard sits in between — satisfy it so the test
         # observes the gate's own exit code.
@@ -220,6 +221,7 @@ class ApprovalGateTests(unittest.TestCase):
             + "\n"
             + f"LOG_FILE={log.as_posix()!r}\n"
             + f"APP_DIR={workdir.as_posix()!r}\n"
+            + f"STATE_DIR={(workdir / '.deploy-state').as_posix()!r}\n"
             + "BIN_COPY=/opt/ichat/bin/deploy.sh\n"
             + "DEPLOYED_SHA=deadbeef\n"
             + "TARGET=main\n"
@@ -261,9 +263,17 @@ class ApprovalGateTests(unittest.TestCase):
     def test_rollback_needs_no_approval(self):
         """The escape hatch must never depend on paperwork."""
         sha = "cafebabe" * 5  # 40 hex chars, a real commit id shape
-        result, _ = self.run_gate(approval="none", commit=sha)
+        result, _ = self.run_gate(approval="none", commit=sha, recorded=sha)
         self.assertEqual(result.returncode, 0, msg=result.stderr)
         self.assertIn("GATE_PASSED", result.stdout)
+
+    def test_unrecorded_pinned_release_requires_approval(self):
+        sha = "beefcafe" * 5
+        refused, _ = self.run_gate(approval="none", commit=sha, recorded="cafebabe" * 5)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("no approval reference", refused.stderr)
+        accepted, _ = self.run_gate(approval="#177", commit=sha)
+        self.assertEqual(accepted.returncode, 0, accepted.stderr)
 
     def test_a_branch_name_is_not_a_rollback(self):
         """`--commit main` would forward-deploy unapproved code as "rollback"."""
@@ -556,9 +566,9 @@ class StatusOutputTests(unittest.TestCase):
         if reason:
             raise AssertionError(reason)
 
-    """--status must answer "what is running" and "what came before"."""
+    """--status identifies the last release that passed its gates."""
 
-    def test_status_lists_releases_and_running_sha(self):
+    def test_status_lists_releases_and_last_recorded_sha(self):
         workdir = Path(tempfile.mkdtemp(prefix="ichat-status-"))
         self.addCleanup(shutil.rmtree, workdir, True)
         log = workdir / "DEPLOYMENTS.log"
@@ -594,4 +604,37 @@ class StatusOutputTests(unittest.TestCase):
         output = result.stdout + result.stderr
         self.assertIn("sha=aaaa", output)
         self.assertIn("sha=bbbb", output)
-        self.assertIn("Running now (last recorded release): bbbb", output)
+        self.assertIn("Last recorded release: bbbb", output)
+
+class PinnedGitSelectionTests(unittest.TestCase):
+    def test_recorded_local_sha_can_be_checked_out_without_a_remote(self):
+        with tempfile.TemporaryDirectory(prefix="ichat-pin-test-") as location:
+            workdir = Path(location).resolve()
+            repo = workdir / "checkout"
+            repo.mkdir()
+            git = ["git", "-C", str(repo)]
+            subprocess.run([*git, "init", "--quiet"], capture_output=True, check=True)
+            for label in ("previous", "current"):
+                subprocess.run(
+                    [*git, "-c", "user.name=Release Test", "-c", "user.email=fixture@example.test",
+                     "commit", "--quiet", "--allow-empty", "-m", label],
+                    capture_output=True, check=True,
+                )
+                if label == "previous":
+                    previous = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+            harness = workdir / "pinned.sh"
+            harness.write_text(
+                "#!/usr/bin/env bash\nset -euo pipefail\n"
+                + f"REPO_DIR={repo.as_posix()!r}\n"
+                + "BRANCH=missing-local-remote\n"
+                + f"COMMIT={previous!r}\n"
+                + extract("# --- code (bootstrap clone", "# --- python env")
+                + '\nprintf "%s\\n" "$DEPLOYED_SHA"\n',
+                encoding="utf-8",
+                newline="\n",
+            )
+            result = subprocess.run(
+                [bash(), str(harness)], capture_output=True, text=True, timeout=45,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.strip(), previous)

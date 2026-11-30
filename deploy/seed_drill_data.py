@@ -1,8 +1,4 @@
-"""Seed realistic business data for the restore drill (idempotent).
-
-Run on the server as the service user, from the repo root:
-    sudo -u ichat -E env PATH=/opt/ichat/.venv/bin:/usr/bin:/bin \
-        /opt/ichat/.venv/bin/python manage.py shell < deploy/seed_drill_data.py
+"""Fixture records for the fresh source database created by restore_drill.sh.
 
 Creates: 3 users (p4_drill_a/b/c), contacts, one private conversation with
 two text messages (sender_copy included), one group conversation with one
@@ -14,6 +10,7 @@ message. Server-side opaque ciphertext only — no plaintext anywhere.
 import base64
 import hashlib
 import os
+from pathlib import Path
 import uuid
 from datetime import timedelta
 
@@ -44,19 +41,8 @@ def b64(n):
     return base64.b64encode(os.urandom(n)).decode()
 
 
-with transaction.atomic():
-    # --- idempotent cleanup of previous drill data ---
-    prev_users = get_user_model().objects.filter(username__in=DRILL_USERS)
-    prev_conv_ids = list(
-        ConversationMember.objects.filter(user__in=prev_users)
-        .values_list("conversation_id", flat=True)
-    )
-    Conversation.objects.filter(id__in=prev_conv_ids).delete()
-    prev_users.delete()
-    legacy_path = os.path.join(settings.MEDIA_ROOT, "uploads", "files", FILE_NAME)
-    if os.path.exists(legacy_path):
-        os.remove(legacy_path)
-
+@transaction.atomic
+def seed_drill_data():
     # --- users & contacts ---
     pw = b64(18)
     users = {
@@ -75,7 +61,7 @@ with transaction.atomic():
     ConversationMember.objects.create(
         conversation=private, user=b, role=ConversationMember.Role.MEMBER, unread_count=2
     )
-    m1 = EncryptedMessage.objects.create(
+    EncryptedMessage.objects.create(
         conversation=private, sender=a, receiver=b,
         message_type=EncryptedMessage.MessageType.TEXT,
         ciphertext=b64(64), nonce=b64(12), auth_tag=b64(16),
@@ -93,10 +79,10 @@ with transaction.atomic():
 
     # --- encrypted file: real merged ciphertext on disk + wrapped keys ---
     file_bytes = os.urandom(4096)
-    rel_path = os.path.join("uploads", "files", FILE_NAME)
-    abs_path = os.path.join(settings.MEDIA_ROOT, rel_path)
-    os.makedirs(os.path.dirname(abs_path), exist_ok=True)
-    with open(abs_path, "wb") as fh:
+    rel_path = f"uploads/files/{FILE_NAME}"
+    file_path = Path(settings.MEDIA_ROOT) / rel_path
+    file_path.parent.mkdir(parents=True)
+    with file_path.open("xb") as fh:
         fh.write(file_bytes)
     enc_file = EncryptedFile.objects.create(
         upload_id=str(uuid.uuid4()), client_file_id=FILE_CLIENT_ID,
@@ -118,7 +104,7 @@ with transaction.atomic():
             encrypted_file_key=b64(48), nonce=b64(12), auth_tag=b64(16),
             algorithm="AES-256-GCM", sender_key_version=1, receiver_key_version=1,
         )
-    file_message = EncryptedMessage.objects.create(
+    EncryptedMessage.objects.create(
         conversation=private, sender=a, receiver=b,
         message_type=EncryptedMessage.MessageType.FILE,
         ciphertext=b64(64), nonce=b64(12), auth_tag=b64(16),

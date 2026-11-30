@@ -9,8 +9,8 @@
 # Usage:
 #   sudo /opt/ichat/bin/deploy.sh                     # deploy origin/main
 #   sudo /opt/ichat/bin/deploy.sh --branch main
-#   sudo /opt/ichat/bin/deploy.sh --commit <sha>      # ROLLBACK: deploys an
-#       exact commit and stays pinned (no reset back to origin/main)
+#   sudo /opt/ichat/bin/deploy.sh --commit <sha>      # pin a release SHA.
+#       A previously recorded release is eligible for rollback.
 #   sudo /opt/ichat/bin/deploy.sh --status            # show the last releases
 #   sudo /opt/ichat/bin/deploy.sh --status --verbose  # ... with every field
 #
@@ -31,8 +31,7 @@
 # when a CI runner is the caller. `approval` records the approval reference
 # (ticket/PR) supplied with ICHAT_APPROVAL; it is *recorded*, only required
 # when the deployment is not itself an approved target (see below).
-# The deployed SHA in this file remains the authoritative answer to "what is
-# running", independent of what main says.
+# The latest record identifies the last release that passed the configured gates.
 set -euo pipefail
 
 # Directory layout. Every path can be overridden through the environment so
@@ -149,17 +148,28 @@ parse_require_approval() {
     esac
 }
 
+recorded_release() {
+    local sha=$1 slot
+    for slot in "$STATE_DIR/current" "$STATE_DIR/previous"; do
+        if [[ -f "$slot" && "$(<"$slot")" == "$sha" ]]; then
+            return 0
+        fi
+    done
+    [[ -f "$LOG_FILE" ]] || return 1
+    awk -v wanted="$sha" '
+        $1 ~ /^ts=[0-9]/ && tolower($2) == "sha=" wanted { found=1 }
+        $1 ~ /^[0-9][0-9][0-9][0-9]-/ && tolower($2) == wanted { found=1 }
+        END { exit !found }
+    ' "$LOG_FILE"
+}
+
 # --- --status -----------------------------------------------------------
 if [[ "$SHOW_STATUS" == "1" ]]; then
     if [[ ! -s "$LOG_FILE" ]]; then
         echo "No deployments recorded in $LOG_FILE"
         exit 0
     fi
-    # The last successfully recorded release is the authoritative answer to
-    # "what is running": DEPLOYMENTS.log is only appended after both gates
-    # pass, while `git rev-parse HEAD` in the repo can lag behind (a refused
-    # release never reaches the log, and a manual checkout changes the tree
-    # without deploying).
+    # A failed gate can leave the checkout ahead of the accepted release.
     echo "Recent releases in $LOG_FILE (newest last):"
     if [[ "$VERBOSE" == "1" ]]; then
         tail -n "${ICHAT_STATUS_LINES:-5}" "$LOG_FILE"
@@ -169,7 +179,14 @@ if [[ "$SHOW_STATUS" == "1" ]]; then
     fi
     last_sha=$(awk -F'sha=' 'NF>1 {split($2, a, " "); sha=a[1]} END {print sha}' "$LOG_FILE")
     echo
-    echo "Running now (last recorded release): ${last_sha:-unknown}"
+    echo "Last recorded release: ${last_sha:-unknown}"
+    if [[ -d "$REPO_DIR/.git" ]]; then
+        checkout_sha=$(git -C "$REPO_DIR" rev-parse --verify HEAD 2>/dev/null || true)
+        echo "Checkout HEAD: ${checkout_sha:-unknown}"
+        if [[ -n "$checkout_sha" && "$checkout_sha" != "$last_sha" ]]; then
+            echo "WARNING: checkout differs from the recorded release; verify service state." >&2
+        fi
+    fi
     if [[ "$VERBOSE" != "1" ]]; then
         echo "(use --verbose for the full field list)"
     fi
@@ -192,10 +209,8 @@ TARGET=$(sanitise "$TARGET" 96)
 #   ICHAT_APPROVAL=<ticket/PR/change-id>
 #   ICHAT_REQUIRE_APPROVAL=1|0  (1 in production; 0 only for a known-good
 #                                emergency, which is itself recorded)
-# A ROLLBACK to an exact commit needs no approval: the escape hatch must not
-# depend on paperwork. That exemption applies only to a full 40-hex commit id
-# — a branch/ref/tag like `--commit main` is a forward release hiding in
-# rollback clothing, so it is treated as a normal deploy and needs approval.
+# A full SHA in this install's records is eligible without a new approval.
+# A pinned release that has no record uses the forward approval gate.
 #
 # THIS RUNS BEFORE ANY GIT COMMAND. /opt/ichat/repo is the tree systemd runs,
 # so fetching/checking out first would leave the production tree on an
@@ -208,7 +223,10 @@ parse_require_approval
 IS_ROLLBACK=0
 if [[ -n "$COMMIT" ]]; then
     if [[ "$COMMIT" =~ ^[0-9a-fA-F]{40}$ ]]; then
-        IS_ROLLBACK=1
+        COMMIT=${COMMIT,,}
+        if recorded_release "$COMMIT"; then
+            IS_ROLLBACK=1
+        fi
     else
         echo "ERROR: --commit must be a full 40-character commit SHA." >&2
         echo "       Got '$COMMIT', which names a branch/ref rather than a" >&2
@@ -222,7 +240,7 @@ if [[ "$APPROVAL" == "none" && "$REQUIRE_APPROVAL" == "1" && "$IS_ROLLBACK" != "
     echo "ERROR: this release has no approval reference." >&2
     echo "       Set ICHAT_APPROVAL to the ticket/PR that approved it, e.g." >&2
     echo "         sudo ICHAT_APPROVAL='#177' $BIN_COPY" >&2
-    echo "       Rollbacks (--commit <40-hex sha>) do not require one." >&2
+    echo "       Previously recorded rollback SHAs are eligible without a new approval." >&2
     echo "       Nothing was changed: no fetch, no checkout, no restart." >&2
     exit 1
 fi
@@ -508,10 +526,14 @@ if [[ ! -d "$REPO_DIR/.git" ]]; then
     echo "==> First deploy: cloning repository into $REPO_DIR"
     git clone --quiet --branch "$BRANCH" https://github.com/HeanX/iChat_Pro.git "$REPO_DIR"
 fi
-git -C "$REPO_DIR" fetch --quiet origin "$BRANCH"
 if [[ -n "$COMMIT" ]]; then
+    if ! git -C "$REPO_DIR" cat-file -e "${COMMIT}^{commit}" 2>/dev/null; then
+        git -C "$REPO_DIR" fetch --quiet origin "$BRANCH"
+        git -C "$REPO_DIR" cat-file -e "${COMMIT}^{commit}"
+    fi
     git -C "$REPO_DIR" checkout --quiet --force "$COMMIT"
 else
+    git -C "$REPO_DIR" fetch --quiet origin "$BRANCH"
     git -C "$REPO_DIR" checkout --quiet --force "$BRANCH"
     git -C "$REPO_DIR" reset --quiet --hard "origin/$BRANCH"
 fi

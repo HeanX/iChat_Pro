@@ -160,14 +160,20 @@ class QRLoginTests(TestCase):
         SECURE_PROXY_SSL_HEADER=('HTTP_X_FORWARDED_PROTO', 'https'),
     )
     def test_qr_keeps_the_externally_visible_https_port(self):
-        with patch('accounts.qr_login.qrcode.make', wraps=qrcode.make) as make_qr:
-            response = self.post(self.desktop, self.start_url, headers={
-                'host': 'demo.example',
-                'x-forwarded-proto': 'https',
-                'origin': 'https://demo.example:8443',
-            })
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(make_qr.call_args.args[0], (
-            'https://demo.example:8443'
-            + reverse('qr-login-confirm', args=[response.json()['token']])
-        ))
+        public_origin = 'https://demo.example:8443'
+        for source_headers in (
+            {'origin': public_origin},
+            {'referer': f'{public_origin}{self.login_url}'},
+        ):
+            with self.subTest(headers=source_headers):
+                with patch('accounts.qr_login.qrcode.make', wraps=qrcode.make) as make_qr:
+                    response = self.post(self.desktop, self.start_url, headers={
+                        'host': 'demo.example',
+                        'x-forwarded-proto': 'https',
+                        **source_headers,
+                    })
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(
+                    make_qr.call_args.args[0],
+                    public_origin + reverse('qr-login-confirm', args=[response.json()['token']]),
+                )

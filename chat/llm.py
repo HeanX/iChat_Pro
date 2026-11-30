@@ -222,18 +222,18 @@ class OpenAICompatibleProvider(LlmProvider):
                     return content
                 raise KeyError("choices[0].message.content")
         except urllib.error.HTTPError as e:
-            error_body = e.read().decode("utf-8", errors="replace")
-            logger.error(f"OpenAI-compatible API HTTP Error {e.code}: {error_body}")
-            raise RuntimeError(f"Model API returned error {e.code}.")
+            e.close()
+            logger.error("OpenAI-compatible API HTTP Error %s", e.code)
+            raise RuntimeError(f"Model API returned error {e.code}.") from None
         except urllib.error.URLError as e:
-            logger.error(f"OpenAI-compatible API connection failed: {e.reason}")
-            raise RuntimeError(f"Failed to connect to model API endpoint: {self.endpoint}")
+            logger.error("OpenAI-compatible API connection failed: %s", type(e.reason).__name__)
+            raise RuntimeError(f"Failed to connect to model API endpoint: {self.endpoint}") from None
         except (KeyError, IndexError, TypeError) as e:
-            logger.error(f"Unexpected OpenAI-compatible response shape: {e}")
-            raise RuntimeError("Model API returned an unsupported response format")
+            logger.error("Unexpected OpenAI-compatible response shape: %s", type(e).__name__)
+            raise RuntimeError("Model API returned an unsupported response format") from None
         except Exception as e:
-            logger.error(f"Unexpected error calling model API: {e}")
-            raise RuntimeError("Internal error calling model API")
+            logger.error("Unexpected error calling model API: %s", type(e).__name__)
+            raise RuntimeError("Internal error calling model API") from None
 
     def _stream_request(self, payload):
         headers = {
@@ -262,14 +262,14 @@ class OpenAICompatibleProvider(LlmProvider):
                     try:
                         yield json.loads(data_text)
                     except json.JSONDecodeError:
-                        logger.warning("Skipping malformed stream chunk: %s", data_text[:120])
+                        logger.warning("Skipping malformed model stream chunk")
         except urllib.error.HTTPError as e:
-            error_body = e.read().decode("utf-8", errors="replace")
-            logger.error(f"OpenAI-compatible stream HTTP Error {e.code}: {error_body}")
-            raise RuntimeError(f"Model API returned error {e.code}.")
+            e.close()
+            logger.error("OpenAI-compatible stream HTTP Error %s", e.code)
+            raise RuntimeError(f"Model API returned error {e.code}.") from None
         except urllib.error.URLError as e:
-            logger.error(f"OpenAI-compatible stream connection failed: {e.reason}")
-            raise RuntimeError(f"Failed to connect to model API endpoint: {self.endpoint}")
+            logger.error("OpenAI-compatible stream connection failed: %s", type(e.reason).__name__)
+            raise RuntimeError(f"Failed to connect to model API endpoint: {self.endpoint}") from None
 
 class AnthropicMessagesProvider(LlmProvider):
     def __init__(self, api_key, endpoint="https://api.anthropic.com/v1/messages", model="claude-sonnet-4-6"):
@@ -310,15 +310,15 @@ class AnthropicMessagesProvider(LlmProvider):
                     return content
                 raise KeyError("content[0].text")
         except urllib.error.HTTPError as e:
-            error_body = e.read().decode("utf-8", errors="replace")
-            logger.error(f"Anthropic API HTTP Error {e.code}: {error_body}")
-            raise RuntimeError(f"Anthropic API returned error {e.code}.")
+            e.close()
+            logger.error("Anthropic API HTTP Error %s", e.code)
+            raise RuntimeError(f"Anthropic API returned error {e.code}.") from None
         except urllib.error.URLError as e:
-            logger.error(f"Anthropic connection failed: {e.reason}")
-            raise RuntimeError(f"Failed to connect to Anthropic API endpoint: {self.url}")
+            logger.error("Anthropic connection failed: %s", type(e.reason).__name__)
+            raise RuntimeError(f"Failed to connect to Anthropic API endpoint: {self.url}") from None
         except Exception as e:
-            logger.error(f"Unexpected error calling Anthropic API: {e}")
-            raise RuntimeError("Internal error calling LLM API")
+            logger.error("Unexpected error calling Anthropic API: %s", type(e).__name__)
+            raise RuntimeError("Internal error calling LLM API") from None
 
     def stream(self, *, messages, system=None):
         headers = {
@@ -368,17 +368,17 @@ class AnthropicMessagesProvider(LlmProvider):
                 if fallback:
                     yield fallback
         except urllib.error.HTTPError as e:
-            error_body = e.read().decode("utf-8", errors="replace")
-            logger.error(f"Anthropic stream HTTP Error {e.code}: {error_body}")
+            e.close()
+            logger.error("Anthropic stream HTTP Error %s", e.code)
             if yielded:
-                raise RuntimeError(f"Anthropic API returned error {e.code}.")
+                raise RuntimeError(f"Anthropic API returned error {e.code}.") from None
             fallback = self.complete(messages=messages, system=system)
             if fallback:
                 yield fallback
         except urllib.error.URLError as e:
-            logger.error(f"Anthropic stream connection failed: {e.reason}")
+            logger.error("Anthropic stream connection failed: %s", type(e.reason).__name__)
             if yielded:
-                raise RuntimeError(f"Failed to connect to Anthropic API endpoint: {self.url}")
+                raise RuntimeError(f"Failed to connect to Anthropic API endpoint: {self.url}") from None
             fallback = self.complete(messages=messages, system=system)
             if fallback:
                 yield fallback

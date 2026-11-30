@@ -39,7 +39,8 @@
         <span data-i18n="group_no_announcement">暂无公告</span>
       </div>
       <div id="group-announcement-editor" class="hidden group-manage-editor">
-        <textarea id="group-announcement-textarea" rows="4" placeholder="输入群公告..." data-i18n-placeholder="group_announcement_placeholder"></textarea>
+        <p id="group-announcement-storage-note" class="group-manage-note" data-i18n="group_announcement_storage_note">群公告以明文保存在服务器，群成员可以查看。</p>
+        <textarea id="group-announcement-textarea" rows="4" aria-describedby="group-announcement-storage-note" placeholder="输入群公告..." data-i18n-placeholder="group_announcement_placeholder"></textarea>
         <div class="group-manage-editor-actions">
           <button type="button" data-ichat-onclick="groupManageCancelEditAnnouncement()" data-i18n="cancel_btn">取消</button>
           <button type="button" data-ichat-onclick="groupManageSaveAnnouncement()" data-i18n="save_btn">保存</button>

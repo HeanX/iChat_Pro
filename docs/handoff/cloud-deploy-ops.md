@@ -3,6 +3,7 @@
 > 交接对象：负责服务器部署、发布审批/回滚、监控告警、staging 隔离、备份恢复的 Agent 或运维。
 > **pin：`a0e1fafb7d4b2079ee56848f01b6fef4e6d5bab9`**（`iChat_Pro.wt-t176`，分支 `feat/p4-t49-test-environment`，2026-10-26）。
 > 本文所有行号**以该 sha 为准**，格式统一为 `path:line`。相关规范见 [conventions.md](conventions.md)。
+> 2026-12-01 Web 候选修改了监控、staging 检查与恢复演练。当前命令和验证范围见 [部署 Runbook](../../deploy/runbook.md)。以下 pin 和历史审查证据以当时版本为准。
 > **本版相对上一版（pin `99c9d68`）新增了 §3.2a「部署身份主权」**——那是这一轮最重要的安全语义，
 > 上一版完全没有；此外 `.env` 取值语法（§2.3）、`--check-data` 的真实实现（§5.2）与测试口径（§8）都已重写。
 
@@ -139,7 +140,7 @@ F 发现**——两个结论都已作废；以 §9 为准。
 | `ICHAT_SERVICE_NAME`（监控侧） | `ichat` | `deploy/monitor.sh:197` | ✅（白名单内） | journal 检查的单元名（staging 看 `ichat-staging`） |
 | `ICHAT_DB_URL` | 空 | `deploy/monitor.sh:330` | ✅（白名单内） | PG 连接数检查用；回退 `DATABASE_URL` |
 | `ICHAT_PYTHON` | `/opt/ichat/.venv/bin/python` | `deploy/monitor.sh:334` | ❌（不在白名单） | URL 解析解释器 |
-| `RESTORE_ENV_FILE` / `ICHAT_DB_URL` / `ICHAT_MEDIA_DIR` / `ICHAT_SKIP_SERVICE` / `ICHAT_ASSUME_YES` | 见 `deploy/restore.sh:9-15` | `deploy/restore.sh` | — | 演练注入点（**仅 `restore.sh` 接受**，见 §6 / §9.2） |
+| `RESTORE_ENV_FILE` / `ICHAT_DB_URL` / `ICHAT_MEDIA_DIR` / `ICHAT_SKIP_SERVICE` | 见 `deploy/restore.sh` | 操作员恢复选项 | — | 当前演练使用临时实例及合成数据，入口见 Runbook §4 |
 
 > **两侧的 `.env` 语义不同，别混**：
 > - `deploy.sh` 侧：`set -a; source "$APP_DIR/.env"; set +a`（`deploy/deploy.sh:339`）——**真 source**，
@@ -518,16 +519,12 @@ sudo deploy/staging/check_isolation.sh \
 | --- | --- | --- | --- |
 | 每日备份 | `30 17 * * * /opt/ichat/repo/deploy/backup.sh` | `pg_dump --no-owner --no-privileges` + `tar -C $MEDIA_DIR` **内容** + 相对路径 `SHA256SUMS` + `META`；目录 700；`find -mtime +14` 清理 | `deploy/backup.sh:8-44` |
 | 真实恢复 | `sudo bash deploy/restore.sh /var/backups/ichat/<STAMP>` | `sha256sum -c` → 手输库名确认 → 停 `ichat.service` → `pg_terminate_backend` + `DROP SCHEMA public CASCADE` → `psql --single-transaction` 回放 → 旧 media 改名 `.pre-restore-<UTC>` → 起服探针 30 次 | `deploy/restore.sh:22-74` |
-| 恢复演练 | `sudo bash deploy/restore_drill.sh` | seed → 真实 backup → 调用真实 `restore.sh`（注入 `RESTORE_ENV_FILE`/`ICHAT_MEDIA_DIR`/`ICHAT_SKIP_SERVICE=1`/`ICHAT_ASSUME_YES=1`）→ 行数 parity/关系/密文逐字节/文件摘要 | `deploy/restore_drill.sh:28-119` |
+| 恢复演练 | [部署 Runbook §4](../../deploy/runbook.md#4-备份与恢复t13) | 普通账号启动临时 PostgreSQL 实例。使用合成数据和两个独立数据库、媒体目录运行备份和恢复。 | `deploy/restore_drill.sh` |
 
 **恢复不自动降级数据库**：`restore.sh` 恢复的是备份里的 schema 与数据；应用回滚（`--commit`）不会倒推迁移。
 不可逆迁移只能靠备份回退。
 
-> **已知缺口（DOC-NEW-1，见 §9.2）**：三个脚本都**不接受** `ICHAT_APP_DIR`——`deploy/backup.sh:6-7`、
-> `deploy/restore.sh:18`、`deploy/restore_drill.sh:15`/`:25` 把路径写死；`deploy/restore_drill.sh:24`
-> 直接 `source $APP_DIR/.env`（生产 `.env`），`:28-31` 就往**生产库** seed。备份/恢复链路**没有**跟着
-> `deploy.sh` 参数化，所以 §2.2 的可覆盖变量**只对 `deploy.sh` 成立**。
-> **不要在 staging 主机上直接跑 `restore_drill.sh`**。
+> **DOC-NEW-1 的历史证据**见 §9.2。当前候选的演练入口使用自行创建的临时数据库和媒体工作区。
 
 ---
 
@@ -590,7 +587,7 @@ sudo /opt/ichat/repo/deploy/staging/check_isolation.sh \
 # —— 备份 / 恢复 / 演练 ——
 sudo /opt/ichat/repo/deploy/backup.sh
 sudo bash /opt/ichat/repo/deploy/restore.sh /var/backups/ichat/<STAMP>
-sudo bash /opt/ichat/repo/deploy/restore_drill.sh
+bash deploy/restore_drill.sh --python /path/to/venv/bin/python --pg-bin /path/to/postgresql/bin
 
 # —— 运维测试（仓根）——
 .\.venv\Scripts\python.exe manage.py test deploy.tests --parallel 1 -v 2   # 171 条（10 模块）
@@ -766,7 +763,7 @@ ichat_pro/settings.py 的数据库/Redis/静态/媒体/生产安全段、nginx �
 铁律：
 - 不改 static/js/**、accounts/**、.github/**、mobile/**（不是你的边界）。
 - 任何"发布成功"的断言必须有 DEPLOYMENTS.log 的一行或 deploy/tests 的一条作为证据。
-- 绝不在真实生产主机上跑 staging 相关的备份/演练：DOC-NEW-1 未修时 restore_drill.sh 会 seed 生产库。
+- staging 或恢复场景以当前 Runbook 的独立环境流程为准。
 - 秘密不进 argv/日志/Issue；DB 密码用 env 或 stdin。
 - 引用代码行为时给 path:line，并用 git show <sha>:<path> 自己核；不要转述 runbook。
 - 运维测试：manage.py test deploy --parallel 1（**171** 条）；默认发现也含它，但仍建议显式点名。

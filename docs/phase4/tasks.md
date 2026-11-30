@@ -27,7 +27,7 @@
 | P4 T09 | WP01 | 接入 Redis Channel Layer | Redis 与实时通信配置 | 多客户端消息可正确分发，Redis 不开放公网 | P0 | P4 T07 | 已完成（[Issue #136](https://github.com/HeanX/iChat_Pro/issues/136)）；2026-10-01 |
 | P4 T10 | WP01 | 配置持久化文件存储 | 媒体/密文文件存储方案 | 服务重启或升级后文件仍可访问 | P0 | P4 T07 | 已完成（[Issue #137](https://github.com/HeanX/iChat_Pro/issues/137)）；2026-10-01 |
 | P4 T11 | WP01 | 配置环境变量和秘密管理 | 生产配置清单 | 仓库、安装包和日志中无生产密钥 | P0 | P4 T07 | 已完成（[Issue #138](https://github.com/HeanX/iChat_Pro/issues/138)）；2026-10-01 |
-| P4 T12 | WP01 | 配置健康检查、日志和监控 | 监控面板或记录 | 能发现服务、资源、证书和关键错误状态 | P1 | P4 T07～P4 T11 | 代码已实现，待真实环境证据（[Issue #139](https://github.com/HeanX/iChat_Pro/issues/139) 开放）；`deploy/monitor.sh` 覆盖 readiness 连续失败/PG 磁盘+连接数/Redis 内存/证书余期/journal 错误，webhook 告警带限频、投递失败重试；检查跑不成（工具缺失/认证失败/状态目录不可写）会触发 `monitor` 告警并 exit 1，不与"一切正常"混淆；18 条本地用例覆盖判定/限频/不可观测场景。**未在生产验证** |
+| P4 T12 | WP01 | 配置健康检查、日志和监控 | 监控面板或记录 | 能发现服务、资源、证书和关键错误状态 | P1 | P4 T07～P4 T11 | Web 候选补齐实例选择、检查失败与投递失败的退出语义。待部署主机巡检和 webhook 验收（[Issue #139](https://github.com/HeanX/iChat_Pro/issues/139) 开放） |
 | P4 T13 | WP01 | 实现备份、恢复和回滚 | 脚本/手册及演练记录 | 独立环境恢复成功，版本可回退 | P0 | P4 T08、P4 T10 | 已完成（[Issue #140](https://github.com/HeanX/iChat_Pro/issues/140)）；复审两项补齐：首次部署回归修复 + 可复跑恢复演练，二次复验通过 |
 | P4 T14 | WP03 | 将 Electron 默认目标切换为云服务 | 环境化服务地址配置 | 无需本地 Django 即可使用核心功能 | P0 | P4 T06～P4 T11 | 已完成（[Issue #141](https://github.com/HeanX/iChat_Pro/issues/141)）；两轮复审整改后闭环，默认云地址已内建，T15 生命周期实测确认无需本地 Django 即可启动云端登录页 |
 | P4 T15 | WP03 | 完成 Windows 打包配置 | `.exe` 安装包 | 干净 Windows 环境可安装、启动和卸载 | P0 | P4 T14 | 已完成（[Issue #142](https://github.com/HeanX/iChat_Pro/issues/142)）；四轮复审整改后复验闭环：安装/云端启动/双路径卸载/注册表清理，NSIS 断言 24/24 |
@@ -64,8 +64,8 @@
 | P4 T46 | WP07 | 接入覆盖率门禁 | CI 报告 | 低于阈值时阻断或产生审批例外记录 | P0 | P4 Test T12 | 未完成（[Issue #173](https://github.com/HeanX/iChat_Pro/issues/173) 开放） |
 | P4 T47 | WP07 | 接入依赖与秘密扫描 | 安全流水线 | 高危漏洞或密钥泄露阻断发布 | P1 | P4 T11、P4 Test T17 | 未完成（[Issue #174](https://github.com/HeanX/iChat_Pro/issues/174) 开放） |
 | P4 T48 | WP07 | 自动/标准化构建客户端 | 构建流水线和产物 | 安装包带版本号、校验值和构建记录 | P1 | P4 T15、P4 T24 | 未完成（[Issue #175](https://github.com/HeanX/iChat_Pro/issues/175) 开放）；Windows 构建已有；Android 构建及原任务完整验收待做 |
-| P4 T49 | WP07 | 部署独立测试环境 | 测试环境流水线 | 与生产配置、数据和密钥隔离 | P1 | P4 T07～P4 T11 | 代码已实现，待实机搭建（[Issue #176](https://github.com/HeanX/iChat_Pro/issues/176) 开放）；`deploy.sh` 参数化（`ICHAT_APP_DIR`/`ICHAT_MEDIA_DIR`/`ICHAT_SERVICE_NAME`/`ICHAT_SERVICE_USER`），新增 `deploy/staging/`（env 模板、systemd 单元 8001 端口、`check_isolation.sh` 隔离断言）；11 条隔离用例本地通过。**staging 实机未搭建，未在生产验证** |
-| P4 T50 | WP07 | 建立生产发布审批与回滚 | 发布流程 | 可追踪发布人、版本、时间并可恢复稳定版本 | P1 | P4 T13、P4 Test T23 | 代码已实现，待真实环境证据（[Issue #177](https://github.com/HeanX/iChat_Pro/issues/177) 开放）；`DEPLOYMENTS.log` 升级为结构化审计行（含 `actor/via/from/kind/approval`），新增审批门禁（缺 `ICHAT_APPROVAL` 时在改动服务前拒绝、回滚免审批）、`--status` 查询与 `.deploy-state/{current,previous}`；46 条用例在本地通过。**未在生产验证**；已过 2 轮独立审查（第 1 轮 FAIL 的 BLOCKER 与 4 项 MAJOR 已修，第 2 轮 PASS WITH FINDINGS） |
+| P4 T49 | WP07 | 部署独立测试环境 | 测试环境流水线 | 与生产配置、数据和密钥隔离 | P1 | P4 T07～P4 T11 | Web 候选校验配置文件、systemd 已加载单元、PG/Redis 身份和 staging 邮箱。待独立环境实机验收（[Issue #176](https://github.com/HeanX/iChat_Pro/issues/176) 开放） |
+| P4 T50 | WP07 | 建立生产发布审批与回滚 | 发布流程 | 可追踪发布人、版本、时间并可恢复稳定版本 | P1 | P4 T13、P4 Test T23 | Web 候选将免审批回滚绑定到发布记录，状态输出区分最近记录和 checkout。待正式流程与恢复演练验收（[Issue #177](https://github.com/HeanX/iChat_Pro/issues/177) 开放） |
 | P4 T51 | WP08 | 建立 AI 使用记录 | AI 实践日志 | 记录任务、用途、人工修改和验证结果 | P1 | P4 T01 | 已完成（[Issue #178](https://github.com/HeanX/iChat_Pro/issues/178)）；AI 实践日志、PR #304 实测与复核记录；2026-10-07 证据核对补关，见 [完成索引](completion-audit-20261007.md) |
 | P4 T52 | WP08 | AI 辅助日志与缺陷分析 | 分析记录 | 建议可追溯到真实日志和复现结果 | P2 | P4 Test T21 | 已完成（[Issue #179](https://github.com/HeanX/iChat_Pro/issues/179)）；晚 ACK 真实复现、PR #304 修复与 #147 生产复验；见 [完成索引](completion-audit-20261007.md) |
 | P4 T53 | WP08 | 整理安装、云端和跨端证据 | 截图、视频、日志 | 每项 P0 成果有可复核证据 | P0 | 各 Epic P0 完成 | 未完成（[Issue #180](https://github.com/HeanX/iChat_Pro/issues/180) 开放） |

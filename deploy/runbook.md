@@ -5,6 +5,8 @@
 
 ## 本次更新
 
+2026-12-01 Web 候选补上监控目标校验、systemd 已加载单元的隔离核对、发布记录与 checkout 的状态区分，以及独立 PostgreSQL 恢复演练。生产监控投递、staging 实机和正式版本回滚各自保留验收记录。
+
 2026-10-18（#204 / P4 Test T23）：发布流程在 readiness 之后加了一道**冒烟门禁** `deploy/smoke.sh`，覆盖登录、CSRF、会话与核心 API；失败不写 `DEPLOYMENTS.log` 且 deploy 退出非零。新增第 7 节说明冒烟账号策略与前置条件。该门禁目前只在本地 SQLite + Django live server 下验证过（19 条用例，其中 6 条锚定 deploy.sh 的日志语义），**未在生产验证**。
 
 2026-10-18（#176 / P4 T49）：deploy.sh 路径/服务名参数化（ICHAT_APP_DIR/ICHAT_MEDIA_DIR/ICHAT_SERVICE_NAME/ICHAT_SERVICE_USER），新增 deploy/staging/（env.staging.example、ichat-staging.service、check_isolation.sh）与第 3c 节；11 条隔离断言用例本地通过。**staging 实机未搭建，未在生产验证**。
@@ -13,7 +15,7 @@
 
 2026-10-18（#177 / P4 T50）：发布加入**审批门禁**与**审计记录**。`DEPLOYMENTS.log` 由旧的 4 字段格式升级为结构化单行（`ts/sha/target/kind/actor/via/from/smoke/approval`），新增 `--status` 查询与 `/opt/ichat/.deploy-state` 状态目录。旧日志行仍是原样前缀，但字段不再对齐——解析旧行请按空格切分取前 4 段。43 条用例覆盖审计字段、审批语义、注入防护与状态跟踪，**未在生产验证**。
 
-现行生产入口 chat.20060810.xyz:8443；代码与部署基线 f2f60ec，最后核对 DEPLOYMENTS.log 为 2026-10-07T13:42:16Z。live/ready/login HTTPS 200，readiness 自动检查 DB+cache JSON，登录/核心接口冒烟失败阻断已实现代码（#204 待真实环境证据）；监控告警（#139）和完整发布审批（#177）仍待验收。服务器 SHA、GitHub main 和安装包 SHA 分别记录，回滚不自动降级数据库。
+2026-10-07 生产记录的入口为 chat.20060810.xyz:8443，基线为 f2f60ec。上线验收以当次运行版本、日志和探针为准。应用回滚不自动降级数据库。
 
 > 适用主机：AWS ap-northeast-1d / t3.small / Amazon Linux 2023 / EIP `13.158.121.80`。
 > 本机与该主机共存代理服务（Xray 占用 TCP/UDP 443、面板 25383、订阅 2096），**这些端口不属于聊天系统，操作时禁止占用或重启它们**。
@@ -57,7 +59,7 @@ AWS 安全组需放行 TCP 80、8443（入站 0.0.0.0/0）。TLS 证书由 Let's
 
 - **统一入口：`/opt/ichat/bin/deploy.sh`**（仓库 checkout 之外的稳定副本）。调用仓库内副本时脚本会自动 `install` 自身到该路径并 re-exec——回滚到旧 commit 会把仓库里的 deploy.sh 一并回退，稳定副本保证工具行为不受影响。
 - 发布：`sudo ICHAT_APPROVAL='<ticket-or-PR>' /opt/ichat/bin/deploy.sh`（审批门禁 → 校验配置 → migrate → collectstatic → restart → readiness 门禁 → 冒烟门禁 → 审计记录）。
-- **审批门禁（T50 / #177）**：发布必须带 `ICHAT_APPROVAL`（工单/PR/变更号），否则在**改动服务之前**就拒绝。回滚（`--commit`）不需要审批——逃生通道不能依赖纸面流程。`ICHAT_REQUIRE_APPROVAL=0` 是已知良好紧急发布的口子，会被记成 `approval=none` 并在 stderr 警告。
+- **审批门禁（T50 / #177）**。前向发布携带工单、PR 或变更号作为 `ICHAT_APPROVAL`。通过本站发布日志或 `.deploy-state` 确认的历史 SHA 可回滚。传入未记录的完整 SHA 按前向发布处理。`ICHAT_REQUIRE_APPROVAL=0` 的紧急例外会记录 `approval=none`。
 - **readiness 门禁**：带 Host 头经本机 Nginx TLS 请求 `/health/ready/` 并校验 JSON body——对任意被部署版本都有效（旧版本会把 http 探测 301 到 https），301/400 不会误判成功。origin 由解析后的安装配置推导：`https://127.0.0.1:${ICHAT_TLS_PORT:-8443}`，回落 `http://127.0.0.1:${ICHAT_HTTP_PORT:-8000}`（staging 即 8444/8001，不会打到生产端口）；需要非常规 origin 时用 `ICHAT_READY_ORIGIN`/`ICHAT_LOOPBACK_ORIGIN` 覆盖。
 - **冒烟门禁（T23 / #204）**：readiness 通过后执行 `deploy/smoke.sh`，断言 `health/live`、`health/ready`、登录表单与 CSRF、登录会话、`/api/conversations/`、`/api/profile/me/`，以及未认证 `/api/` 返回 401。任一失败则**不写 `DEPLOYMENTS.log` 并 exit 1**——"能连上但登录坏了"的版本不算发布成功。目标树**没有** `deploy/smoke.sh` 时，前向发布一律**失败且不写日志**；只有明确的历史回滚（`--commit <40位SHA>`，`IS_ROLLBACK=1`）才允许跳过并记 `smoke=skipped-no-script`。服务此时已重启，需用 `--commit <上一个SHA>` 回退。
 - **审计记录（T50 / #177）**：每次成功发布向 `/opt/ichat/DEPLOYMENTS.log` 追加**一行**结构化记录：
@@ -69,9 +71,9 @@ AWS 安全组需放行 TCP 80、8443（入站 0.0.0.0/0）。TLS 证书由 Let's
 
   - `actor` 回答"谁发布的"：`sudo` 下取 `SUDO_USER`（不是 root），否则取 `$USER`；CI 调用时用 `ICHAT_DEPLOYER`。字段经白名单清洗，注入字符会变成 `_`。
   - `from` 取 `SSH_CONNECTION` 的客户端地址，本地控制台记 `local-console`。注意：sudo 默认 `env_reset` 常丢弃 `SSH_CONNECTION`，此时远程发布也会记成 `local-console`；需要精确来源时请 `sudo -E` 或从 CI 注入 `ICHAT_DEPLOYER`。
-  - 服务器实际运行的 SHA **以该日志最后一条记录为准**（每次发布成功才追加）；`git -C /opt/ichat/repo rev-parse HEAD` 仅作参考——被拒绝的发布不会改日志，但手工 checkout 会改工作树，两者可能不一致。
-- **查看发布记录**：`sudo /opt/ichat/bin/deploy.sh --status`（最近 5 条 + 最后一条成功发布的 SHA，后者才是权威的"在跑什么"）；`--status --verbose` 显示完整字段（默认视图隐藏 `via=`/`from=` 以保持可读）。行数可用 `ICHAT_STATUS_LINES` 调整。
-- **回滚应用**：`sudo /opt/ichat/bin/deploy.sh --commit <上一个SHA>`（**必须是完整 40 位 SHA**；传分支名/短 ref 会被拒绝，因为那是伪装成回滚的前向发布）——checkout 到指定 commit 并**停在该版本**（不会重置回 origin/main），探针通过后记为 `kind=rollback`。恢复新版本：重跑 `deploy.sh`（不带 --commit，仍需审批）。`/opt/ichat/.deploy-state/{current,previous}` 另外记住当前与上一个 SHA。**数据库不自动降级**；不可逆迁移的恢复走备份（第 4 节）。
+  - 日志最后一条是最近通过配置门禁的发布。若发布在重启后失败，或执行了手工 checkout，需要单独核对服务当前状态。
+- **查看发布记录**。`sudo /opt/ichat/bin/deploy.sh --status` 显示最近 5 条记录及最后通过门禁的 SHA。存在仓库时也显示 checkout HEAD。`--verbose` 保留全部审计字段，`ICHAT_STATUS_LINES` 控制行数。
+- **回滚应用**。`sudo /opt/ichat/bin/deploy.sh --commit <已记录的40位SHA>` 切换到指定版本并保持该版本。对象在本地时可跳过 Git fetch。依赖、数据库兼容性及探针仍按发布流程处理。`.deploy-state/{current,previous}` 保存最近发布和上一个版本。涉及不可逆数据库迁移时，按第 4 节恢复备份。
 - 失败排查：`journalctl -u ichat -n 100`、`tail -50 /var/log/nginx/ichat.error.log`、冒烟失败项见 deploy 输出。
 
 ## 3b. 监控告警（T12 / #139）
@@ -94,17 +96,17 @@ AWS 安全组需放行 TCP 80、8443（入站 0.0.0.0/0）。TLS 证书由 Let's
 
 白名单是 `monitor.sh` 的 `ENV_FILE_KEYS`（含 `DJANGO_ALLOWED_HOSTS`，它提供探针的 `Host` 头）：**只有列出的名字生效**，进程环境同名变量优先于 `.env`，其余行一律忽略。取值语法与 systemd 的 `EnvironmentFile` 一致：`KEY=1`、`KEY="1"`、`KEY='1'`、`KEY=1  # 说明` 都有效（引号会被剥掉，行尾 `#` 只在前面是空白且不在引号内时才算注释），所以写在 `.env` 里的阈值不会因为多了一对引号就静默退回默认值（F-05）。值只做文本处理，绝不 `eval`。
 
-'自检：`ICHAT_ALERT_TEST=1 /opt/ichat/repo/deploy/monitor.sh` 发一条测试告警，用于验证 webhook 连通。
+自检可用 `ICHAT_ALERT_TEST=1 /opt/ichat/repo/deploy/monitor.sh`。用实际配置的 webhook 验证投递，失败时返回非零退出码。未配置 webhook 时，普通巡检的告警记在本地日志。
 
 **pg-conn 的认证前提**：root 的 cron 环境走 peer 认证不会映射到 `ichat` 角色，所以脚本从 `.env` 的 `DATABASE_URL`（或 `ICHAT_DB_URL`）解析连接参数，经 `PGPASSWORD` 环境变量交给 libpq（密码不进 argv/ps）；解析器本身也**只从 stdin 读 URL**——命令行参数会出现在 `ps` 与任何 argv 记录器里。若该项缺失或认证失败，该轮以 `CHECK FAILED: pg-conn` 告警并以 exit 1 结束——"查不到连接数"不会伪装成"一切正常"。**任何检查跑不成**（工具缺失、证书不可读、状态目录不可写、`journalctl` 查询失败）都会触发 `monitor` 告警并 exit 1。
 
-投递失败的补偿：限频时间戳只在 webhook **成功**后写入，投递失败下一轮会重试（日志模式下仍写入时间戳，避免每 5 分钟刷屏）。'
+告警投递成功后才保存限频时间戳，失败后下一轮重试。巡检从 `REDIS_URL` 选择 Redis 实例。`ICHAT_PG_DATA_DIR` 由调用方指定实际数据盘路径。路径缺失或检查失败时，该轮报告检查失败并返回非零退出码。
 
 说明：证书检查**不跑** `certbot renew --dry-run`（它请求 LE staging 且有速率限制），而是读已装证书的 `notAfter`——若余额跌破 14 天，说明续期链路已静默失败，告警里会指向 letsencrypt 日志。状态计数在 `/var/lib/ichat/monitor`，"连续失败"跨 cron 轮次累计。
 
 ## 3c. 独立测试环境（T49 / #176）
 
-staging 与生产共用一台 t3.small，但**不共享任何配置、数据、密钥或运行时**。`deploy.sh` 的安装身份**从 `$ICHAT_APP_DIR/.env` 解析**（与 systemd 的 `EnvironmentFile` 同一个文件），调用进程的环境变量优先：
+下表描述 staging 的独立配置。`deploy.sh` 从调用方接收安装身份，并从所选安装树的 `.env` 读取应用配置。实际 systemd 配置按下方命令核验。
 
 | 变量 | 作用 | 生产缺省 | staging 应设 |
 | --- | --- | --- | --- |
@@ -150,18 +152,18 @@ sudo ICHAT_APP_DIR=/opt/ichat-staging \
      ICHAT_TLS_PORT=8444 \
      ICHAT_HTTP_PORT=8001 \
      ICHAT_REQUIRE_APPROVAL=0 \
-     /opt/ichat-staging/bin/deploy.sh --branch main
+     bash deploy/deploy.sh --branch main
 ```
 
 隔离证据（每次 staging 变更后复跑，可归档进 Issue）：
 
 ```bash
-sudo deploy/staging/check_isolation.sh --check-data
+sudo deploy/staging/check_isolation.sh --check-runtime --check-data
 ```
 
-它逐项断言（任一违反即 exit 1）：SECRET_KEY 与生产不同；`DATABASE_URL` **逐维度**比较——登录角色名与角色密码各自必须不同（只改库名不算秘密隔离），staging 库名（从 URL path 解析）必须是 `ichat_staging`；CSRF origin 不同；Redis 逻辑库不同；**media 与 static 两类根目录**互不相等、互不为祖先（先做 `/` 与 `..` 规范化，尾斜杠、重复分隔符与相对跳转都绕不过；static 用 `collectstatic --clear`，嵌套会互删文件）；代码树/服务单元/服务用户不同；daphne 端口非 8000（unit 找不到时报 "port UNVERIFIED" 而非静默通过）。任何 key 缺失都会报告而不是静默中断；秘密值只以 SHA-256 前缀形式出现，绝不明文打印。
+默认模式检查环境文件和 unit 文件。`--prod-unit` 和 `--staging-unit` 可指定离线输入。`--check-runtime` 检查 systemd 已加载的单元、用户、组、工作目录、环境文件与 Daphne 端口。配置或身份存在冲突，检查返回非零退出码。media 与 static 两类根目录及 staging 邮件目录要与生产目录分离。
 
-`--check-data` 会**真的连接**：用 `psql` 读两库各自的 `current_user`（登录角色）；用 `redis-cli -n <URL 里的库号> client info` 读连接实际所在的逻辑库（`db=` 出现在单行输出的中间，按字段解析而不是按行首匹配），再比较。URL 里没有库号、输出里没有 `db=`、或服务器实际库号与 URL 不符时，该维度报 `UNVERIFIED` 并 exit 1——不会把“没查”或“查不准”写成 `ISOLATED`。凭据只走 `PGPASSWORD` 环境变量，不出现在 argv。
+`--check-data` 以只读查询核对 PostgreSQL 会话角色、当前角色和库名，并用 `redis-cli -n <URL 里的库号> client info` 核对 Redis 实际库号。凭据通过客户端进程的环境传入。客户端失败或观测值与配置不符时报告 `UNVERIFIED` 并退出非零。
 
 staging 的发布走同一条 deploy.sh（审批门禁可用 `ICHAT_REQUIRE_APPROVAL=0`，因为 staging 本身就是审批前验证环节），冒烟门禁照常运行（staging 有自己的 `SMOKE_USERNAME/SMOKE_PASSWORD`）。
 测试环境的注册验证码和重置链接写入 staging 专用邮件目录，由测试人员在服务端读取。通过 `DJANGO_EMAIL_LINK_ORIGIN` 指向测试环境自己的 HTTPS 地址和端口。
@@ -170,8 +172,8 @@ staging 的发布走同一条 deploy.sh（审批门禁可用 `ICHAT_REQUIRE_APPR
 
 - 每日备份（root crontab）：`30 17 * * * /opt/ichat/repo/deploy/backup.sh`（UTC 17:30 = 东京 02:30）。
 - 备份内容：`pg_dump` 全库 + `media/` 打包 + SHA256 + 来源 commit，保留 14 天，目录权限 700。
-- 恢复演练要求：在**独立实例**上恢复，核对用户/关系/会话/消息数量、文件抽样与客户端解密（详见 requirements.md §3.3）。可复跑演练：`sudo bash deploy/restore_drill.sh`——seed 业务数据（用户/联系人/私聊/群聊/加密文件+逐持有者密钥）→ backup → **运行真实 restore.sh**（drill 参数注入独立库与独立媒体目录，不碰在线服务）→ 校验行数 parity、关系完整性、密文逐字节 parity、文件摘要；同主机独立库口径，跨独立实例完整演练属 P1。
-- 恢复命令：`sudo bash deploy/restore.sh /var/backups/ichat/<STAMP>`（需要二次输入数据库名确认；恢复前自动停服、旧 media 移至 `.pre-restore-*`）。演练可用环境变量注入目标：`RESTORE_ENV_FILE`、`ICHAT_DB_URL`、`ICHAT_MEDIA_DIR`、`ICHAT_SKIP_SERVICE=1`、`ICHAT_ASSUME_YES=1`。
+- **合成数据演练**。使用普通账号运行 `bash deploy/restore_drill.sh --python /path/to/venv/bin/python --pg-bin /path/to/postgresql/bin`。脚本创建临时 PostgreSQL 实例及源库、目标库和各自的媒体目录。它用真实备份、恢复入口核对合成业务数据、关系和密文文件摘要。
+- **操作员恢复**。`sudo bash deploy/restore.sh /var/backups/ichat/<STAMP>` 校验归档后要求输实际数据库名确认。数据库回放使用单一事务。媒体恢复先解包，原媒体保留在 `.pre-restore-*`。生产备份的独立实例恢复与客户端解密属于真实环境验收。
 
 ## 5. 共存服务红线
 

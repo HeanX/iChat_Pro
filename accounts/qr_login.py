@@ -37,15 +37,18 @@ def _comparison_code(token):
 def _scan_url(request, token):
     path = reverse('qr-login-confirm', args=[token])
     url = request.build_absolute_uri(path)
-    origin = request.headers.get('Origin')
-
     # The deployed proxy can forward Host without its external port.
-    # Recover the port only for an explicitly trusted origin on this host.
+    # Django also accepts HTTPS POSTs with a trusted Referer and no Origin.
+    visible_url = request.headers.get('Origin') or request.headers.get('Referer', '')
+    try:
+        external = urlsplit(visible_url)
+    except ValueError:
+        return url
+    origin = f'{external.scheme}://{external.netloc}'
     if origin in settings.CSRF_TRUSTED_ORIGINS:
-        external = urlsplit(origin)
         internal = urlsplit(url)
         if external.scheme == internal.scheme and external.hostname == internal.hostname:
-            return f'{external.scheme}://{external.netloc}{path}'
+            return f'{origin}{path}'
     return url
 
 

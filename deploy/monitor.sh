@@ -36,8 +36,9 @@
 #                          (default 85)
 #   ICHAT_PG_MAX_CONN      alert when pg connection count reaches this
 #                          (default 40)
-#   ICHAT_REDIS_MAX_MB     alert when used_memory peaks above this MB
+#   ICHAT_REDIS_MAX_MB     alert when used_memory reaches this many MiB
 #                          (default 512)
+#   REDIS_URL              Redis instance used by Django (required for INFO).
 #   ICHAT_READY_MAX_FAILS  consecutive readiness failures before alerting
 #                          (default 3)
 #   ICHAT_CERT_MIN_DAYS    alert when the TLS cert expires within this many
@@ -53,6 +54,7 @@
 # payload) is ever included in an alert message.
 set -uo pipefail
 
+DEPLOY_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd) || exit 1
 ENV_FILE=${ICHAT_ENV_FILE:-/opt/ichat/.env}
 STATE_DIR=${ICHAT_MONITOR_STATE:-/var/lib/ichat/monitor}
 
@@ -85,21 +87,20 @@ ENV_FILE_KEYS=(
     ICHAT_SERVICE_NAME
     DJANGO_ALLOWED_HOSTS
     DATABASE_URL
+    REDIS_URL
 )
 
 # Load one whitelisted key. Assigns by reference (printf -v) rather than
 # exporting, so the value reaches the variables the script uses instead of
 # every unrelated child process.
 #
-# The syntax accepted here mirrors what systemd's EnvironmentFile already does
-# for this exact file, because a value systemd honours but the monitor ignores
-# silently reverts a threshold to its default (review finding F-05):
+# Supported monitor assignments (review finding F-05):
 #   KEY=value
 #   KEY="value"           -> the quotes are stripped, value taken literally
 #   KEY='value'           -> same, with no expansion of any kind
 #   KEY=value  # comment  -> the comment is stripped ONLY when preceded by
-#                            whitespace and outside quotes (systemd does the
-#                            same); "#" inside a value is otherwise literal.
+#                            whitespace and outside quotes.
+#                            A "#" inside the value is otherwise literal.
 # Nothing is evaluated: the result is assigned with printf -v, never passed to
 # eval, so a hostile line stays data.
 strip_env_value() {  # strip_env_value <raw> -> cleaned value on stdout
@@ -140,7 +141,11 @@ strip_env_value() {  # strip_env_value <raw> -> cleaned value on stdout
 
 load_env_file() {
     local file=$1 line key value allowed
-    [[ -f "$file" ]] || return 0
+    local -A caller_keys=()
+    [[ -f "$file" && -r "$file" ]] || return 1
+    for key in "${ENV_FILE_KEYS[@]}"; do
+        [[ -v $key ]] && caller_keys[$key]=1
+    done
     while IFS= read -r line || [[ -n "$line" ]]; do
         # Skip blanks and whole-line comments.
         [[ "$line" =~ ^[[:space:]]*# ]] && continue
@@ -158,7 +163,7 @@ load_env_file() {
         for allowed in "${ENV_FILE_KEYS[@]}"; do
             if [[ "$key" == "$allowed" ]]; then
                 # The caller's environment wins over the file.
-                if [[ -z "${!key:-}" ]]; then
+                if [[ -z "${caller_keys[$key]:-}" ]]; then
                     printf -v "$key" '%s' "$value"
                 fi
                 break
@@ -166,7 +171,8 @@ load_env_file() {
         done
     done < "$file"
 }
-load_env_file "$ENV_FILE"
+ENV_LOADED=1
+load_env_file "$ENV_FILE" || ENV_LOADED=0
 
 # The origin the readiness probe dials: the caller's environment, else
 # ICHAT_BASE_URL from .env, else the production front door.
@@ -174,19 +180,10 @@ HEALTH_URL=${HEALTH_URL:-${ICHAT_BASE_URL:-https://127.0.0.1:8443}}
 
 ALLOWED_HOST=${DJANGO_ALLOWED_HOSTS:-}
 HOST_HEADER=()
-[[ -n "$ALLOWED_HOST" ]] && HOST_HEADER=(-H "Host: ${ALLOWED_HOST%%,*}")
-
-num_or_default() {  # num_or_default <value> <fallback>
-    local value=$1 fallback=$2
-    [[ "$value" =~ ^[0-9]+$ ]] && printf '%s' "$value" || printf '%s' "$fallback"
-}
-DISK_PCT=$(num_or_default "${ICHAT_DISK_PCT:-}" 85)
-PG_MAX_CONN=$(num_or_default "${ICHAT_PG_MAX_CONN:-}" 40)
-REDIS_MAX_MB=$(num_or_default "${ICHAT_REDIS_MAX_MB:-}" 512)
-READY_MAX_FAILS=$(num_or_default "${ICHAT_READY_MAX_FAILS:-}" 3)
-CERT_MIN_DAYS=$(num_or_default "${ICHAT_CERT_MIN_DAYS:-}" 14)
-MIN_ALERT_SECS=$(num_or_default "${ICHAT_ALERT_MIN_SECS:-}" 1800)
-NOW=$(date -u +%s)
+ALLOWED_HOST=${ALLOWED_HOST%%,*}
+ALLOWED_HOST=${ALLOWED_HOST#"${ALLOWED_HOST%%[![:space:]]*}"}
+ALLOWED_HOST=${ALLOWED_HOST%"${ALLOWED_HOST##*[![:space:]]}"}
+[[ -n "$ALLOWED_HOST" ]] && HOST_HEADER=(-H "Host: $ALLOWED_HOST")
 
 # Paths are injectable so the checks can be exercised off-host (tests); the
 # defaults are the production locations. The unit name follows the same
@@ -196,11 +193,7 @@ PG_DATA_DIR=${ICHAT_PG_DATA_DIR:-/var/lib/postgresql}
 LETLS_DIR=${ICHAT_LETLS_DIR:-/etc/letsencrypt/live}
 JOURNAL_UNIT=${ICHAT_SERVICE_NAME:-ichat}
 
-mkdir -p "$STATE_DIR" 2>/dev/null || true
-STATE_WRITABLE=0
-if [[ -d "$STATE_DIR" && -w "$STATE_DIR" ]]; then
-    STATE_WRITABLE=1
-fi
+STATE_WRITABLE=1
 
 log()  { printf '[monitor] %s\n' "$*"; }
 err()  { printf '[monitor] %s\n' "$*" >&2; }
@@ -213,19 +206,53 @@ check_failed() {  # check_failed <check-name> <reason>
     err "CHECK FAILED: $1 — $2"
 }
 
-# --- state helpers (atomic write, validated read) -------------------------
-write_state() {  # write_state <name> <numeric-value>
-    (( STATE_WRITABLE )) || return 0
-    local tmp="$STATE_DIR/.$1.tmp"
-    printf '%s\n' "$2" > "$tmp" 2>/dev/null || { STATE_WRITABLE=0; return 1; }
-    mv -f "$tmp" "$STATE_DIR/$1" 2>/dev/null || { STATE_WRITABLE=0; return 1; }
-    return 0
+load_threshold() {  # load_threshold <target> <env-key> <default>
+    local target=$1 key=$2 value
+    value=${!key:-$3}
+    if [[ ! "$value" =~ ^[0-9]{1,9}$ ]]; then
+        check_failed "config" "$key must be an unsigned decimal integer"
+        return 1
+    fi
+    printf -v "$target" '%s' "$((10#$value))"
 }
 
-read_state() {  # read_state <name> <default>
+# The virtualenv is preferred on the host. On Windows, a python3 PATH alias
+# can be installed without a working interpreter.
+find_python() {
+    local candidate
+    for candidate in "${ICHAT_PYTHON:-/opt/ichat/.venv/bin/python}" python3 python; do
+        if command -v "$candidate" >/dev/null 2>&1 &&
+                "$candidate" -c 'pass' >/dev/null 2>&1; then
+            printf '%s' "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# --- state helpers (atomic write, validated read) -------------------------
+write_state() {
+    (( STATE_WRITABLE )) || return 1
+    local tmp
+    tmp=$(mktemp -- "$STATE_DIR/.$1.XXXXXX" 2>/dev/null) || return 1
+    if ! printf '%s\n' "$2" > "$tmp" ||
+            ! mv -fT -- "$tmp" "$STATE_DIR/$1" 2>/dev/null; then
+        rm -f -- "$tmp"
+        return 1
+    fi
+}
+
+read_state() {
     local value
-    value=$(cat "$STATE_DIR/$1" 2>/dev/null || true)
-    [[ "$value" =~ ^[0-9]+$ ]] && printf '%s' "$value" || printf '%s' "$2"
+    if [[ -f "$STATE_DIR/$1" ]] &&
+            IFS= read -r value < "$STATE_DIR/$1"; then
+        value=${value%$'\r'}
+        if [[ "$value" =~ ^[0-9]{1,18}$ ]]; then
+            printf '%s' "$((10#$value))"
+            return
+        fi
+    fi
+    printf '%s' "$2"
 }
 
 # --- alert plumbing -------------------------------------------------------
@@ -235,6 +262,7 @@ json_escape() {  # message -> JSON string body (no control characters survive)
     s=${s//\"/\\\"}
     s=${s//$'\n'/ }
     s=${s//$'\r'/ }
+    s=${s//$'\t'/ }
     printf '%s' "$s"
 }
 
@@ -245,160 +273,163 @@ should_alert() {  # rate-limit check only; stamping happens after delivery
 }
 
 send_alert() {
-    local key=$1 message=$2
-    if [[ "${ICHAT_ALERT_TEST:-0}" != "1" ]] && ! should_alert "$key"; then
+    local key=$1 message=$2 state_key=${3:-$1} status url
+    if [[ "${ICHAT_ALERT_TEST:-0}" != "1" ]] && ! should_alert "$state_key"; then
         log "alert suppressed (rate limit): $key — $message"
         return 0
     fi
     err "ALERT [$key] $message"
     logger -t ichat-monitor "ALERT [$key] $message" 2>/dev/null || true
     if [[ -n "${ICHAT_ALERT_WEBHOOK:-}" ]]; then
-        if curl -fsS --max-time 10 -H 'Content-Type: application/json' \
-                -d "{\"text\":\"[ichat $key] $(json_escape "$message")\"}" \
-                "$ICHAT_ALERT_WEBHOOK" >/dev/null 2>&1; then
-            write_state "last-alert-$key" "$NOW"
-        else
-            # Delivery failed: leave the stamp untouched so the next run
-            # retries instead of staying silent for the whole rate window.
-            err "webhook delivery failed for $key; will retry next run"
+        if [[ ! "$ICHAT_ALERT_WEBHOOK" =~ ^https?://[^[:space:][:cntrl:]]+$ ]]; then
+            err "webhook URL is invalid for $key"
+            ALERT_FAILED=1
+            return 1
+        fi
+        # A webhook URL commonly contains an authentication token.
+        url=${ICHAT_ALERT_WEBHOOK//\\/\\\\}
+        url=${url//\"/\\\"}
+        if ! status=$(printf 'url = "%s"\n' "$url" |
+                curl -q -fsS --config - --max-time 10 --proto '=http,https' \
+                -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+                -d "{\"text\":\"[ichat $key] $(json_escape "$message")\"}" 2>/dev/null) ||
+                [[ "$status" != 2[0-9][0-9] ]]; then
+            err "webhook delivery failed for $key"
+            ALERT_FAILED=1
+            return 1
         fi
     else
-        # Log-only mode: stamp anyway, or a broken webhook config would log
-        # on every 5-minute run.
-        write_state "last-alert-$key" "$NOW"
         err "no ICHAT_ALERT_WEBHOOK configured; alert only logged"
+        [[ "${ICHAT_ALERT_TEST:-0}" != "1" ]] || return 1
+    fi
+    if [[ "${ICHAT_ALERT_TEST:-0}" != "1" ]] && ! write_state "last-alert-$state_key" "$NOW"; then
+        check_failed "state" "could not persist alert rate limit for $key"
     fi
 }
 
 # --- 1. readiness (service up) -------------------------------------------
 check_readiness() {
-    local body code fails had
-    body=$(curl -kS --max-time 10 "${HOST_HEADER[@]}" \
-        -w '\n%{http_code}' "$HEALTH_URL/health/ready/" 2>/dev/null || true)
-    code=${body##*$'\n'}
-    if [[ "$code" == "200" && "$body" == *'"status": "ok"'* ]]; then
-        had=$(read_state "ready-fails" 0)
-        if (( had >= READY_MAX_FAILS )); then
-            log "readiness recovered after $had failed probe(s)"
+    command -v curl >/dev/null 2>&1 && [[ -n "$PYTHON_BIN" ]] || {
+        check_failed "ready" "curl and Python are required for the readiness probe"
+        return
+    }
+    local response code fails had
+    if response=$(curl -q -ksS --max-time 10 --proto '=http,https' --noproxy '*' \
+            "${HOST_HEADER[@]}" -w '\n%{http_code}' -- "${HEALTH_URL%/}/health/ready/" 2>/dev/null); then
+        code=${response##*$'\n'}
+        if [[ "$code" == "200" ]] && printf '%s' "${response%$'\n'*}" |
+                "$PYTHON_BIN" -c 'import json, sys; sys.exit(json.load(sys.stdin)["status"] != "ok")' 2>/dev/null; then
+            had=$(read_state "ready-fails" 0)
+            if ! write_state "ready-fails" 0; then
+                check_failed "ready" "state dir $STATE_DIR or counter is not writable"
+                return
+            fi
+            if (( had >= READY_MAX_FAILS )); then
+                log "readiness recovered after $had failed probe(s)"
+            fi
+            return
         fi
-        write_state "ready-fails" 0
-        return 0
+    else
+        code=000
     fi
-    if (( ! STATE_WRITABLE )); then
-        # The consecutive counter cannot persist, so "3 in a row" can never
-        # be established — say so instead of silently never alerting.
-        check_failed "ready" "state dir $STATE_DIR not writable; failure counter lost"
-        return 0
-    fi
+    [[ "$code" =~ ^[0-9]{3}$ ]] || code=000
     fails=$(( $(read_state "ready-fails" 0) + 1 ))
-    write_state "ready-fails" "$fails"
-    log "readiness check $fails/$READY_MAX_FAILS failed (http=${code:-none})"
+    if ! write_state "ready-fails" "$fails"; then
+        check_failed "ready" "state dir $STATE_DIR or counter is not writable"
+        return
+    fi
+    log "readiness check $fails/$READY_MAX_FAILS failed (http=$code)"
     if (( fails >= READY_MAX_FAILS )); then
-        send_alert "ready" "readiness failed $fails consecutive probes (http=${code:-none}); service degraded"
+        send_alert "ready" "readiness failed $fails consecutive probes (http=$code); service degraded"
     fi
 }
 
 # --- 2. PostgreSQL: disk + connections ------------------------------------
 check_disk() {
-    local pg_dir=$PG_DATA_DIR
-    [[ -d "$pg_dir" ]] || pg_dir=/var
-    command -v df >/dev/null 2>&1 || {
-        check_failed "disk" "df not installed; cannot read usage for $pg_dir"
-        return 0
-    }
-    local pct
-    pct=$(df -P "$pg_dir" 2>/dev/null | awk 'NR==2 {gsub(/%/,""); print $5}')
-    if [[ -z "$pct" || ! "$pct" =~ ^[0-9]+$ ]]; then
-        check_failed "disk" "could not read usage for $pg_dir"
-        return 0
+    if [[ ! -d "$PG_DATA_DIR" ]]; then
+        check_failed "disk" "PostgreSQL data directory does not exist: $PG_DATA_DIR"
+        return
     fi
-    if (( pct >= DISK_PCT )); then
-        send_alert "disk" "disk usage at ${pct}% (>= ${DISK_PCT}%) on $(df -P "$pg_dir" | awk 'NR==2 {print $6}')"
+    local usage pct mount
+    if ! usage=$(LC_ALL=C df -P -- "$PG_DATA_DIR" 2>/dev/null |
+            awk 'NR==2 { print $5; print $6 }'); then
+        check_failed "disk" "could not read usage for $PG_DATA_DIR"
+        return
+    fi
+    pct=${usage%%$'\n'*}
+    pct=${pct%\%}
+    mount=${usage#*$'\n'}
+    if [[ ! "$pct" =~ ^[0-9]{1,9}$ ]]; then
+        check_failed "disk" "could not read usage for $PG_DATA_DIR"
+        return
+    fi
+    if (( 10#$pct >= DISK_PCT )); then
+        send_alert "disk" "disk usage at ${pct}% (>= ${DISK_PCT}%) on $mount"
     else
         log "disk: ${pct}% (ok)"
     fi
 }
 
-# Parse DATABASE_URL into libpq env vars so the password travels through the
-# environment (invisible in ps) rather than as a psql argv element.
-#
-# The URL itself is handed to the parser on STDIN, never on the command line:
-# `python -c ... "$url"` put the full userinfo -- password included -- into
-# the child's argv, where `ps` and any argv recorder can read it (review
-# finding OPS-07). The parser echoes the fields one per line.
-load_pg_env() {
-    local url=${ICHAT_DB_URL:-${DATABASE_URL:-}}
-    [[ "$url" == postgres* ]] || return 1
-    # An interpreter must actually RUN: Windows ships a python3 alias that is
-    # a Store stub (present in PATH, exits silently), so probe before use.
-    local py=${ICHAT_PYTHON:-/opt/ichat/.venv/bin/python}
-    if ! command -v "$py" >/dev/null 2>&1 || ! "$py" -c 'pass' >/dev/null 2>&1; then
-        py=""
-        local candidate
-        for candidate in python3 python; do
-            if command -v "$candidate" >/dev/null 2>&1 \
-                    && "$candidate" -c 'pass' >/dev/null 2>&1; then
-                py=$candidate
-                break
-            fi
-        done
-    fi
-    [[ -n "$py" ]] || return 1
-    local parsed
-    # No URL anywhere in argv: it goes in on stdin, the fields come back on
-    # stdout. `-` tells the script to read sys.stdin.
-    parsed=$(printf '%s\n' "$url" | "$py" -c '
-import sys, urllib.parse as up
-p = up.urlparse(sys.stdin.readline().rstrip("\n"))
-print(p.hostname or "")
-print(p.port or 5432)
-print(up.unquote(p.username or ""))
-print(up.unquote(p.password or ""))
-print((p.path or "/").lstrip("/"))
-' 2>/dev/null) || return 1
-    local host port user pass db
-    { read -r host; read -r port; read -r user; read -r pass; read -r db; } <<< "$parsed"
-    [[ -n "$host" && -n "$user" ]] || return 1
-    export PGHOST=$host PGPORT=$port PGUSER=$user PGPASSWORD=$pass PGDATABASE=$db
-    return 0
-}
-
+# Parse the URL from stdin. psql receives the password in its environment;
+# neither an argv recorder nor an error message sees the URL or password.
 check_pg_connections() {
-    command -v psql >/dev/null 2>&1 || {
-        check_failed "pg-conn" "psql not installed"
-        return 0
+    local client=${ICHAT_PSQL:-psql}
+    command -v "$client" >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1 || {
+        check_failed "pg-conn" "psql and timeout are required"
+        return
     }
-    load_pg_env || {
+    local parsed count
+    local -a target
+    if [[ -z "$PYTHON_BIN" ]] || ! parsed=$(
+        printf '%s' "${ICHAT_DB_URL:-${DATABASE_URL:-}}" |
+            "$PYTHON_BIN" "$DEPLOY_DIR/ops_urls.py" postgres 2>/dev/null
+    ); then
         check_failed "pg-conn" "no usable DATABASE_URL (postgres://) in $ENV_FILE; cannot authenticate (peer auth as root does not map to the ichat role)"
-        return 0
-    }
-    local count
-    count=$(psql -X -qAt -c 'SELECT count(*) FROM pg_stat_activity;' 2>/dev/null || true)
-    if [[ -z "$count" || ! "$count" =~ ^[0-9]+$ ]]; then
-        check_failed "pg-conn" "connection query failed (check credentials / pg_hba)"
-        return 0
+        return
     fi
-    if (( count >= PG_MAX_CONN )); then
+    mapfile -t target <<< "$parsed"
+    if ! count=$(
+        unset PGHOSTADDR PGSERVICE PGOPTIONS
+        PGHOST="${target[0]}" PGPORT="${target[1]}" PGUSER="${target[2]}" \
+            PGPASSWORD="${target[3]}" PGDATABASE="${target[4]}" PGSSLMODE="${target[5]}" \
+            PGCONNECT_TIMEOUT=10 timeout 15 "$client" -X -w -qAt \
+            -c 'SELECT count(*) FROM pg_stat_activity;' 2>/dev/null
+    ) || [[ ! "$count" =~ ^[0-9]{1,9}$ ]]; then
+        check_failed "pg-conn" "connection query failed (check credentials / pg_hba)"
+        return
+    fi
+    if (( 10#$count >= PG_MAX_CONN )); then
         send_alert "pg-conn" "PostgreSQL connections at $count (>= $PG_MAX_CONN)"
     else
         log "pg connections: $count (ok)"
     fi
 }
 
-# --- 3. Redis memory -------------------------------------------------------
+# --- 3. Redis memory -----------------------------------------------------
 check_redis() {
-    command -v redis-cli >/dev/null 2>&1 || {
-        check_failed "redis-mem" "redis-cli not installed"
-        return 0
+    local client=${ICHAT_REDIS_CLI:-redis-cli}
+    command -v "$client" >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1 || {
+        check_failed "redis-mem" "redis-cli and timeout are required"
+        return
     }
-    local used_mb
-    used_mb=$(redis-cli -h 127.0.0.1 -p 6379 --no-auth-warning info memory 2>/dev/null \
-        | awk -F: '/used_memory:/ {printf "%d", $2/1048576}')
-    if [[ -z "$used_mb" || ! "$used_mb" =~ ^[0-9]+$ ]]; then
-        check_failed "redis-mem" "could not read used_memory"
-        return 0
+    local parsed used_mb
+    local -a target
+    if [[ -z "$PYTHON_BIN" ]] || ! parsed=$(printf '%s' "${REDIS_URL:-}" |
+            "$PYTHON_BIN" "$DEPLOY_DIR/ops_urls.py" redis 2>/dev/null); then
+        check_failed "redis-mem" "missing or unsupported REDIS_URL"
+        return
     fi
-    if (( used_mb >= REDIS_MAX_MB )); then
+    mapfile -t target <<< "$parsed"
+    if ! used_mb=$(
+        unset REDISCLI_AUTH
+        [[ -z "${target[0]}" ]] || export REDISCLI_AUTH="${target[0]}"
+        timeout 15 "$client" "${target[@]:1}" --raw info memory 2>/dev/null |
+            awk -F: '/^used_memory:[0-9]+\r?$/ {printf "%d\n", $2/1048576}'
+    ) || [[ ! "$used_mb" =~ ^[0-9]{1,9}$ ]]; then
+        check_failed "redis-mem" "could not read used_memory"
+        return
+    fi
+    if (( 10#$used_mb >= REDIS_MAX_MB )); then
         send_alert "redis-mem" "Redis used_memory ${used_mb}MB (>= ${REDIS_MAX_MB}MB)"
     else
         log "redis memory: ${used_mb}MB (ok)"
@@ -410,53 +441,52 @@ check_redis() {
 # limited; instead read the expiry certbot already knows and alert when the
 # renewal window is being missed (default renew happens at <30 days).
 check_certificate() {
-    local cert_dir end days_left
-    # Check EVERY installed lineage: a second live directory after the first
-    # would otherwise be silently unmonitored.
-    local remaining=0
-    for cert_dir in $(ls -1d "$LETLS_DIR"/*/ 2>/dev/null); do
-        end=$(openssl x509 -enddate -noout -in "${cert_dir}cert.pem" 2>/dev/null | cut -d= -f2)
-        if [[ -z "$end" ]]; then
+    local cert_dir result expiry days_left lineage
+    local found=0
+    for cert_dir in "$LETLS_DIR"/*/; do
+        [[ -d "$cert_dir" ]] || continue
+        found=1
+        if ! result=$(LC_ALL=C timeout 15 openssl x509 -enddate -noout -in "${cert_dir}cert.pem" 2>/dev/null) ||
+                [[ "$result" != notAfter=* ]] ||
+                ! expiry=$(LC_ALL=C date -u -d "${result#notAfter=}" +%s 2>/dev/null) ||
+                [[ ! "$expiry" =~ ^-?[0-9]{1,18}$ ]]; then
             check_failed "cert" "could not read expiry from ${cert_dir}cert.pem"
             continue
         fi
-        days_left=$(( ($(date -d "$end" +%s) - NOW) / 86400 ))
-        if (( days_left < CERT_MIN_DAYS )); then
-            send_alert "cert" "TLS cert ${cert_dir} expires in ${days_left} day(s) (< $CERT_MIN_DAYS); certbot renew is not succeeding — check /var/log/letsencrypt/letsencrypt.log"
+        days_left=$(( (expiry - NOW) / 86400 ))
+        lineage=${cert_dir%/}
+        lineage=${lineage##*/}
+        if (( expiry - NOW < CERT_MIN_DAYS * 86400 )); then
+            send_alert "cert" "TLS cert ${cert_dir} expires in ${days_left} day(s) (< $CERT_MIN_DAYS); check /var/log/letsencrypt/letsencrypt.log" "cert-$lineage"
         else
             log "cert: ${cert_dir} expires in ${days_left} days (ok)"
         fi
-        remaining=$(( remaining + 1 ))
     done
-    if (( remaining == 0 )); then
-        # The loop above already reported unreadable certs; reaching here with
-        # zero readable lineages means there was nothing to check at all.
-        if ! ls -1d "$LETLS_DIR"/*/ >/dev/null 2>&1; then
-            check_failed "cert" "no certificate directory under $LETLS_DIR"
-        fi
+    if (( ! found )); then
+        check_failed "cert" "no certificate directory under $LETLS_DIR"
     fi
 }
 
 # --- 5. application error log --------------------------------------------
 check_journal_errors() {
-    command -v journalctl >/dev/null 2>&1 || {
-        check_failed "journal" "journalctl not installed"
-        return 0
-    }
-    local out rc=0 count
-    # Capture the query's own status. `journalctl ... 2>/dev/null | grep -c .`
-    # takes grep's exit code and reports 0 lines for a FAILED query, so a
-    # permission/journald problem read as "no errors" (review finding OPS-06).
-    # A query that could not run is unobservable, exactly like a missing tool.
-    out=$(journalctl -u "$JOURNAL_UNIT" --since "-10 min" -p err 2>&1) || rc=$?
+    local out entry rc=0 count=0
+    out=$(LC_ALL=C timeout 15 journalctl -u "$JOURNAL_UNIT" --since "-10 min" -p err \
+        --no-pager --output=json 2>&1) || rc=$?
     if (( rc != 0 )); then
-        # First line only: journalctl's message, not the whole run.
-        check_failed "journal" "journalctl -u $JOURNAL_UNIT exited $rc: $(printf '%s' "$out" | head -1)"
-        return 0
+        check_failed "journal" "journalctl -u $JOURNAL_UNIT exited $rc"
+        return
     fi
-    count=$(printf '%s\n' "$out" | grep -c . || true)
-    # journalctl prints the header lines too; subtract the two-line banner.
-    count=$(( count > 2 ? count - 2 : 0 ))
+    # JSON emits one line per entry, including messages with embedded newlines.
+    # A diagnostic may accompany a successful journalctl exit; do not count
+    # it as an entry or treat an inaccessible journal as empty.
+    while IFS= read -r entry; do
+        [[ -z "$entry" || "$entry" == '-- No entries --' ]] && continue
+        if [[ "$entry" != \{*\} ]]; then
+            check_failed "journal" "journalctl -u $JOURNAL_UNIT returned unexpected output"
+            return
+        fi
+        count=$((count + 1))
+    done <<< "$out"
     if (( count >= 10 )); then
         send_alert "journal" "$count error-level $JOURNAL_UNIT journal entries in the last 10 min (threshold 10)"
     else
@@ -465,17 +495,41 @@ check_journal_errors() {
 }
 
 # --- run -------------------------------------------------------------------
+ALERT_FAILED=0
 if [[ "${ICHAT_ALERT_TEST:-0}" == "1" ]]; then
-    send_alert "test" "monitor test alert ($(date -u +%FT%TZ)) — if you can read this, the webhook works"
-    exit 0
+    send_alert "test" "monitor test alert ($(date -u +%FT%TZ))"
+    exit $?
 fi
 
-check_readiness
-check_disk
-check_pg_connections
-check_redis
-check_certificate
-check_journal_errors
+MIN_ALERT_SECS=1800
+load_threshold MIN_ALERT_SECS ICHAT_ALERT_MIN_SECS 1800
+load_threshold DISK_PCT ICHAT_DISK_PCT 85
+load_threshold PG_MAX_CONN ICHAT_PG_MAX_CONN 40
+load_threshold REDIS_MAX_MB ICHAT_REDIS_MAX_MB 512
+load_threshold READY_MAX_FAILS ICHAT_READY_MAX_FAILS 3
+load_threshold CERT_MIN_DAYS ICHAT_CERT_MIN_DAYS 14
+if [[ ! "$HEALTH_URL" =~ ^https?://[^/?#[:space:]]+/?$ || "$ALLOWED_HOST" =~ [[:cntrl:]] ]]; then
+    check_failed "config" "invalid readiness origin or Host header"
+fi
+if (( ! ENV_LOADED )); then
+    check_failed "config" "cannot read $ENV_FILE"
+fi
+if ! NOW=$(date -u +%s) || [[ ! "$NOW" =~ ^[0-9]{1,18}$ ]]; then
+    err "CHECK FAILED: clock — could not read the current time"
+    exit 1
+fi
+if ! mkdir -p -- "$STATE_DIR" 2>/dev/null || [[ ! -d "$STATE_DIR" || ! -w "$STATE_DIR" ]]; then
+    STATE_WRITABLE=0
+fi
+if (( ${#CHECK_FAILURES[@]} == 0 )); then
+    PYTHON_BIN=$(find_python) || PYTHON_BIN=""
+    check_readiness
+    check_disk
+    check_pg_connections
+    check_redis
+    check_certificate
+    check_journal_errors
+fi
 
 if (( ${#CHECK_FAILURES[@]} > 0 )); then
     # Partial observability is a condition in its own right: the states these
@@ -485,5 +539,6 @@ if (( ${#CHECK_FAILURES[@]} > 0 )); then
     exit 1
 fi
 
+(( ! ALERT_FAILED )) || exit 1
 log "checks complete"
 exit 0

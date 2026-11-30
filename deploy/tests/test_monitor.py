@@ -30,7 +30,7 @@ MONITOR = REPO_ROOT / "deploy" / "monitor.sh"
 
 def make_stub_bin(dirpath: Path, name: str, body: str):
     path = dirpath / name
-    path.write_text("#!/usr/bin/env bash\n" + body + "\n", encoding="utf-8")
+    path.write_text("#!/usr/bin/env bash\n" + body + "\n", encoding="utf-8", newline="\n")
     path.chmod(0o755)
     return path
 
@@ -60,7 +60,7 @@ class MonitorTestBase(unittest.TestCase):
         )
         make_stub_bin(
             self.bindir, "journalctl",
-            'echo "header line 1"; echo "header line 2"\n',  # zero real errors
+            ":",  # a quiet journal in JSON mode
         )
         make_stub_bin(self.bindir, "logger", ":")  # swallow syslog calls
         make_stub_bin(self.bindir, "df", ":")  # replaced by prepare_disk()
@@ -76,6 +76,8 @@ class MonitorTestBase(unittest.TestCase):
         # A syntactically valid postgres URL (never dialed: psql is stubbed)
         # so the pg-conn check counts as runnable. Written to the env file the
         # way production would.
+        self.prepare_disk(12)
+        self.prepare_openssl()
         self.env_file = self.workdir / "monitor.env"
         self.env_file.write_text(
             "DATABASE_URL=postgres://ichat:secret@127.0.0.1:5432/ichat\n",
@@ -167,11 +169,14 @@ class MonitorTestBase(unittest.TestCase):
         )
         wrapper.chmod(0o755)
         env = {
+            **{key: os.environ[key] for key in ("SYSTEMROOT", "SYSTEMDRIVE", "PROGRAMDATA", "WINDIR")
+               if key in os.environ},
             "PATH": os.environ.get("PATH", ""),
             "TMPDIR": os.environ.get("TMPDIR") or os.environ.get("TEMP") or "",
             "ICHAT_MONITOR_STATE": str(state_dir or self.state),
             "ICHAT_ENV_FILE": str(self.env_file),
-            "ICHAT_ALERT_WEBHOOK": "",
+            "REDIS_URL": "redis://127.0.0.1:6379/0",
+            **self.observable_env(),
             # Windows form on Git Bash; converted inside the wrapper by
             # to_posix, which passes POSIX paths through unchanged.
             "ICHAT_STUB_WIN": str(self.bindir),
@@ -358,10 +363,9 @@ class CertificateAndLogTests(MonitorTestBase):
 
     def test_journal_error_burst_alerts(self):
         url = self.start_server(_HealthyReadiness)
-        (self.bindir / "journalctl").write_text(
-            'echo "header line 1"; echo "header line 2"; '
-            'for i in $(seq 1 12); do echo "ERROR something broke"; done',
-            encoding="utf-8",
+        make_stub_bin(
+            self.bindir, "journalctl",
+            """for i in $(seq 1 10); do echo '{"MESSAGE":"ERROR something broke"}'; done""",
         )
         result = self.run_monitor(live_url=url)
         self.assertIn("ALERT [journal]", result.stdout + result.stderr)
@@ -372,9 +376,8 @@ class UnobservableHostTests(MonitorTestBase):
 
     def test_missing_tool_is_a_check_failure_not_ok(self):
         url = self.start_server(_HealthyReadiness)
-        (self.bindir / "redis-cli").unlink()  # tool gone
         result = self.run_monitor(
-            live_url=url, extra_env={**self.observable_env(), **self.prepare_openssl(), **self.prepare_disk(12)}
+            live_url=url, extra_env={"ICHAT_REDIS_CLI": str(self.bindir / "absent")}
         )
         output = result.stdout + result.stderr
         self.assertIn("CHECK FAILED: redis-mem", output)
@@ -383,9 +386,8 @@ class UnobservableHostTests(MonitorTestBase):
 
     def test_unobservable_run_exits_nonzero(self):
         url = self.start_server(_HealthyReadiness)
-        (self.bindir / "redis-cli").unlink()
         result = self.run_monitor(
-            live_url=url, extra_env={**self.observable_env(), **self.prepare_openssl(), **self.prepare_disk(12)}
+            live_url=url, extra_env={"ICHAT_REDIS_CLI": str(self.bindir / "absent")}
         )
         self.assertEqual(
             result.returncode, 1,
@@ -417,15 +419,104 @@ class UnobservableHostTests(MonitorTestBase):
         self.assertIn("not writable", output)
         self.assertEqual(result.returncode, 1)
 
+    def test_healthy_probe_requires_a_persistable_counter(self):
+        url = self.start_server(_HealthyReadiness)
+        (self.state / "ready-fails").mkdir(parents=True)
+        result = self.run_monitor(live_url=url)
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, msg=output)
+        self.assertIn("CHECK FAILED: ready", output)
+
+    def test_missing_postgres_path_never_looks_like_a_healthy_disk(self):
+        url = self.start_server(_HealthyReadiness)
+        result = self.run_monitor(live_url=url, extra_env={
+            "ICHAT_PG_DATA_DIR": str(self.pgdata / "absent"),
+        })
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, msg=output)
+        self.assertIn("CHECK FAILED: disk", output)
+        self.assertNotIn("disk: 12% (ok)", output)
+
+    def test_failed_resource_commands_cannot_return_healthy_output(self):
+        url = self.start_server(_HealthyReadiness)
+        make_stub_bin(self.bindir, "psql", "echo 5; exit 15")
+        make_stub_bin(self.bindir, "redis-cli", "echo used_memory:42; exit 15")
+        make_stub_bin(self.bindir, "openssl", "echo notAfter=invalid-date")
+        result = self.run_monitor(live_url=url)
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, msg=output)
+        for label in ("pg-conn", "redis-mem", "cert"):
+            self.assertIn(f"CHECK FAILED: {label}", output)
+
+    def test_invalid_threshold_stops_checks(self):
+        url = self.start_server(_HealthyReadiness)
+        result = self.run_monitor(live_url=url, extra_env={"ICHAT_DISK_PCT": "85%"})
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, msg=output)
+        self.assertIn("CHECK FAILED: config", output)
+        self.assertIn("ICHAT_DISK_PCT", output)
+        self.assertNotIn("disk: 12% (ok)", output)
+
+    def test_redis_uses_configured_target_and_keeps_password_out_of_argv(self):
+        url = self.start_server(_HealthyReadiness)
+        make_stub_bin(
+            self.bindir, "redis-cli",
+            '[[ "$*" == *"-h redis.example.invalid -p 6381"* ]] || exit 60\n'
+            '[[ "$REDISCLI_AUTH" == "synthetic@redis-pass" ]] || exit 61\n'
+            '[[ "$*" != *redis-pass* ]] || exit 62\n'
+            'echo used_memory:104857600',
+        )
+        result = self.run_monitor(live_url=url, extra_env={
+            "REDIS_URL": "redis://:synthetic%40redis-pass@redis.example.invalid:6381/2",
+        })
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, msg=output)
+        self.assertIn("redis memory: 100MB (ok)", output)
+
+
+class _Webhook(BaseHTTPRequestHandler):
+    response = 204
+    posts = []
+
+    def do_POST(self):
+        self.posts.append(self.rfile.read(int(self.headers["Content-Length"])))
+        self.send_response(self.response)
+        self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
 
 class AlertDeliveryTests(MonitorTestBase):
     def test_test_alert_flag_sends_without_thresholds(self):
-        url = self.start_server(_HealthyReadiness)
-        result = self.run_monitor(
-            live_url=url, extra_env={"ICHAT_ALERT_TEST": "1"}
-        )
+        _Webhook.posts = []
+        _Webhook.response = 204
+        url = self.start_server(_Webhook)
+        result = self.run_monitor(extra_env={
+            "ICHAT_ALERT_TEST": "1", "ICHAT_ALERT_WEBHOOK": url,
+        })
         output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, msg=output)
         self.assertIn("ALERT [test]", output)
+        self.assertEqual(len(_Webhook.posts), 1)
+        self.assertIn(b"monitor test alert", _Webhook.posts[0])
+
+    def test_webhook_http_failure_is_a_failed_self_test(self):
+        _Webhook.response = 503
+        url = self.start_server(_Webhook)
+        result = self.run_monitor(extra_env={
+            "ICHAT_ALERT_TEST": "1", "ICHAT_ALERT_WEBHOOK": url + "/synthetic-token",
+        })
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, msg=output)
+        self.assertIn("webhook delivery failed", output)
+        self.assertNotIn("synthetic-token", output)
+
+    def test_self_test_requires_a_webhook(self):
+        result = self.run_monitor(extra_env={"ICHAT_ALERT_TEST": "1"})
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, msg=output)
+        self.assertIn("no ICHAT_ALERT_WEBHOOK configured", output)
 
     def test_without_webhook_the_alert_is_still_logged(self):
         url = self.start_server(_DeadReadiness)

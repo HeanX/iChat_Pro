@@ -45,9 +45,7 @@ def staging_env(**overrides):
         "REDIS_URL": "redis://127.0.0.1:6380/1",
         "DJANGO_MEDIA_ROOT": "/var/lib/ichat-staging/media",
         "DJANGO_STATIC_ROOT": "/opt/ichat-staging/staticfiles",
-        "ICHAT_APP_DIR": "/opt/ichat-staging",
-        "ICHAT_SERVICE_NAME": "ichat-staging",
-        "ICHAT_SERVICE_USER": "ichat-staging",
+        "DJANGO_EMAIL_BACKEND": "django.core.mail.backends.locmem.EmailBackend",
     }
     values.update(overrides)
     return values
@@ -119,6 +117,8 @@ class EnvFileSyntaxTests(unittest.TestCase):
         return subprocess.run(
             [bash(), str(wrapper)],
             env={
+                **{key: os.environ[key] for key in ("SYSTEMROOT", "SYSTEMDRIVE", "PROGRAMDATA", "WINDIR")
+                   if key in os.environ},
                 "PATH": os.environ.get("PATH", ""),
                 "TMPDIR": os.environ.get("TMPDIR") or os.environ.get("TEMP") or "",
                 "ICHAT_MONITOR_STATE": str(self.state),
@@ -174,10 +174,10 @@ class EnvFileSyntaxTests(unittest.TestCase):
         result = self.run_monitor(
             self.BASE + "ICHAT_ALERT_MIN_SECS=19#30\n"
         )
-        # The value is not numeric, so the default applies; the point is that
-        # parsing must not have truncated it to "19".
+        # The value remains literal and is rejected by threshold validation.
         output = result.stdout + result.stderr
-        self.assertEqual(result.returncode, 0, msg=output)
+        self.assertEqual(result.returncode, 1, msg=output)
+        self.assertIn("ICHAT_ALERT_MIN_SECS must be an unsigned decimal integer", output)
 
     def test_the_stripper_never_evaluates(self):
         marker = self.workdir / "pwned"
@@ -185,7 +185,8 @@ class EnvFileSyntaxTests(unittest.TestCase):
             self.BASE + f'ICHAT_DISK_PCT="$(touch {marker.as_posix()})"\n'
         )
         self.assertFalse(marker.exists(), msg="the .env value was executed")
-        self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+        self.assertEqual(result.returncode, 1, msg=result.stdout + result.stderr)
+        self.assertIn("CHECK FAILED: config", result.stderr)
 
 
 class RedisClientInfoShapeTests(unittest.TestCase):
@@ -206,15 +207,6 @@ class RedisClientInfoShapeTests(unittest.TestCase):
             "".join(f"{k}={v}\n" for k, v in PROD_ENV.items()),
             encoding="utf-8", newline="\n",
         )
-        tree = self.workdir / "ichat-staging"
-        unit_dir = tree / "repo" / "deploy" / "staging"
-        unit_dir.mkdir(parents=True)
-        (unit_dir / "ichat-staging.service").write_text(
-            "ExecStart=/opt/ichat-staging/.venv/bin/daphne -b 127.0.0.1 -p 8001 "
-            "ichat_pro.asgi:application\n",
-            encoding="utf-8",
-        )
-        self.tree = tree
         self.bindir = self.workdir / "bin"
         self.bindir.mkdir()
         self.call_log = self.workdir / "calls.log"
@@ -230,11 +222,11 @@ class RedisClientInfoShapeTests(unittest.TestCase):
             "esac\n"
             f"exit {redis_rc}\n",
         )
-        write_script(self.bindir / "psql", 'printf "ichat\\n"\n')
+        write_script(self.bindir / "psql", 'printf "%s\\t%s\\t%s\\n" "$PGUSER" "$PGUSER" "$PGDATABASE"\n')
 
     def run_check(self):
         self.staging.write_text(
-            "".join(f"{k}={v}\n" for k, v in staging_env(ICHAT_APP_DIR=str(self.tree)).items()),
+            "".join(f"{k}={v}\n" for k, v in staging_env().items()),
             encoding="utf-8", newline="\n",
         )
         return subprocess.run(
@@ -243,6 +235,8 @@ class RedisClientInfoShapeTests(unittest.TestCase):
              "--staging-env", str(self.staging),
              "--check-data"],
             env={
+                **{key: os.environ[key] for key in ("SYSTEMROOT", "SYSTEMDRIVE", "PROGRAMDATA", "WINDIR")
+                   if key in os.environ},
                 "PATH": f"{self.bindir}{os.pathsep}{os.environ.get('PATH', '')}",
                 "TMPDIR": os.environ.get("TMPDIR") or os.environ.get("TEMP") or "",
             },
@@ -285,7 +279,7 @@ class RedisClientInfoShapeTests(unittest.TestCase):
         output = result.stdout + result.stderr
         self.assertNotEqual(result.returncode, 0, msg=output)
         self.assertIn("UNVERIFIED", output, msg=output)
-        self.assertNotIn("ISOLATED: staging shares no config", output)
+        self.assertNotIn("ISOLATION CHECK PASSED", output)
 
     def test_failing_client_is_unverified(self):
         self.write_stubs(

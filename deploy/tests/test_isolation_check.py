@@ -57,9 +57,9 @@ def staging_env(**overrides):
         "REDIS_URL": "redis://127.0.0.1:6380/1",
         "DJANGO_MEDIA_ROOT": "/var/lib/ichat-staging/media",
         "DJANGO_STATIC_ROOT": "/opt/ichat-staging/staticfiles",
-        "ICHAT_APP_DIR": "/opt/ichat-staging",
-        "ICHAT_SERVICE_NAME": "ichat-staging",
-        "ICHAT_SERVICE_USER": "ichat-staging",
+        "DJANGO_EMAIL_BACKEND": "django.core.mail.backends.filebased.EmailBackend",
+        "DJANGO_EMAIL_FILE_PATH": "/var/lib/ichat-staging/mail-outbox",
+        "DJANGO_EMAIL_LINK_ORIGIN": "https://staging.example.com:8444",
     }
     values.update(overrides)
     return values
@@ -81,16 +81,11 @@ class IsolationCase(unittest.TestCase):
         self.prod = self.workdir / "prod.env"
         self.staging = self.workdir / "staging.env"
         write_env(self.prod, PROD_ENV)
-        # A findable staging unit on the default port so the runtime/port
-        # dimension is exercised in the passing case too.
-        staging_tree = self.workdir / "ichat-staging"
-        unit_dir = staging_tree / "repo" / "deploy" / "staging"
-        unit_dir.mkdir(parents=True, exist_ok=True)
-        (unit_dir / "ichat-staging.service").write_text(
-            "ExecStart=/opt/ichat-staging/.venv/bin/daphne -b 127.0.0.1 -p 8001 ichat_pro.asgi:application\n",
-            encoding="utf-8",
+        self.staging_unit = self.workdir / "ichat-staging.service"
+        shutil.copyfile(
+            REPO_ROOT / "deploy" / "staging" / "ichat-staging.service",
+            self.staging_unit,
         )
-        self.staging_tree = staging_tree
 
     def run_check(self, prod=None, staging=None, extra_args=(), path_prefix=None,
                   extra_env=None):
@@ -107,18 +102,21 @@ class IsolationCase(unittest.TestCase):
         if prod is not None:
             write_env(self.prod, prod)
         env = {
+            **{key: os.environ[key] for key in ("SYSTEMROOT", "SYSTEMDRIVE", "PROGRAMDATA", "WINDIR")
+               if key in os.environ},
             "PATH": os.environ.get("PATH", ""),
             "TMPDIR": os.environ.get("TMPDIR") or os.environ.get("TEMP") or "",
         }
         if path_prefix:
-            env["PATH"] = f"{path_prefix}:{env['PATH']}"
+            env["PATH"] = f"{path_prefix}{os.pathsep}{env['PATH']}"
         if extra_env:
             env.update(extra_env)
+        units = [] if "--check-runtime" in extra_args else ["--staging-unit", str(self.staging_unit)]
         return subprocess.run(
             [bash(), str(CHECK),
              "--prod-env", str(self.prod),
              "--staging-env", str(self.staging),
-             *extra_args],
+             *units, *extra_args],
             env=env,
             capture_output=True,
             text=True,
@@ -133,14 +131,14 @@ class IsolationCase(unittest.TestCase):
 class IsolationCheckTests(IsolationCase):
     # --- the good case ----------------------------------------------------
     def test_fully_isolated_staging_passes(self):
-        result = self.run_check(staging=staging_env(ICHAT_APP_DIR=str(self.staging_tree)))
+        result = self.run_check(staging=staging_env())
         output = self.output(result)
         self.assertEqual(
             result.returncode, 0,
             msg=f"an isolated staging pair was rejected:\n{output}",
         )
-        self.assertIn("ISOLATED: staging shares no config", output)
-        for marker in ("secrets", "config", "storage", "runtime"):
+        self.assertIn("ISOLATION CHECK PASSED", output)
+        for marker in ("DJANGO_SECRET_KEY", "CSRF origins", "static roots", "unit files (offline)"):
             self.assertIn(marker, output)
 
     # --- each dimension must be enforced ----------------------------------
@@ -165,7 +163,7 @@ class IsolationCheckTests(IsolationCase):
                 DATABASE_URL="postgres://ichat_staging:pw@127.0.0.1:5432/othername"
             )
         )
-        self.assertIn("not named ichat_staging", self.output(result))
+        self.assertIn("must use a distinct ichat_staging database", self.output(result))
         self.assertNotEqual(result.returncode, 0)
 
     def test_same_redis_logical_db_is_a_violation(self):
@@ -179,7 +177,7 @@ class IsolationCheckTests(IsolationCase):
                 DJANGO_CSRF_TRUSTED_ORIGINS=PROD_ENV["DJANGO_CSRF_TRUSTED_ORIGINS"]
             )
         )
-        self.assertIn("DJANGO_CSRF_TRUSTED_ORIGINS: IDENTICAL", self.output(result))
+        self.assertIn("DJANGO_CSRF_TRUSTED_ORIGINS: shares an origin with production", self.output(result))
         self.assertNotEqual(result.returncode, 0)
 
     def test_media_root_inside_production_media_is_a_violation(self):
@@ -191,17 +189,17 @@ class IsolationCheckTests(IsolationCase):
 
     def test_production_app_dir_is_a_violation(self):
         result = self.run_check(staging=staging_env(ICHAT_APP_DIR="/opt/ichat"))
-        self.assertIn("uses the production tree", self.output(result))
+        self.assertIn("ICHAT_APP_DIR: set deployment identity in the caller environment", self.output(result))
         self.assertNotEqual(result.returncode, 0)
 
     def test_production_service_unit_is_a_violation(self):
         result = self.run_check(staging=staging_env(ICHAT_SERVICE_NAME="ichat"))
-        self.assertIn("reuses the production unit", self.output(result))
+        self.assertIn("ICHAT_SERVICE_NAME: set deployment identity in the caller environment", self.output(result))
         self.assertNotEqual(result.returncode, 0)
 
     def test_production_service_user_is_a_violation(self):
         result = self.run_check(staging=staging_env(ICHAT_SERVICE_USER="ichat"))
-        self.assertIn("runs as the production user", self.output(result))
+        self.assertIn("ICHAT_SERVICE_USER: set deployment identity in the caller environment", self.output(result))
         self.assertNotEqual(result.returncode, 0)
 
     # --- OPS-09: secrets are compared field by field, not as one blob -----
@@ -219,7 +217,7 @@ class IsolationCheckTests(IsolationCase):
         )
         output = self.output(result)
         self.assertNotEqual(result.returncode, 0, msg=output)
-        self.assertIn("shares the production database ROLE", output)
+        self.assertIn("database role: IDENTICAL to production", output)
 
     def test_shared_database_password_only_is_a_violation(self):
         """A distinct role is not enough if the password is reused."""
@@ -230,7 +228,7 @@ class IsolationCheckTests(IsolationCase):
         )
         output = self.output(result)
         self.assertNotEqual(result.returncode, 0, msg=output)
-        self.assertIn("shares the production database PASSWORD", output)
+        self.assertIn("database password: IDENTICAL to production", output)
 
     def test_shared_password_is_reported_without_printing_it(self):
         result = self.run_check(
@@ -243,7 +241,7 @@ class IsolationCheckTests(IsolationCase):
 
     def test_a_fully_independent_role_and_password_pass(self):
         """The positive case: distinct role, distinct password, distinct db."""
-        result = self.run_check(staging=staging_env(ICHAT_APP_DIR=str(self.staging_tree)))
+        result = self.run_check(staging=staging_env())
         output = self.output(result)
         self.assertEqual(result.returncode, 0, msg=output)
         self.assertIn("database role differs", output)
@@ -254,7 +252,6 @@ class IsolationCheckTests(IsolationCase):
         """`collectstatic --clear` in one tree would delete the other's files."""
         result = self.run_check(
             staging=staging_env(
-                ICHAT_APP_DIR=str(self.staging_tree),
                 DJANGO_STATIC_ROOT="/opt/ichat/staticfiles/staging",
             )
         )
@@ -265,7 +262,6 @@ class IsolationCheckTests(IsolationCase):
     def test_production_static_root_inside_staging_static_is_a_violation(self):
         result = self.run_check(
             staging=staging_env(
-                ICHAT_APP_DIR=str(self.staging_tree),
                 DJANGO_STATIC_ROOT="/opt/ichat",
             )
         )
@@ -277,7 +273,6 @@ class IsolationCheckTests(IsolationCase):
     def test_static_root_trailing_slash_cannot_hide_nesting(self):
         result = self.run_check(
             staging=staging_env(
-                ICHAT_APP_DIR=str(self.staging_tree),
                 DJANGO_STATIC_ROOT="/opt/ichat/staticfiles/staging/",
             )
         )
@@ -290,7 +285,6 @@ class IsolationCheckTests(IsolationCase):
         # fixture staging tree stays in place so only the nesting check fires.
         result = self.run_check(
             staging=staging_env(
-                ICHAT_APP_DIR=str(self.staging_tree),
                 DJANGO_STATIC_ROOT="/opt/ichat-staging/../ichat/staticfiles/staging",
             )
         )
@@ -299,7 +293,7 @@ class IsolationCheckTests(IsolationCase):
         self.assertIn("STATIC_ROOT nesting", output)
 
     def test_disjoint_static_roots_pass(self):
-        result = self.run_check(staging=staging_env(ICHAT_APP_DIR=str(self.staging_tree)))
+        result = self.run_check(staging=staging_env())
         output = self.output(result)
         self.assertEqual(result.returncode, 0, msg=output)
         self.assertIn("static roots are disjoint", output)
@@ -307,7 +301,7 @@ class IsolationCheckTests(IsolationCase):
     # --- normalisation and bypass resistance -------------------------------
     def test_trailing_slash_cannot_hide_production_app_dir(self):
         result = self.run_check(staging=staging_env(ICHAT_APP_DIR="/opt/ichat/"))
-        self.assertIn("uses the production tree", self.output(result))
+        self.assertIn("ICHAT_APP_DIR: set deployment identity in the caller environment", self.output(result))
         self.assertNotEqual(result.returncode, 0)
 
     def test_dotdot_media_path_cannot_dodge_nesting_check(self):
@@ -334,27 +328,57 @@ class IsolationCheckTests(IsolationCase):
         self.assertNotEqual(result.returncode, 0)
 
     def test_port_collision_is_reported_when_unit_is_findable(self):
-        staging_dir = self.workdir / "ichat-staging"
-        unit_dir = staging_dir / "repo" / "deploy" / "staging"
-        unit_dir.mkdir(parents=True, exist_ok=True)
-        (unit_dir / "ichat-staging.service").write_text(
-            "ExecStart=/opt/ichat-staging/.venv/bin/daphne -b 127.0.0.1 -p 8000 ichat_pro.asgi:application\n",
-            encoding="utf-8",
-        )
-        result = self.run_check(
-            staging=staging_env(ICHAT_APP_DIR=str(staging_dir))
-        )
+        unit = self.staging_unit.read_text(encoding="utf-8")
+        self.staging_unit.write_text(unit.replace("-p 8001", "-p 8000"), encoding="utf-8")
+        result = self.run_check()
         output = self.output(result)
-        self.assertIn("port 8000 collides", output)
+        self.assertIn("Daphne port collides", output)
         self.assertNotEqual(result.returncode, 0)
 
     def test_unit_missing_is_reported_as_unverified_port(self):
         # No unit anywhere: the port dimension must not silently pass.
-        shutil.rmtree(self.staging_tree)
-        result = self.run_check(staging=staging_env(ICHAT_APP_DIR=str(self.staging_tree)))
+        self.staging_unit.unlink()
+        result = self.run_check(staging=staging_env())
         output = self.output(result)
         self.assertIn("port UNVERIFIED", output)
         self.assertNotEqual(result.returncode, 0)
+
+    def test_database_identity_is_compared_after_unquoting_and_url_decoding(self):
+        result = self.run_check(staging=staging_env(
+            DATABASE_URL="'postgres://ichat_staging:%70rod-pw@127.0.0.1/ichat_staging'"
+        ))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("database password: IDENTICAL", self.output(result))
+
+    def test_redis_query_database_overrides_url_path(self):
+        result = self.run_check(staging=staging_env(
+            REDIS_URL="redis://127.0.0.1:6380/1?db=0"
+        ))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("both use logical db 0", self.output(result))
+
+    def test_runtime_rejects_loaded_staging_unit_with_production_env(self):
+        bindir = self.workdir / "systemctl-stub"
+        bindir.mkdir()
+        stub = bindir / "systemctl"
+        stub.write_text(
+            "#!/usr/bin/env bash\n"
+            'unit="${@: -1}"\n'
+            'dir=ichat; port=8000\n'
+            'if [[ "$unit" == "ichat-staging.service" ]]; then dir=ichat-staging; port=8001; fi\n'
+            'printf "%s\\n" "Id=$unit" "LoadState=loaded" "NeedDaemonReload=no" "UnsetEnvironment="\n'
+            'printf "%s\\n" "User=$dir" "Group=$dir" "WorkingDirectory=/opt/$dir/repo"\n'
+            f'printf "%s\\n" "EnvironmentFiles={self.prod.as_posix()} (ignore_errors=no)"\n'
+            'bin="/opt/$dir/.venv/bin/daphne"\n'
+            'printf "%s\\n" "ExecStart={ path=$bin ; argv[]=$bin -b 127.0.0.1 -p $port ichat_pro.asgi:application ; }"\n',
+            encoding="utf-8",
+        )
+        stub.chmod(0o755)
+        result = self.run_check(extra_args=("--check-runtime",), path_prefix=str(bindir))
+        output = self.output(result)
+        self.assertNotEqual(result.returncode, 0, output)
+        self.assertIn("ichat-staging.service: effective EnvironmentFile differs", output)
+        self.assertNotIn("ISOLATION CHECK PASSED", output)
 
     # --- evidence hygiene ---------------------------------------------------
     def test_violations_never_print_secret_values(self):
@@ -406,10 +430,7 @@ class LiveDataCheckTests(IsolationCase):
         )
         if psql_out is None:
             psql_body += (
-                'case "${PGDATABASE:-}" in\n'
-                '    *staging*) printf "ichat_staging\\n" ;;\n'
-                '    *) printf "ichat\\n" ;;\n'
-                "esac\n"
+                'printf "%s\\t%s\\t%s\\n" "$PGUSER" "$PGUSER" "$PGDATABASE"\n'
             )
         else:
             psql_body += f'printf "%s\\n" "{psql_out}"\n'
@@ -439,7 +460,7 @@ class LiveDataCheckTests(IsolationCase):
     def test_check_data_actually_invokes_psql_and_redis_cli(self):
         bindir, call_log = self.make_stubs()
         result = self.run_check(
-            staging=staging_env(ICHAT_APP_DIR=str(self.staging_tree)),
+            staging=staging_env(),
             extra_args=("--check-data",),
             path_prefix=str(bindir),
         )
@@ -454,7 +475,7 @@ class LiveDataCheckTests(IsolationCase):
         bindir, _ = self.make_stubs()
         (bindir / "psql").unlink()
         result = self.run_check(
-            staging=staging_env(ICHAT_APP_DIR=str(self.staging_tree)),
+            staging=staging_env(),
             extra_args=("--check-data",),
             path_prefix=str(bindir),
             # Point the checker at a client that does not exist. Deleting the
@@ -467,12 +488,12 @@ class LiveDataCheckTests(IsolationCase):
         self.assertNotEqual(result.returncode, 0, msg=output)
         self.assertIn("UNVERIFIED", output)
         self.assertIn("psql", output)
-        self.assertNotIn("ISOLATED: staging shares no config", output)
+        self.assertNotIn("ISOLATION CHECK PASSED", output)
 
     def test_failing_psql_makes_the_data_check_unverified(self):
         bindir, _ = self.make_stubs(psql_rc=77, psql_out="")
         result = self.run_check(
-            staging=staging_env(ICHAT_APP_DIR=str(self.staging_tree)),
+            staging=staging_env(),
             extra_args=("--check-data",),
             path_prefix=str(bindir),
         )
@@ -483,9 +504,9 @@ class LiveDataCheckTests(IsolationCase):
 
     def test_same_live_role_is_a_violation(self):
         """The live check compares the ROLE, not just the database name."""
-        bindir, _ = self.make_stubs(psql_out="ichat")
+        bindir, _ = self.make_stubs(psql_out="ichat\tichat\tichat")
         result = self.run_check(
-            staging=staging_env(ICHAT_APP_DIR=str(self.staging_tree)),
+            staging=staging_env(),
             extra_args=("--check-data",),
             path_prefix=str(bindir),
         )
@@ -495,9 +516,9 @@ class LiveDataCheckTests(IsolationCase):
         self.assertIn("IDENTICAL", output)
 
     def test_same_live_redis_db_is_a_violation(self):
-        bindir, _ = self.make_stubs(redis_out="0")
+        bindir, _ = self.make_stubs(redis_out="db=0")
         result = self.run_check(
-            staging=staging_env(ICHAT_APP_DIR=str(self.staging_tree)),
+            staging=staging_env(),
             extra_args=("--check-data",),
             path_prefix=str(bindir),
         )
@@ -509,7 +530,7 @@ class LiveDataCheckTests(IsolationCase):
         """The static-only mode must not claim to have queried anything."""
         bindir, call_log = self.make_stubs()
         result = self.run_check(
-            staging=staging_env(ICHAT_APP_DIR=str(self.staging_tree)),
+            staging=staging_env(),
             path_prefix=str(bindir),
         )
         output = self.output(result)
@@ -522,7 +543,7 @@ class LiveDataCheckTests(IsolationCase):
     def test_the_verdict_never_says_live_data_when_unverified(self):
         bindir, _ = self.make_stubs(psql_rc=77, psql_out="")
         result = self.run_check(
-            staging=staging_env(ICHAT_APP_DIR=str(self.staging_tree)),
+            staging=staging_env(),
             extra_args=("--check-data",),
             path_prefix=str(bindir),
         )
@@ -530,4 +551,4 @@ class LiveDataCheckTests(IsolationCase):
         self.assertIn("live data", output)
         self.assertIn("UNVERIFIED", output)
         # And it must not end with the success verdict.
-        self.assertNotIn("==> ISOLATED", output)
+        self.assertNotIn("==> ISOLATION CHECK PASSED", output)

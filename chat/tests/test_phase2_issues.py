@@ -255,10 +255,12 @@ class KeyTrustTests(TestCase):
         Contact.objects.create(user=self.u1, contact=self.u2)
         # Upload keys
         import base64, hashlib
-        self.key1_raw = b'\x04' + b'\x01' * 64
+        from chat.tests.fixtures import public_key_der_fixture
+
+        self.key1_raw = public_key_der_fixture()
         self.key1_b64 = base64.b64encode(self.key1_raw).decode()
         self.fp1 = hashlib.sha256(self.key1_raw).hexdigest().upper()
-        self.key2_raw = b'\x04' + b'\x02' * 64
+        self.key2_raw = public_key_der_fixture()
         self.key2_b64 = base64.b64encode(self.key2_raw).decode()
         self.fp2 = hashlib.sha256(self.key2_raw).hexdigest().upper()
         self.c = Client(); self.c.force_login(self.u1)

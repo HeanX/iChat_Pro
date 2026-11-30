@@ -23,6 +23,7 @@ from django.db import connection
 from django.test import Client, TestCase, TransactionTestCase
 from unittest import skipUnless
 
+from chat.tests.fixtures import wrapped_file_key_fixture
 from chat.models import (
     Conversation,
     ConversationMember,
@@ -162,8 +163,8 @@ class FileMessageServiceRoutingTests(ReviewFixtures):
             "sender_key_version": 1,
             "receiver_key_version": 1,
             "file_keys": [
-                {"holder_id": self.alice.pk, "encrypted_file_key": "k-a", "nonce": B64_12, "auth_tag": B64_16},
-                {"holder_id": self.bob.pk, "encrypted_file_key": "k-b", "nonce": B64_12, "auth_tag": B64_16},
+                {"holder_id": self.alice.pk, "encrypted_file_key": wrapped_file_key_fixture("k-a"), "nonce": B64_12, "auth_tag": B64_16},
+                {"holder_id": self.bob.pk, "encrypted_file_key": wrapped_file_key_fixture("k-b"), "nonce": B64_12, "auth_tag": B64_16},
             ],
         }
         url = f"/api/files/{ef.pk}/messages/"
@@ -344,8 +345,8 @@ class FileKeyWriteTimingTests(ReviewFixtures):
             "sender_key_version": 1,
             "receiver_key_version": 1,
             "file_keys": [
-                {"holder_id": self.alice.pk, "encrypted_file_key": "k-a", "nonce": B64_12, "auth_tag": B64_16},
-                {"holder_id": self.bob.pk, "encrypted_file_key": "k-b", "nonce": B64_12, "auth_tag": B64_16},
+                {"holder_id": self.alice.pk, "encrypted_file_key": wrapped_file_key_fixture("k-a"), "nonce": B64_12, "auth_tag": B64_16},
+                {"holder_id": self.bob.pk, "encrypted_file_key": wrapped_file_key_fixture("k-b"), "nonce": B64_12, "auth_tag": B64_16},
             ],
         }
 
@@ -368,8 +369,8 @@ class FileKeyWriteTimingTests(ReviewFixtures):
             "sender_key_version": 1,
             "receiver_key_version": 1,
             "file_keys": [
-                {"holder_id": self.alice.pk, "encrypted_file_key": "k-a", "nonce": B64_12, "auth_tag": B64_16},
-                {"holder_id": self.carol.pk, "encrypted_file_key": "k-carol", "nonce": B64_12, "auth_tag": B64_16},
+                {"holder_id": self.alice.pk, "encrypted_file_key": wrapped_file_key_fixture("k-a"), "nonce": B64_12, "auth_tag": B64_16},
+                {"holder_id": self.carol.pk, "encrypted_file_key": wrapped_file_key_fixture("k-carol"), "nonce": B64_12, "auth_tag": B64_16},
             ],
         }
         response = self._client(self.alice).post(
@@ -399,7 +400,7 @@ class FileKeyWriteTimingTests(ReviewFixtures):
 
         tampered = self._file_body(ef, "fk-replay-1")
         for fk in tampered["file_keys"]:
-            fk["encrypted_file_key"] = "overwritten-" + fk["encrypted_file_key"]
+            fk["encrypted_file_key"] = wrapped_file_key_fixture(f"other-{fk['holder_id']}")
         second = self._client(self.alice).post(url, data=json.dumps(tampered), content_type="application/json")
         self.assertEqual(second.status_code, 200)
         self.assertFalse(second.json()["created"])
@@ -447,9 +448,9 @@ class GroupFileReplayTests(ReviewFixtures):
                  "ciphertext": _b64("ct-c"), "nonce": B64_12, "auth_tag": B64_16},
             ],
             "file_keys": [
-                {"holder_id": self.alice.pk, "encrypted_file_key": "k-a", "nonce": B64_12, "auth_tag": B64_16},
-                {"holder_id": self.bob.pk, "encrypted_file_key": "k-b", "nonce": B64_12, "auth_tag": B64_16},
-                {"holder_id": self.carol.pk, "encrypted_file_key": "k-c", "nonce": B64_12, "auth_tag": B64_16},
+                {"holder_id": self.alice.pk, "encrypted_file_key": wrapped_file_key_fixture("k-a"), "nonce": B64_12, "auth_tag": B64_16},
+                {"holder_id": self.bob.pk, "encrypted_file_key": wrapped_file_key_fixture("k-b"), "nonce": B64_12, "auth_tag": B64_16},
+                {"holder_id": self.carol.pk, "encrypted_file_key": wrapped_file_key_fixture("k-c"), "nonce": B64_12, "auth_tag": B64_16},
             ],
         }
 
@@ -492,9 +493,9 @@ class GroupFileReplayTests(ReviewFixtures):
                  "ciphertext": _b64("ct-c"), "nonce": B64_12, "auth_tag": B64_16},
             ],
             "file_keys": [
-                {"holder_id": self.alice.pk, "encrypted_file_key": "k-a", "nonce": B64_12, "auth_tag": B64_16},
-                {"holder_id": self.bob.pk, "encrypted_file_key": "k-b", "nonce": B64_12, "auth_tag": B64_16},
-                {"holder_id": self.carol.pk, "encrypted_file_key": "k-c", "nonce": B64_12, "auth_tag": B64_16},
+                {"holder_id": self.alice.pk, "encrypted_file_key": wrapped_file_key_fixture("k-a"), "nonce": B64_12, "auth_tag": B64_16},
+                {"holder_id": self.bob.pk, "encrypted_file_key": wrapped_file_key_fixture("k-b"), "nonce": B64_12, "auth_tag": B64_16},
+                {"holder_id": self.carol.pk, "encrypted_file_key": wrapped_file_key_fixture("k-c"), "nonce": B64_12, "auth_tag": B64_16},
             ],
         }
         client = self._client(self.alice)
@@ -603,8 +604,8 @@ class StrictFileKeyValidationTests(ReviewFixtures):
 
     def _valid_keys(self):
         return [
-            {"holder_id": self.alice.pk, "encrypted_file_key": "k-a", "nonce": B64_12, "auth_tag": B64_16},
-            {"holder_id": self.bob.pk, "encrypted_file_key": "k-b", "nonce": B64_12, "auth_tag": B64_16},
+            {"holder_id": self.alice.pk, "encrypted_file_key": wrapped_file_key_fixture("k-a"), "nonce": B64_12, "auth_tag": B64_16},
+            {"holder_id": self.bob.pk, "encrypted_file_key": wrapped_file_key_fixture("k-b"), "nonce": B64_12, "auth_tag": B64_16},
         ]
 
     def test_missing_key_material_is_rejected(self):
@@ -635,6 +636,15 @@ class StrictFileKeyValidationTests(ReviewFixtures):
         self.assertEqual(response.json()["error"], "invalid_file_metadata")
         self.assertFalse(EncryptedMessage.objects.filter(client_message_id="strict-keys-1").exists())
 
+    def test_wrong_wrapped_key_length_rolls_back_the_new_message_and_keys(self):
+        ef = self._create_file("strict-keys-wrapped-length")
+        keys = self._valid_keys()
+        keys[1]["encrypted_file_key"] = _b64("short fixture")
+        response = self._post_file(ef, keys)
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(EncryptedMessage.objects.filter(client_message_id="strict-keys-1").exists())
+        self.assertFalse(EncryptedFileKey.objects.filter(file=ef).exists())
+
     def test_wrong_nonce_length_is_rejected(self):
         ef = self._create_file("strict-keys-nonce")
         keys = self._valid_keys()
@@ -648,5 +658,5 @@ class StrictFileKeyValidationTests(ReviewFixtures):
         response = self._post_file(ef, self._valid_keys())
         self.assertEqual(response.status_code, 201)
         self.assertTrue(
-            EncryptedFileKey.objects.filter(file=ef, holder_id=self.bob.pk, encrypted_file_key="k-b").exists()
+            EncryptedFileKey.objects.filter(file=ef, holder_id=self.bob.pk, encrypted_file_key=wrapped_file_key_fixture("k-b")).exists()
         )

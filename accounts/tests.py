@@ -9,12 +9,14 @@ import tempfile
 from pathlib import Path
 
 from PIL import Image
+from cryptography.hazmat.primitives.asymmetric import ec
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from chat.models import Conversation, ConversationMember
+from chat.tests.fixtures import public_key_der_fixture
 
 from .models import (
     Contact,
@@ -42,7 +44,9 @@ class UserPublicKeyApiTests(TestCase):
         )
         self.client.force_login(self.user)
 
-    def _payload(self, key_bytes=b'public-key-v1'):
+    def _payload(self, key_bytes=None):
+        if key_bytes is None:
+            key_bytes = public_key_der_fixture()
         return {
             'identity_public_key': base64.b64encode(key_bytes).decode(),
             'key_fingerprint': hashlib.sha256(key_bytes).hexdigest().upper(),
@@ -75,7 +79,7 @@ class UserPublicKeyApiTests(TestCase):
         self.client.post(reverse('upload-public-key'), self._payload(), content_type='application/json')
         response = self.client.post(
             reverse('upload-public-key'),
-            self._payload(b'public-key-v2'),
+            self._payload(),
             content_type='application/json',
         )
 
@@ -97,6 +101,16 @@ class UserPublicKeyApiTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()['error'], 'private_key_material_not_allowed')
         self.assertFalse(UserPublicKey.objects.exists())
+
+    def test_upload_rejects_malformed_public_key_and_wrong_curve(self):
+        for key in (b"public key fixture with invalid format", public_key_der_fixture(ec.SECP384R1())):
+            with self.subTest(encoded_length=len(key)):
+                response = self.client.post(
+                    reverse('upload-public-key'), self._payload(key), content_type='application/json'
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()['error'], 'invalid_public_key')
+                self.assertFalse(UserPublicKey.objects.filter(user=self.user).exists())
 
     def test_upload_rejects_incorrect_fingerprint(self):
         payload = self._payload()
@@ -140,7 +154,7 @@ class UserPublicKeyApiTests(TestCase):
         ).json()['key']
         self.client.post(
             reverse('upload-public-key'),
-            self._payload(b'public-key-v2'),
+            self._payload(),
             content_type='application/json',
         )
 

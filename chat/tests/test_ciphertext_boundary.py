@@ -8,10 +8,10 @@ test scope and the checks still needed in a representative environment.
 
 Four boundaries are covered:
 
-1. **Storage** — every declared model column is classified against an explicit
-   allow-list. New plaintext-shaped columns fail the suite instead of slipping in.
-2. **API** — serializers used by the HTTP/WS paths are exercised and the response
-   bodies are scanned for private-key / plaintext material.
+1. **Storage** — a sensitive-name check covers declared chat and account model
+   fields, with structural assertions for selected message, key and file models.
+2. **API** — selected HTTP endpoints are checked for ciphertext, public key
+   material and recipient-scoped wrapped file keys.
 3. **Logs** — captured records cover the selected validation and provider failures.
 4. **Media** — Django's debug URLconf serves avatars and leaves file downloads
    to the authenticated API.
@@ -373,6 +373,23 @@ class ApiResponseBoundaryTests(TestCase):
         self.assertNotIn("sk-live-must-not-leak", config.api_key)
         self.assertEqual(config.get_api_key(), "sk-live-must-not-leak")
 
+    def test_config_api_encrypts_raw_keys_with_the_storage_prefix(self):
+        from unittest.mock import patch
+
+        fixture_key = "fernet:provider-fixture-key"
+        address_info = [(None, None, None, "", ("93.184.216.34", 443))]
+        with patch("chat.llm._resolve_host", return_value=address_info):
+            response = self.client.post(
+                "/api/ai/config/",
+                data={"endpoint": "https://api.openai.com/v1/chat/completions", "api_key": fixture_key},
+                content_type="application/json",
+            )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertTrue(response.json()["configured"])
+        config = UserLLMConfig.objects.get(user=self.alice)
+        self.assertNotIn(fixture_key, config.api_key)
+        self.assertEqual(config.get_api_key(), fixture_key)
+
 
 # ---------------------------------------------------------------------------
 # Boundary 3 — logs
@@ -531,6 +548,49 @@ class LogBoundaryTests(TestCase):
                     self.assertFalse(any(provider.api_key in line for line in logs.output))
 
 
+    def test_ai_view_logs_provider_failure_type_without_diagnostics(self):
+        from unittest.mock import Mock, patch
+
+        from asgiref.sync import async_to_sync
+
+        # Exercise the view and streaming adapter with a local provider double.
+        fixture_detail = "diagnostic text from the local provider fixture"
+        provider = Mock()
+        provider.complete.side_effect = ValueError(fixture_detail)
+
+        def failing_stream(**kwargs):
+            yield "first fixture chunk"
+            raise RuntimeError(fixture_detail)
+
+        provider.stream.side_effect = failing_stream
+        self.client.force_login(get_user_model().objects.create_user(username="log-view-fixture"))
+
+        async def stream_bytes(response):
+            return b"".join([chunk async for chunk in response.streaming_content])
+
+        with patch("chat.llm.get_llm_provider", return_value=provider):
+            for streaming, status, exception in (
+                (False, 500, "ValueError"),
+                (True, 200, "RuntimeError"),
+            ):
+                with self.subTest(streaming=streaming):
+                    with self.assertLogs("chat.views", level="ERROR") as logs:
+                        response = self.client.post(
+                            "/api/ai/chat/",
+                            data={"message": "fixture prompt", "stream": streaming},
+                            content_type="application/json",
+                        )
+                        self.assertEqual(response.status_code, status)
+                        body = async_to_sync(stream_bytes)(response) if streaming else response.content
+                    self.assertIn(b"AI assistant service failed.", body)
+                    if streaming:
+                        self.assertIn(b"first fixture chunk", body)
+                    self.assertNotIn(fixture_detail.encode(), body)
+                    self.assertIn(exception, logs.output[0])
+                    self.assertNotIn(fixture_detail, "\n".join(logs.output))
+                    self.assertTrue(all(record.exc_info is None for record in logs.records))
+
+
 class MediaRouteBoundaryTests(SimpleTestCase):
     """Development and production keep private uploads on the authenticated API."""
 
@@ -550,10 +610,16 @@ class MediaRouteBoundaryTests(SimpleTestCase):
                 if getattr(pattern, "callback", None) is serve]
 
     def test_debug_serves_only_avatar_media(self):
+        from pathlib import Path
+
+        from django.conf import settings
+
         routes = self._public_media_routes(debug=True)
         self.assertEqual(len(routes), 1)
-        self.assertIsNotNone(routes[0].resolve("media/avatars/avatar.png"))
-        self.assertIsNone(routes[0].resolve("media/private-fixture.bin"))
+        resolved = routes[0].resolve("media/avatars/avatar.png")
+        self.assertIsNotNone(resolved)
+        self.assertEqual(Path(resolved.kwargs["document_root"]), Path(settings.MEDIA_ROOT) / "avatars")
+        self.assertIsNone(routes[0].resolve("media/uploads/fixture.bin"))
 
     def test_production_has_no_django_media_route(self):
         self.assertEqual(self._public_media_routes(debug=False), [])

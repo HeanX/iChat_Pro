@@ -8,6 +8,9 @@ import re
 from PIL import Image, UnidentifiedImageError
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
+from cryptography.exceptions import UnsupportedAlgorithm
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.serialization import load_der_public_key
 from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
@@ -1045,7 +1048,7 @@ def group_leave_view(request, group_id):
 def upload_public_key_view(request):
     """Upload a new public key, rotating the active version atomically."""
     payload = _json_body(request)
-    if payload is None:
+    if not isinstance(payload, dict):
         return JsonResponse({'error': 'invalid_json'}, status=400)
 
     forbidden_fields = {'private_key', 'session_key', 'file_key'}
@@ -1057,15 +1060,24 @@ def upload_public_key_view(request):
     if algorithm != UserPublicKey.ALGORITHM_ECDH_P256:
         return JsonResponse({'error': 'unsupported_algorithm'}, status=400)
 
+    max_base64_length = 4 * ((MAX_PUBLIC_KEY_BYTES + 2) // 3)
+    if not isinstance(identity_public_key, str) or len(identity_public_key) > max_base64_length:
+        return JsonResponse({'error': 'invalid_public_key'}, status=400)
     try:
         decoded_key = base64.b64decode(identity_public_key, validate=True)
-    except (ValueError, binascii.Error):
+        parsed_key = load_der_public_key(decoded_key)
+    except (ValueError, binascii.Error, UnsupportedAlgorithm):
         return JsonResponse({'error': 'invalid_public_key'}, status=400)
-    if not decoded_key or len(decoded_key) > MAX_PUBLIC_KEY_BYTES:
+    if (len(decoded_key) > MAX_PUBLIC_KEY_BYTES
+            or not isinstance(parsed_key, ec.EllipticCurvePublicKey)
+            or not isinstance(parsed_key.curve, ec.SECP256R1)):
         return JsonResponse({'error': 'invalid_public_key'}, status=400)
 
     fingerprint = hashlib.sha256(decoded_key).hexdigest().upper()
-    supplied_fingerprint = payload.get('key_fingerprint', '').replace(':', '').upper()
+    supplied_fingerprint = payload.get('key_fingerprint', '')
+    if not isinstance(supplied_fingerprint, str):
+        return JsonResponse({'error': 'fingerprint_mismatch'}, status=400)
+    supplied_fingerprint = supplied_fingerprint.replace(':', '').upper()
     if supplied_fingerprint and supplied_fingerprint != fingerprint:
         return JsonResponse({'error': 'fingerprint_mismatch'}, status=400)
 

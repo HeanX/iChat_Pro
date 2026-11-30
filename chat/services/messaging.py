@@ -424,7 +424,10 @@ def normalize_pending_file_keys(raw):
 
 
 def _write_pending_file_keys(file, pending, sender_id):
+    # AES-GCM's tag is a separate field. Validate new envelopes here so a
+    # recorded replay still returns its original message and wrapped keys.
     for fk in pending:
+        require_base64(fk, "encrypted_file_key", decoded_length=32)
         EncryptedFileKey.objects.update_or_create(
             file=file,
             holder_id=fk["holder_id"],

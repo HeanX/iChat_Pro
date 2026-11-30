@@ -8,6 +8,7 @@ from unittest import mock
 from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
 
+from chat.tests.fixtures import wrapped_file_key_fixture
 from chat.models import (
     Conversation,
     ConversationEvent,
@@ -313,8 +314,8 @@ class WritePathEventCoverageTests(SyncApiTestBase):
                  "ciphertext": _b64("ct-b"), "nonce": B64_12, "auth_tag": B64_16},
             ],
             "file_keys": [
-                {"holder_id": self.alice.pk, "encrypted_file_key": "k-a", "nonce": B64_12, "auth_tag": B64_16},
-                {"holder_id": self.bob.pk, "encrypted_file_key": "k-b", "nonce": B64_12, "auth_tag": B64_16},
+                {"holder_id": self.alice.pk, "encrypted_file_key": wrapped_file_key_fixture("k-a"), "nonce": B64_12, "auth_tag": B64_16},
+                {"holder_id": self.bob.pk, "encrypted_file_key": wrapped_file_key_fixture("k-b"), "nonce": B64_12, "auth_tag": B64_16},
             ],
         }
         response = self.client_a.post(
@@ -337,8 +338,8 @@ class WritePathEventCoverageTests(SyncApiTestBase):
             "sender_key_version": 1,
             "receiver_key_version": 1,
             "file_keys": [
-                {"holder_id": self.alice.pk, "encrypted_file_key": "k-a2", "nonce": B64_12, "auth_tag": B64_16},
-                {"holder_id": self.bob.pk, "encrypted_file_key": "k-b2", "nonce": B64_12, "auth_tag": B64_16},
+                {"holder_id": self.alice.pk, "encrypted_file_key": wrapped_file_key_fixture("k-a2"), "nonce": B64_12, "auth_tag": B64_16},
+                {"holder_id": self.bob.pk, "encrypted_file_key": wrapped_file_key_fixture("k-b2"), "nonce": B64_12, "auth_tag": B64_16},
             ],
         }
         forward = self.client_a.post(

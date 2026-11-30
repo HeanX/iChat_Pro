@@ -13,6 +13,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test.client import Client
 
+from chat.tests.fixtures import wrapped_file_key_fixture
 from chat.models import (
     Conversation,
     ConversationMember,
@@ -360,13 +361,13 @@ class MessageOperationsAPITests(TestCase):
                 'file_keys': [
                     {
                         'holder_id': self.u1.pk,
-                        'encrypted_file_key': 'self-key',
+                        'encrypted_file_key': wrapped_file_key_fixture("self-key"),
                         'nonce': VALID_NONCE,
                         'auth_tag': VALID_AUTH_TAG,
                     },
                     {
                         'holder_id': self.u2.pk,
-                        'encrypted_file_key': 'peer-key',
+                        'encrypted_file_key': wrapped_file_key_fixture("peer-key"),
                         'nonce': VALID_NONCE,
                         'auth_tag': VALID_AUTH_TAG,
                     },
@@ -426,13 +427,13 @@ class MessageOperationsAPITests(TestCase):
                 'file_keys': [
                     {
                         'holder_id': self.u1.pk,
-                        'encrypted_file_key': 'self-key',
+                        'encrypted_file_key': wrapped_file_key_fixture("self-key"),
                         'nonce': VALID_NONCE,
                         'auth_tag': VALID_AUTH_TAG,
                     },
                     {
                         'holder_id': self.u2.pk,
-                        'encrypted_file_key': 'peer-key',
+                        'encrypted_file_key': wrapped_file_key_fixture("peer-key"),
                         'nonce': VALID_NONCE,
                         'auth_tag': VALID_AUTH_TAG,
                     },
@@ -684,7 +685,7 @@ class MessageOperationsAPITests(TestCase):
                 'file_keys': [
                     {
                         'holder_id': self.u1.pk,
-                        'encrypted_file_key': 'self-key',
+                        'encrypted_file_key': wrapped_file_key_fixture("self-key"),
                         'nonce': VALID_NONCE,
                         'auth_tag': VALID_AUTH_TAG,
                         'algorithm': 'AES-256-GCM',
@@ -693,7 +694,7 @@ class MessageOperationsAPITests(TestCase):
                     },
                     {
                         'holder_id': u3.pk,
-                        'encrypted_file_key': 'peer-key',
+                        'encrypted_file_key': wrapped_file_key_fixture("peer-key"),
                         'nonce': VALID_NONCE,
                         'auth_tag': VALID_AUTH_TAG,
                         'algorithm': 'AES-256-GCM',
@@ -702,7 +703,7 @@ class MessageOperationsAPITests(TestCase):
                     },
                     {
                         'holder_id': u4.pk,
-                        'encrypted_file_key': 'outsider-key',
+                        'encrypted_file_key': wrapped_file_key_fixture("outsider-key"),
                         'nonce': VALID_NONCE,
                         'auth_tag': VALID_AUTH_TAG,
                         'algorithm': 'AES-256-GCM',
@@ -784,7 +785,7 @@ class MessageOperationsAPITests(TestCase):
                 'file_keys': [
                     {
                         'holder_id': self.u1.pk,
-                        'encrypted_file_key': 'self-key',
+                        'encrypted_file_key': wrapped_file_key_fixture("self-key"),
                         'nonce': VALID_NONCE,
                         'auth_tag': VALID_AUTH_TAG,
                         'algorithm': 'AES-256-GCM',
@@ -793,7 +794,7 @@ class MessageOperationsAPITests(TestCase):
                     },
                     {
                         'holder_id': target_peer.pk,
-                        'encrypted_file_key': 'peer-key',
+                        'encrypted_file_key': wrapped_file_key_fixture("peer-key"),
                         'nonce': VALID_NONCE,
                         'auth_tag': VALID_AUTH_TAG,
                         'algorithm': 'AES-256-GCM',
@@ -854,7 +855,7 @@ class MessageOperationsAPITests(TestCase):
                 'file_keys': [
                     {
                         'holder_id': self.u1.pk,
-                        'encrypted_file_key': 'self-key',
+                        'encrypted_file_key': wrapped_file_key_fixture("self-key"),
                         'nonce': VALID_NONCE,
                         'auth_tag': VALID_AUTH_TAG,
                         'algorithm': 'AES-256-GCM',
@@ -863,7 +864,7 @@ class MessageOperationsAPITests(TestCase):
                     },
                     {
                         'holder_id': target_peer.pk,
-                        'encrypted_file_key': 'peer-key',
+                        'encrypted_file_key': wrapped_file_key_fixture("peer-key"),
                         'nonce': VALID_NONCE,
                         'auth_tag': VALID_AUTH_TAG,
                         'algorithm': 'AES-256-GCM',
@@ -981,7 +982,7 @@ class MessageOperationsAPITests(TestCase):
                 'file_keys': [
                     {
                         'holder_id': recipient.pk,
-                        'encrypted_file_key': 'recipient-new-key',
+                        'encrypted_file_key': wrapped_file_key_fixture("recipient-new-key"),
                         'nonce': VALID_NONCE,
                         'auth_tag': VALID_AUTH_TAG,
                         'algorithm': 'AES-256-GCM',
@@ -990,7 +991,7 @@ class MessageOperationsAPITests(TestCase):
                     },
                     {
                         'holder_id': next_peer.pk,
-                        'encrypted_file_key': 'next-peer-key',
+                        'encrypted_file_key': wrapped_file_key_fixture("next-peer-key"),
                         'nonce': VALID_NONCE,
                         'auth_tag': VALID_AUTH_TAG,
                         'algorithm': 'AES-256-GCM',

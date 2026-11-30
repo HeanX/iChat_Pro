@@ -785,12 +785,6 @@ class UserLLMConfig(models.Model):
 
     ENCRYPTED_PREFIX = "fernet:"
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        # Track whether api_key has already been encrypted in this instance
-        # so that save() never double-encrypts.
-        self._api_key_encrypted = False
-
     @staticmethod
     def _fernet():
         digest = hashlib.sha256(settings.SECRET_KEY.encode("utf-8")).digest()
@@ -799,8 +793,6 @@ class UserLLMConfig(models.Model):
     @classmethod
     def encrypt_api_key(cls, raw_api_key):
         if not raw_api_key:
-            return raw_api_key
-        if str(raw_api_key).startswith(cls.ENCRYPTED_PREFIX):
             return raw_api_key
         token = cls._fernet().encrypt(str(raw_api_key).encode("utf-8")).decode("ascii")
         return f"{cls.ENCRYPTED_PREFIX}{token}"
@@ -816,20 +808,20 @@ class UserLLMConfig(models.Model):
         token = stored_api_key[len(cls.ENCRYPTED_PREFIX):]
         try:
             return cls._fernet().decrypt(token.encode("ascii")).decode("utf-8")
-        except (InvalidToken, UnicodeDecodeError):
+        except (InvalidToken, UnicodeError):
             return ""
 
     def get_api_key(self):
         return self.decrypt_api_key(self.api_key)
 
     def set_api_key(self, raw_api_key):
+        # The API always supplies an unsealed value. A matching prefix in the
+        # provider's raw key does not make it an encrypted database token.
         self.api_key = self.encrypt_api_key(raw_api_key)
-        self._api_key_encrypted = True
 
     def save(self, *args, **kwargs):
-        if self.api_key and not self._api_key_encrypted:
+        if self.api_key and not str(self.api_key).startswith(self.ENCRYPTED_PREFIX):
             self.api_key = self.encrypt_api_key(self.api_key)
-            self._api_key_encrypted = True
         super().save(*args, **kwargs)
 
     class Meta:

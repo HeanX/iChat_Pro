@@ -4535,7 +4535,7 @@ def ai_config_view(request):
             else normalize_chat_completions_endpoint(raw_endpoint)
         )
     except ValueError as e:
-        logger.warning("AI config rejected unsafe model endpoint: %s", e)
+        logger.warning("AI config rejected an invalid model endpoint")
         return JsonResponse({'error': str(e)}, status=400)
 
     user_config, _created = UserLLMConfig.objects.update_or_create(
@@ -4601,12 +4601,8 @@ def ai_status_view(request):
 
 @login_required(login_url='login')
 def ai_chat_view(request):
-    import json
-    import logging
-    from django.http import JsonResponse, StreamingHttpResponse
+    from django.http import StreamingHttpResponse
     from .llm import get_llm_provider
-
-    logger = logging.getLogger(__name__)
 
     if request.method != 'POST':
         return JsonResponse({'error': 'Method not allowed.'}, status=405)
@@ -4653,7 +4649,11 @@ def ai_chat_view(request):
     })
 
     try:
-        provider = get_llm_provider(model_config=model_config)
+        try:
+            provider = get_llm_provider(model_config=model_config)
+        except ValueError:
+            logger.warning("AI assistant rejected an invalid model endpoint")
+            return JsonResponse({'error': 'Invalid model endpoint.'}, status=400)
         if stream_requested:
             stream_end = object()
 
@@ -4664,11 +4664,11 @@ def ai_chat_view(request):
                     return stream_end
 
             async def event_stream():
-                iterator = provider.stream(
-                    messages=formatted_messages,
-                    system=system_prompt
-                )
                 try:
+                    iterator = provider.stream(
+                        messages=formatted_messages,
+                        system=system_prompt
+                    )
                     while True:
                         chunk = await sync_to_async(next_stream_chunk, thread_sensitive=False)(iterator)
                         if chunk is stream_end:
@@ -4677,11 +4677,8 @@ def ai_chat_view(request):
                             continue
                         yield f"data: {json.dumps({'delta': chunk}, ensure_ascii=False)}\n\n"
                     yield f"data: {json.dumps({'done': True}, ensure_ascii=False)}\n\n"
-                except ValueError as e:
-                    logger.warning("AI assistant rejected unsafe model endpoint: %s", e)
-                    yield f"data: {json.dumps({'error': 'Invalid model endpoint.'}, ensure_ascii=False)}\n\n"
-                except Exception as e:
-                    logger.exception("AI assistant streaming generation failed:")
+                except Exception as exc:
+                    logger.error("AI assistant streaming generation failed: %s", type(exc).__name__)
                     yield f"data: {json.dumps({'error': 'AI assistant service failed.'}, ensure_ascii=False)}\n\n"
 
             response = StreamingHttpResponse(event_stream(), content_type='text/event-stream; charset=utf-8')
@@ -4694,10 +4691,7 @@ def ai_chat_view(request):
             system=system_prompt
         )
         return JsonResponse({'response': response_text})
-    except ValueError as e:
-        logger.warning("AI assistant rejected unsafe model endpoint: %s", e)
-        return JsonResponse({'error': 'Invalid model endpoint.'}, status=400)
-    except Exception as e:
-        logger.exception("AI assistant generation failed:")
+    except Exception as exc:
+        logger.error("AI assistant generation failed: %s", type(exc).__name__)
         return JsonResponse({'error': 'AI assistant service failed.'}, status=500)
 

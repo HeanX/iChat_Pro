@@ -520,6 +520,8 @@ def _coverage_child_env(data_file: Path | None = None) -> dict:
     env['PYTHONIOENCODING'] = 'utf-8'
     env['PYTHONNOUSERSITE'] = '1'
     env['DJANGO_SETTINGS_MODULE'] = _DEFAULT_SETTINGS_MODULE
+    # The suite must never contact the caller's transactional SMTP service.
+    env['DJANGO_EMAIL_BACKEND'] = 'django.core.mail.backends.locmem.EmailBackend'
     if data_file is not None:
         # Pin the data file to this run: a stale .coverage elsewhere would be
         # read back as if it were this run's numbers.

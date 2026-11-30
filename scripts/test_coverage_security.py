@@ -27,6 +27,8 @@ class EnvironmentBoundaryTests(unittest.TestCase):
             'DATABASE_URL': 'postgres://example.invalid/test',
             'REDIS_URL': 'redis://example.invalid/0',
             'ICHAT_TEST_BASH': '/bin/bash',
+            'DJANGO_EMAIL_BACKEND': 'django.core.mail.backends.smtp.EmailBackend',
+            'DJANGO_EMAIL_HOST': 'mail.example.invalid',
             'PYTHONPATH': '/untrusted', 'PYTHONHOME': '/untrusted',
             'COVERAGE_RCFILE': '/forged', 'COVERAGE_FORCE_CONFIG': '/forged',
             'COVERAGE_FUTURE_OVERRIDE': '1', 'UNRECOGNIZED_SETTING': '1',
@@ -41,6 +43,9 @@ class EnvironmentBoundaryTests(unittest.TestCase):
             self.assertNotIn(key, actual)
         self.assertEqual(actual['PYTHONPATH'], str(report.REPO_ROOT))
         self.assertEqual(actual['COVERAGE_FILE'], 'unique.coverage')
+        self.assertEqual(actual['DJANGO_EMAIL_BACKEND'],
+                         'django.core.mail.backends.locmem.EmailBackend')
+        self.assertNotIn('DJANGO_EMAIL_HOST', actual)
 
     def test_each_coverage_command_uses_the_isolated_interpreter(self):
         for action in ('run', 'json', 'report'):

@@ -503,6 +503,9 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         status = data.get('status')
         if status not in {EncryptedMessage.Status.DELIVERED, EncryptedMessage.Status.READ}:
             raise ClientPayloadError('invalid_payload', 'status 必须为 delivered 或 read')
+        message_only = data.get('message_only', False)
+        if not isinstance(message_only, bool):
+            raise ClientPayloadError('invalid_payload', 'message_only 必须为布尔值')
         message_id = messaging.require_positive_integer(data, 'message_id')
         with transaction.atomic():
             try:
@@ -522,7 +525,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             if status_changed:
                 message.status = status
                 message.save(update_fields=['status', 'updated_at'])
-            if status == EncryptedMessage.Status.READ:
+            if status == EncryptedMessage.Status.READ and not message_only:
                 member = ConversationMember.objects.filter(
                     conversation=message.conversation,
                     user_id=receiver_id,
@@ -556,6 +559,9 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         if status not in {GroupMessageRecipient.Status.DELIVERED,
                           GroupMessageRecipient.Status.READ}:
             raise ClientPayloadError('invalid_payload', 'status 必须为 delivered 或 read')
+        message_only = data.get('message_only', False)
+        if not isinstance(message_only, bool):
+            raise ClientPayloadError('invalid_payload', 'message_only 必须为布尔值')
         message_id = messaging.require_positive_integer(data, 'message_id')
         with transaction.atomic():
             try:
@@ -576,7 +582,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
                 recipient.status = status
                 recipient.save(update_fields=['status'])
 
-            if status == GroupMessageRecipient.Status.READ:
+            if status == GroupMessageRecipient.Status.READ and not message_only:
                 member = ConversationMember.objects.filter(
                     conversation_id=recipient.group_message.conversation_id,
                     user_id=receiver_id,
@@ -793,15 +799,6 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         sender_name = ChatConsumer.display_name(recipient.group_message.sender)
         group_msg = recipient.group_message
 
-        # Serve sender_copy when the viewer is the sender (multi-device support)
-        is_sender = viewer_id is not None and int(viewer_id) == group_msg.sender_id
-        use_sender_copy = (
-            is_sender
-            and group_msg.sender_copy_ciphertext
-            and group_msg.sender_copy_nonce
-            and group_msg.sender_copy_auth_tag
-        )
-
         result = {
             'message_id': group_msg.id,
             'group_id': group_msg.conversation_id,
@@ -814,31 +811,15 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             'sender_avatar_url': ChatConsumer.avatar_url(group_msg.sender),
             'receiver_id': recipient.receiver_id,
             'message_type': group_msg.message_type,
-            'ciphertext': (
-                group_msg.sender_copy_ciphertext if use_sender_copy
-                else recipient.ciphertext
-            ),
-            'nonce': (
-                group_msg.sender_copy_nonce if use_sender_copy
-                else recipient.nonce
-            ),
-            'auth_tag': (
-                group_msg.sender_copy_auth_tag if use_sender_copy
-                else recipient.auth_tag
-            ),
-            'algorithm': recipient.algorithm,
-            'sender_key_version': recipient.sender_key_version or 0,
-            'receiver_key_version': recipient.receiver_key_version or 0,
-            'sender_ephemeral_public_key': (
-                group_msg.sender_copy_ephemeral_public_key if use_sender_copy
-                else recipient.sender_ephemeral_public_key
-            ),
+            **messaging.group_recipient_envelope(recipient, viewer_id),
             'reply_to_message_id': group_msg.reply_to_message_id,
             'status': recipient.status,
             'recalled_at': group_msg.recalled_at.isoformat() if group_msg.recalled_at else None,
             'created_at': group_msg.created_at.isoformat(),
             'file_id': group_msg.file_id_id,
         }
+        if viewer_id == group_msg.sender_id:
+            result["client_message_id"] = group_msg.client_message_id
         # Attach file sub-object for file messages
         if group_msg.file_id_id:
             file_data = ChatConsumer._build_file_payload(group_msg.file_id_id, recipient.receiver_id)
@@ -869,17 +850,9 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             'metadata_auth_tag': ef.metadata_auth_tag,
             'ciphertext_sha256': ef.ciphertext_sha256,
         }
-        fk = EncryptedFileKey.objects.filter(file=ef, holder_id=holder_id).first()
-        if fk:
-            file_obj['file_key'] = {
-                'encrypted_file_key': fk.encrypted_file_key,
-                'nonce': fk.nonce,
-                'auth_tag': fk.auth_tag,
-                'algorithm': fk.algorithm,
-                'sender_key_version': fk.sender_key_version,
-                'receiver_key_version': fk.receiver_key_version,
-                'sender_ephemeral_public_key': fk.sender_ephemeral_public_key,
-            }
+        key = messaging.file_key_envelope(ef, holder_id)
+        if key:
+            file_obj['file_key'] = key
         return file_obj
 
     @staticmethod

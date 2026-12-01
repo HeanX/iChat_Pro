@@ -484,26 +484,15 @@ def conversations_list_view(request):
             )
             if last_msg:
                 gm = last_msg.group_message
-                is_sender = gm.sender_id == request.user.pk
-                has_sender_copy = gm.sender_copy_ciphertext and gm.sender_copy_nonce and gm.sender_copy_auth_tag
                 last_message_data = {
                     'id': gm.id,
                     'group_id': conversation.id,
-                    'ciphertext': gm.sender_copy_ciphertext if is_sender and has_sender_copy else last_msg.ciphertext,
-                    'nonce': gm.sender_copy_nonce if is_sender and has_sender_copy else last_msg.nonce,
-                    'auth_tag': gm.sender_copy_auth_tag if is_sender and has_sender_copy else last_msg.auth_tag,
-                    'algorithm': last_msg.algorithm,
                     'sender_id': gm.sender_id,
                     'receiver_id': request.user.id,
                     'message_type': gm.message_type,
                     'file_id': gm.file_id_id,
-                    'sender_key_version': last_msg.sender_key_version or 0,
-                    'receiver_key_version': last_msg.receiver_key_version or 0,
-                    'sender_ephemeral_public_key': (
-                        gm.sender_copy_ephemeral_public_key if is_sender and has_sender_copy
-                        else last_msg.sender_ephemeral_public_key
-                    ),
                     'membership_version': last_msg.membership_version or 0,
+                    **messaging.group_recipient_envelope(last_msg, request.user.pk),
                 }
 
         item = {
@@ -756,16 +745,50 @@ def clear_conversation_view(request, conversation_id):
 @login_required(login_url='login')
 @require_POST
 def read_conversation_view(request, conversation_id):
-    """Mark a conversation as read (reset unread_count, update last_read_message_id)."""
+    """Reset unread state through the client's latest rendered message."""
     member = _get_active_member(conversation_id, request.user)
     if not member:
         return JsonResponse({'error': 'Conversation not found or not a member.'}, status=404)
 
-    conversation = member.conversation
-    member.unread_count = 0
-    if conversation.last_message_id:
-        member.last_read_message_id = conversation.last_message_id
-    member.save(update_fields=['unread_count', 'last_read_message_id'])
+    payload = {}
+    if request.content_type == 'application/json' and request.body:
+        try:
+            payload = json.loads(request.body)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return JsonResponse({'error': 'invalid_payload'}, status=400)
+        if not isinstance(payload, dict):
+            return JsonResponse({'error': 'invalid_payload'}, status=400)
+    through_id = payload.get('through_message_id')
+    if 'through_message_id' in payload and (type(through_id) is not int or through_id <= 0):
+        return JsonResponse({'error': 'invalid_payload'}, status=400)
+
+    with transaction.atomic():
+        conversation = Conversation.objects.select_for_update().filter(pk=conversation_id).first()
+        member = ConversationMember.objects.select_for_update().filter(
+            pk=member.pk, status=ConversationMember.Status.ACTIVE,
+        ).first()
+        if not conversation or not member:
+            return JsonResponse({'error': 'conversation_not_found'}, status=404)
+        latest_id = conversation.last_message_id
+        if through_id is not None:
+            member.conversation = conversation
+            if conversation.type == Conversation.Type.GROUP:
+                latest_id = (
+                    _visible_group_recipients_queryset(member)
+                    .order_by('-group_message__created_at', '-group_message_id')
+                    .values_list('group_message_id', flat=True).first()
+                )
+            else:
+                latest_id = (
+                    _visible_private_messages_queryset(member)
+                    .order_by('-created_at', '-id').values_list('id', flat=True).first()
+                )
+            if through_id != latest_id:
+                return JsonResponse({'error': 'read_snapshot_stale'}, status=get_error('read_snapshot_stale').http_status)
+        member.unread_count = 0
+        if latest_id:
+            member.last_read_message_id = max(member.last_read_message_id or 0, latest_id)
+        member.save(update_fields=['unread_count', 'last_read_message_id'])
     return JsonResponse({
         'status': 'ok',
         'unread_count': 0,
@@ -987,8 +1010,6 @@ def forward_message_view(request, conversation_id):
                         ),
                         _build_file_sub_object(forward_file, recipient_data['receiver_id']),
                     )
-                if recipient_data['receiver_id'] == request.user.pk:
-                    continue
                 async_to_sync(channel_layer.group_send)(
                     f"user_{recipient_data['receiver_id']}",
                     {'type': 'message.group.new', 'data': recipient_data},
@@ -1980,29 +2001,7 @@ def group_messages_view(request, conversation_id):
             "sender_avatar_color": _avatar_color(_display_name(r.group_message.sender)),
             "sender_avatar_url": _avatar_url(request, r.group_message.sender),
             "message_type": r.group_message.message_type,
-            "ciphertext": (
-                r.group_message.sender_copy_ciphertext
-                if r.group_message.sender_id == request.user.pk and r.group_message.sender_copy_ciphertext
-                else r.ciphertext
-            ),
-            "nonce": (
-                r.group_message.sender_copy_nonce
-                if r.group_message.sender_id == request.user.pk and r.group_message.sender_copy_nonce
-                else r.nonce
-            ),
-            "auth_tag": (
-                r.group_message.sender_copy_auth_tag
-                if r.group_message.sender_id == request.user.pk and r.group_message.sender_copy_auth_tag
-                else r.auth_tag
-            ),
-            "algorithm": r.algorithm,
-            "sender_key_version": r.sender_key_version or 0,
-            "receiver_key_version": r.receiver_key_version or 0,
-            "sender_ephemeral_public_key": (
-                r.group_message.sender_copy_ephemeral_public_key
-                if r.group_message.sender_id == request.user.pk and r.group_message.sender_copy_ephemeral_public_key
-                else r.sender_ephemeral_public_key
-            ),
+            **messaging.group_recipient_envelope(r, request.user.pk),
             "reply_to_message_id": r.group_message.reply_to_message_id,
             "membership_version": r.membership_version or 0,
             "file_id": r.group_message.file_id_id,
@@ -2304,8 +2303,6 @@ def send_group_message_view(request, conversation_id):
     if result.created:
         channel_layer = get_channel_layer()
         for recipient_data in ChatConsumer._build_recipients_payload(result.message, conversation=None):
-            if recipient_data['receiver_id'] == request.user.pk:
-                continue
             async_to_sync(channel_layer.group_send)(
                 ChatConsumer.user_group(recipient_data['receiver_id']),
                 {'type': 'message.group.new', 'data': recipient_data},
@@ -4081,19 +4078,9 @@ def _build_file_sub_object(ef, holder_id):
         'metadata_auth_tag': ef.metadata_auth_tag,
         'ciphertext_sha256': ef.ciphertext_sha256,
     }
-    fk = EncryptedFileKey.objects.filter(file=ef, holder_id=holder_id).first()
-    if fk:
-        file_obj['file_key'] = {
-            'encrypted_file_key': fk.encrypted_file_key,
-            'nonce': fk.nonce,
-            'auth_tag': fk.auth_tag,
-            'algorithm': fk.algorithm,
-            'sender_id': fk.sender_id or ef.owner_id,
-            'sender_key_version': fk.sender_key_version,
-            'receiver_key_version': fk.receiver_key_version,
-            'membership_version': fk.membership_version,
-            'sender_ephemeral_public_key': fk.sender_ephemeral_public_key,
-        }
+    key = messaging.file_key_envelope(ef, holder_id)
+    if key:
+        file_obj['file_key'] = key
     return file_obj
 
 
@@ -4168,13 +4155,7 @@ def _serialize_file_group_recipient(group_msg, recipient, file_obj):
         'sender_avatar_url': '',  # populated by consumer
         'receiver_id': recipient.receiver_id,
         'message_type': group_msg.message_type,
-        'ciphertext': recipient.ciphertext or '',
-        'nonce': recipient.nonce or '',
-        'auth_tag': recipient.auth_tag or '',
-        'algorithm': recipient.algorithm,
-        'sender_key_version': recipient.sender_key_version,
-        'receiver_key_version': recipient.receiver_key_version,
-        'sender_ephemeral_public_key': recipient.sender_ephemeral_public_key,
+        **messaging.group_recipient_envelope(recipient, recipient.receiver_id),
         'membership_version': recipient.membership_version,
         'reply_to_message_id': group_msg.reply_to_message_id,
         'file': file_obj if group_msg.file_id else None,
@@ -4198,7 +4179,7 @@ def get_file_metadata_view(request, file_id):
         return JsonResponse({'error': 'file_unavailable'}, status=410)
 
     chunks = EncryptedFileChunk.objects.filter(file=ef).order_by('chunk_index')
-    file_key = EncryptedFileKey.objects.filter(file=ef, holder=request.user).first()
+    file_key = messaging.file_key_envelope(ef, request.user.pk)
     if not file_key:
         return JsonResponse({'error': 'file_forbidden', 'detail': 'No file key for this user.'}, status=403)
 
@@ -4215,17 +4196,7 @@ def get_file_metadata_view(request, file_id):
         'encrypted_metadata': ef.encrypted_metadata,
         'metadata_nonce': ef.metadata_nonce,
         'metadata_auth_tag': ef.metadata_auth_tag,
-        'encrypted_file_key': {
-            'encrypted_file_key': file_key.encrypted_file_key,
-            'nonce': file_key.nonce,
-            'auth_tag': file_key.auth_tag,
-            'algorithm': file_key.algorithm,
-            'sender_id': file_key.sender_id or ef.owner_id,
-            'sender_key_version': file_key.sender_key_version,
-            'receiver_key_version': file_key.receiver_key_version,
-            'membership_version': file_key.membership_version,
-            'sender_ephemeral_public_key': file_key.sender_ephemeral_public_key,
-        },
+        'encrypted_file_key': file_key,
         'chunks': [
             {
                 'chunk_index': c.chunk_index,

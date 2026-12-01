@@ -88,6 +88,17 @@ class UserPublicKeyApiTests(TestCase):
         self.assertEqual(UserPublicKey.objects.filter(user=self.user, is_active=True).count(), 1)
         self.assertFalse(UserPublicKey.objects.get(user=self.user, key_version=1).is_active)
 
+    def test_initial_only_upload_preserves_another_active_key(self):
+        original = self._payload()
+        url = reverse('upload-public-key')
+        self.assertEqual(self.client.post(url, original, content_type='application/json').status_code, 201)
+        response = self.client.post(url, {
+            **self._payload(), 'initial_only': True,
+        }, content_type='application/json')
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()['error'], 'key_already_registered')
+        self.assertEqual(UserPublicKey.objects.get(user=self.user).identity_public_key, original['identity_public_key'])
+
     def test_upload_rejects_private_key_material(self):
         payload = self._payload()
         payload['private_key'] = 'must-never-reach-server'

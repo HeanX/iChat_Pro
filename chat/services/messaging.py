@@ -30,6 +30,8 @@ from django.db import IntegrityError, transaction
 from django.db.models import F
 from django.utils import timezone
 
+from accounts.models import UserPublicKey
+
 from ..errors import PayloadError
 from ..models import (
     Conversation,
@@ -51,17 +53,26 @@ class SendResult:
     message: object
 
 
-# ── payload validation (moved verbatim from the consumer) ─────────────────
+# ── payload validation ─────────────────
 
 private_message_algorithm = "AES-256-GCM"
-group_message_algorithm = "AES-256-GCM"
+group_message_algorithm = private_message_algorithm
+authenticated_message_algorithm = "HPKE-Auth-P256-HKDF-SHA256-AES256GCM"
+supported_algorithms = (private_message_algorithm, authenticated_message_algorithm)
 max_group_active_members = 50
+
+
+def _validate_ephemeral_key(envelope, algorithm, *, required=False):
+    if algorithm == authenticated_message_algorithm:
+        require_base64(envelope, "sender_ephemeral_public_key", decoded_length=65)
+    elif required or envelope.get("sender_ephemeral_public_key") is not None:
+        require_base64(envelope, "sender_ephemeral_public_key", max_decoded_length=256)
 
 
 def validate_private_message(data):
     if not isinstance(data, dict):
         raise PayloadError("invalid_payload", "消息数据格式错误")
-    if data.get("algorithm") != private_message_algorithm:
+    if data.get("algorithm") not in supported_algorithms:
         raise PayloadError("unsupported_algorithm", "不支持的私聊加密算法")
 
     message_type = data.get("message_type", EncryptedMessage.MessageType.TEXT)
@@ -71,8 +82,7 @@ def validate_private_message(data):
     require_base64(data, "ciphertext", max_decoded_length=65536)
     require_base64(data, "nonce", decoded_length=12)
     require_base64(data, "auth_tag", decoded_length=16)
-    if data.get("sender_ephemeral_public_key") is not None:
-        require_base64(data, "sender_ephemeral_public_key", max_decoded_length=256)
+    _validate_ephemeral_key(data, data["algorithm"])
     sender_copy = data.get("sender_copy")
     if sender_copy is not None:
         if not isinstance(sender_copy, dict):
@@ -80,7 +90,9 @@ def validate_private_message(data):
         require_base64(sender_copy, "ciphertext", max_decoded_length=65536)
         require_base64(sender_copy, "nonce", decoded_length=12)
         require_base64(sender_copy, "auth_tag", decoded_length=16)
-        require_base64(sender_copy, "sender_ephemeral_public_key", max_decoded_length=256)
+        _validate_ephemeral_key(sender_copy, data["algorithm"], required=True)
+    elif data["algorithm"] == authenticated_message_algorithm:
+        raise PayloadError("invalid_payload", "Authenticated messages require sender_copy.")
     client_message_id = data.get("client_message_id")
     if not isinstance(client_message_id, str) or not client_message_id or len(client_message_id) > 64:
         raise PayloadError("invalid_payload", "client_message_id is missing or invalid.")
@@ -114,7 +126,7 @@ def validate_private_message(data):
 def validate_group_message(data):
     if not isinstance(data, dict):
         raise PayloadError("invalid_payload", "消息数据格式错误")
-    if data.get("algorithm") != group_message_algorithm:
+    if data.get("algorithm") not in supported_algorithms:
         raise PayloadError("unsupported_algorithm", "Unsupported group message algorithm.")
 
     message_type = data.get("message_type", GroupMessage.MessageType.TEXT)
@@ -136,8 +148,7 @@ def validate_group_message(data):
         require_base64(r, "nonce", decoded_length=12)
         require_base64(r, "auth_tag", decoded_length=16)
         require_positive_integer(r, "receiver_key_version")
-        if r.get("sender_ephemeral_public_key") is not None:
-            require_base64(r, "sender_ephemeral_public_key", max_decoded_length=256)
+        _validate_ephemeral_key(r, data["algorithm"])
 
     client_message_id = data.get("client_message_id")
     if not isinstance(client_message_id, str) or not client_message_id or len(client_message_id) > 64:
@@ -154,7 +165,9 @@ def validate_group_message(data):
         require_base64(sender_copy, "ciphertext", max_decoded_length=65536)
         require_base64(sender_copy, "nonce", decoded_length=12)
         require_base64(sender_copy, "auth_tag", decoded_length=16)
-        require_base64(sender_copy, "sender_ephemeral_public_key", max_decoded_length=256)
+        _validate_ephemeral_key(sender_copy, data["algorithm"], required=True)
+    elif data["algorithm"] == authenticated_message_algorithm:
+        raise PayloadError("invalid_payload", "Authenticated messages require sender_copy.")
 
     result = {
         "group_id": require_positive_integer(data, "group_id"),
@@ -393,21 +406,25 @@ def normalize_pending_file_keys(raw):
         holder_id = fk.get("holder_id")
         if isinstance(holder_id, bool) or not isinstance(holder_id, int) or holder_id <= 0:
             raise PayloadError("invalid_file_metadata", "Each file_key must have a valid holder_id.")
-        if holder_id in seen:
+        algorithm = fk.get("algorithm", private_message_algorithm)
+        receiver_version = _positive_int_or_none(fk.get("receiver_key_version"), "receiver_key_version")
+        slot = (holder_id, receiver_version) if algorithm == authenticated_message_algorithm else (holder_id, None)
+        if slot in seen:
             continue
-        seen.add(holder_id)
+        seen.add(slot)
 
         encrypted_file_key = fk.get("encrypted_file_key")
         if not isinstance(encrypted_file_key, str) or not encrypted_file_key:
             raise PayloadError("invalid_file_metadata", "encrypted_file_key is required.")
         require_base64(fk, "nonce", decoded_length=12)
         require_base64(fk, "auth_tag", decoded_length=16)
-        algorithm = fk.get("algorithm", "AES-256-GCM")
-        if algorithm != "AES-256-GCM":
+        if algorithm not in supported_algorithms:
             raise PayloadError("unsupported_algorithm", "Unsupported file key algorithm.")
         sender_ephemeral_public_key = fk.get("sender_ephemeral_public_key")
-        if sender_ephemeral_public_key is not None:
-            require_base64(fk, "sender_ephemeral_public_key", max_decoded_length=256)
+        _validate_ephemeral_key(fk, algorithm)
+        if algorithm == authenticated_message_algorithm:
+            require_positive_integer(fk, "sender_key_version")
+            require_positive_integer(fk, "receiver_key_version")
 
         out.append({
             "holder_id": holder_id,
@@ -416,11 +433,124 @@ def normalize_pending_file_keys(raw):
             "auth_tag": fk["auth_tag"],
             "algorithm": algorithm,
             "sender_key_version": _positive_int_or_none(fk.get("sender_key_version"), "sender_key_version"),
-            "receiver_key_version": _positive_int_or_none(fk.get("receiver_key_version"), "receiver_key_version"),
+            "receiver_key_version": receiver_version,
             "membership_version": _positive_int_or_none(fk.get("membership_version"), "membership_version"),
             "sender_ephemeral_public_key": sender_ephemeral_public_key,
         })
     return out
+
+
+def group_recipient_envelope(recipient, viewer_id):
+    envelope = {
+        "ciphertext": recipient.ciphertext,
+        "nonce": recipient.nonce,
+        "auth_tag": recipient.auth_tag,
+        "algorithm": recipient.algorithm,
+        "sender_key_version": recipient.sender_key_version or 0,
+        "receiver_key_version": recipient.receiver_key_version or 0,
+        "sender_ephemeral_public_key": recipient.sender_ephemeral_public_key,
+    }
+    message = recipient.group_message
+    if (
+        viewer_id is None
+        or int(viewer_id) != message.sender_id
+        or recipient.receiver_id != message.sender_id
+        or not all((
+            message.sender_copy_ciphertext, message.sender_copy_nonce,
+            message.sender_copy_auth_tag, message.sender_copy_ephemeral_public_key,
+        ))
+    ):
+        return envelope
+
+    sender_copy = {
+        **envelope,
+        "ciphertext": message.sender_copy_ciphertext,
+        "nonce": message.sender_copy_nonce,
+        "auth_tag": message.sender_copy_auth_tag,
+        "sender_ephemeral_public_key": message.sender_copy_ephemeral_public_key,
+        "receiver_key_version": envelope["sender_key_version"],
+    }
+    if envelope["receiver_key_version"] != sender_copy["receiver_key_version"]:
+        sender_copy["recipient_copy"] = envelope
+    return sender_copy
+
+
+def _validate_message_key_versions(sender_id, data, receiver_versions):
+    """Check recipient versions while holding the same locks as key rotation."""
+    authenticated = data["algorithm"] == authenticated_message_algorithm
+    list(
+        get_user_model().objects.select_for_update()
+        .filter(pk__in={sender_id, *receiver_versions})
+        .order_by("pk").values_list("pk", flat=True)
+    )
+    active = dict(
+        UserPublicKey.objects.filter(user_id__in=receiver_versions, is_active=True)
+        .order_by().values_list("user_id", "key_version")
+    )
+    for user_id, version in receiver_versions.items():
+        if user_id not in active and not authenticated:
+            continue
+        if active.get(user_id) != version:
+            raise PayloadError("recipient_key_changed", "Refresh recipients' encryption keys and send again.")
+    if authenticated and not UserPublicKey.objects.filter(
+        user_id=sender_id, key_version=data["sender_key_version"],
+    ).exists():
+        raise PayloadError("invalid_payload", "The sender key version is not registered.")
+
+
+def _validate_file_key_versions(file_id, pending, sender_id, data, receiver_versions):
+    """Match first-write wraps to the message. Earlier file key slots stay available."""
+    if data["algorithm"] == authenticated_message_algorithm:
+        expected = set(receiver_versions.items()) | {(sender_id, data["sender_key_version"])}
+        supplied = {(key["holder_id"], key["receiver_key_version"]) for key in pending}
+        if supplied != expected or any(
+            key["algorithm"] != authenticated_message_algorithm
+            or key["sender_key_version"] != data["sender_key_version"]
+            or key["membership_version"] != data.get("membership_version")
+            for key in pending
+        ):
+            raise PayloadError("recipient_key_changed", "File key versions differ from the message key versions.")
+        return
+
+    # Old envelopes can omit the version. Reject a known mismatch even when
+    # a client relies on wraps already stored at upload/forward time.
+    pending_by_holder = {key["holder_id"]: key["receiver_key_version"] for key in pending}
+    peers = {user_id: version for user_id, version in receiver_versions.items() if user_id != sender_id}
+    stored = set(
+        EncryptedFileKey.objects.filter(file_id=file_id, holder_id__in=peers.keys() - pending_by_holder.keys())
+        .values_list("holder_id", "receiver_key_version")
+    )
+    for holder_id, version in peers.items():
+        if holder_id in pending_by_holder:
+            valid = pending_by_holder[holder_id] in (None, version)
+        else:
+            valid = (holder_id, version) in stored or (holder_id, 0) in stored
+        if not valid:
+            raise PayloadError("recipient_key_changed", "File key versions differ from the message key versions.")
+
+
+def file_key_envelope(file, holder_id):
+    """Return the holder's existing wrapped key versions, newest first."""
+    envelopes = [
+        {
+            "encrypted_file_key": key.encrypted_file_key,
+            "nonce": key.nonce,
+            "auth_tag": key.auth_tag,
+            "algorithm": key.algorithm,
+            "sender_id": key.sender_id or file.owner_id,
+            "sender_key_version": key.sender_key_version,
+            "receiver_key_version": key.receiver_key_version or None,
+            "membership_version": key.membership_version,
+            "sender_ephemeral_public_key": key.sender_ephemeral_public_key,
+        }
+        for key in EncryptedFileKey.objects.filter(file=file, holder_id=holder_id).order_by("-receiver_key_version", "-algorithm")
+    ]
+    if not envelopes:
+        return None
+    first, *copies = envelopes
+    if copies:
+        first["recipient_copies"] = copies
+    return first
 
 
 def _write_pending_file_keys(file, pending, sender_id):
@@ -431,14 +561,14 @@ def _write_pending_file_keys(file, pending, sender_id):
         EncryptedFileKey.objects.update_or_create(
             file=file,
             holder_id=fk["holder_id"],
+            receiver_key_version=fk["receiver_key_version"] or 0,
+            algorithm=fk["algorithm"],
             defaults={
                 "sender_id": sender_id,
                 "encrypted_file_key": fk["encrypted_file_key"],
                 "nonce": fk["nonce"],
                 "auth_tag": fk["auth_tag"],
-                "algorithm": fk["algorithm"],
                 "sender_key_version": fk["sender_key_version"],
-                "receiver_key_version": fk["receiver_key_version"],
                 "membership_version": fk["membership_version"],
                 "sender_ephemeral_public_key": fk["sender_ephemeral_public_key"],
             },
@@ -517,6 +647,10 @@ def send_private_message(sender_id, data, *, enforce_file_conversation=True,
                 )
 
         # 4. new-message-only checks and insert
+        if data["message_type"] == EncryptedMessage.MessageType.SYSTEM:
+            raise PayloadError("invalid_payload", "System messages are reserved for the server.")
+        receiver_versions = {data["receiver_id"]: data["receiver_key_version"]}
+        _validate_message_key_versions(sender_id, data, receiver_versions)
         if data.get("file_id"):
             validate_attached_file(
                 file_id=data["file_id"],
@@ -527,6 +661,7 @@ def send_private_message(sender_id, data, *, enforce_file_conversation=True,
                 enforce_conversation=enforce_file_conversation,
                 pending_keys=pending_keys,
             )
+            _validate_file_key_versions(data["file_id"], pending_keys, sender_id, data, receiver_versions)
 
         sender_copy = data.get("sender_copy") or {}
         try:
@@ -658,6 +793,10 @@ def send_group_message(sender_id, data, *, enforce_file_conversation=True,
         if recipient_user_ids != active_member_ids:
             raise PayloadError("recipients_mismatch", "Recipient list does not match active members.")
 
+        if data["message_type"] == GroupMessage.MessageType.SYSTEM:
+            raise PayloadError("invalid_payload", "System messages are reserved for the server.")
+        receiver_versions = {r["receiver_id"]: r["receiver_key_version"] for r in data["recipients"]}
+        _validate_message_key_versions(sender_id, data, receiver_versions)
         if data.get("file_id"):
             validate_attached_file(
                 file_id=data["file_id"],
@@ -668,6 +807,7 @@ def send_group_message(sender_id, data, *, enforce_file_conversation=True,
                 enforce_conversation=enforce_file_conversation,
                 pending_keys=pending_keys,
             )
+            _validate_file_key_versions(data["file_id"], pending_keys, sender_id, data, receiver_versions)
 
         sender_copy = data.get("sender_copy") or {}
         try:

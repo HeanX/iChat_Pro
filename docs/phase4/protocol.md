@@ -72,7 +72,7 @@ WS `error` 事件 data 形状：`{code, message, retryable}`；`retryable` 自�
 
 ### 已读回执
 
-自动回执通过 `message.receipt.update` 提交 `message_only: true`，只更新已解密的单条消息。打开会话时，客户端用 `POST /api/conversations/{id}/read/` 的 `through_message_id` 标明已读取的历史快照。服务端在持有会话行锁时核对最新消息，快照落后时返回 409 并保留未读状态。
+自动回执通过 `message.receipt.update` 提交 `message_only: true`，只更新已解密的单条消息。打开会话时，客户端用 `POST /api/conversations/{id}/read/` 的 `through_message_id` 标明已读取的历史快照。服务端在持有会话行锁时核对当前用户可见的最新消息，快照落后时返回 409 并保留未读状态。
 
 ## 5.1 消息与附件密钥加密信封
 

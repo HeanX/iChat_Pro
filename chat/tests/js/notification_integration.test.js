@@ -302,6 +302,37 @@ test('history coming back after realtime delivery preserves applied and recovere
   ]);
 });
 
+test('a stale read request refreshes the visible history once before acknowledging the new snapshot', async () => {
+  const h = fixture({ activeChatId: 7 });
+  const conv = { id: 7, unread: 2 };
+  h.state.messages = [{ id: 101 }, { id: 102 }];
+  const ids = [];
+  h.state.fetch = async (_url, options) => {
+    ids.push(JSON.parse(options.body).through_message_id);
+    return ids.length === 1 ? { status: 409, ok: false } : { status: 200, ok: true };
+  };
+  h.state.fetchMessages = async () => ({ newestId: 102 });
+  h.state.getCookie = () => '';
+  h.state.renderMessages = () => {};
+  vm.runInContext(functionSource('markRenderedConversationRead'), h.context);
+  await h.context.markRenderedConversationRead(conv, h.state.chatSelectionVersion, { newestId: 101 });
+  assert.deepEqual(ids, [101, 102]);
+  assert.equal(conv.unread, 0);
+});
+
+test('a receipt from another conversation cannot update a bubble with the same message ID', () => {
+  const h = fixture({ activeChatId: 7 });
+  const message = { id: 10, status: 'sent' };
+  h.state.messages = [message];
+  h.state.chatOutbox = null;
+  h.state.patchMessageStatusInPlace = () => {};
+  vm.runInContext(functionSource('handleMessageStatusUpdate'), h.context);
+  h.context.handleMessageStatusUpdate({ message_id: 10, conversation_id: 8, status: 'read' });
+  assert.equal(message.status, 'sent');
+  h.context.handleMessageStatusUpdate({ message_id: 10, conversation_id: 7, status: 'read' });
+  assert.equal(message.status, 'read');
+});
+
 test('undecryptable messages do not send read receipts', () => {
   const h = fixture();
   vm.runInContext(functionSource('sendReadReceipts'), h.context);

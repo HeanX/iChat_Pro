@@ -764,13 +764,30 @@ def read_conversation_view(request, conversation_id):
 
     with transaction.atomic():
         conversation = Conversation.objects.select_for_update().filter(pk=conversation_id).first()
-        if not conversation:
+        member = ConversationMember.objects.select_for_update().filter(
+            pk=member.pk, status=ConversationMember.Status.ACTIVE,
+        ).first()
+        if not conversation or not member:
             return JsonResponse({'error': 'conversation_not_found'}, status=404)
-        if through_id is not None and through_id != conversation.last_message_id:
-            return JsonResponse({'error': 'read_snapshot_stale'}, status=get_error('read_snapshot_stale').http_status)
+        latest_id = conversation.last_message_id
+        if through_id is not None:
+            member.conversation = conversation
+            if conversation.type == Conversation.Type.GROUP:
+                latest_id = (
+                    _visible_group_recipients_queryset(member)
+                    .order_by('-group_message__created_at', '-group_message_id')
+                    .values_list('group_message_id', flat=True).first()
+                )
+            else:
+                latest_id = (
+                    _visible_private_messages_queryset(member)
+                    .order_by('-created_at', '-id').values_list('id', flat=True).first()
+                )
+            if through_id != latest_id:
+                return JsonResponse({'error': 'read_snapshot_stale'}, status=get_error('read_snapshot_stale').http_status)
         member.unread_count = 0
-        if conversation.last_message_id:
-            member.last_read_message_id = conversation.last_message_id
+        if latest_id:
+            member.last_read_message_id = max(member.last_read_message_id or 0, latest_id)
         member.save(update_fields=['unread_count', 'last_read_message_id'])
     return JsonResponse({
         'status': 'ok',

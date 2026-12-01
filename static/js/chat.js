@@ -2089,6 +2089,7 @@ async function handleGroupMessageReceived(data, meta) {
 
 function handleMessageStatusUpdate(data) {
   const payload = data.data || data;
+  if (payload.conversation_id != null && Number(payload.conversation_id) !== Number(activeChatId)) return;
   const msg = messages.find(m => m.id === payload.message_id);
   if (msg) {
     // T33: receipts are forward-only (sending/sent/delivered/read never
@@ -2551,6 +2552,34 @@ function handleProfileUpdatedEvent(data) {
 }
 
 // 6. Chat Selection & Rendering
+async function markRenderedConversationRead(conv, selectionVersion, history, retryIfStale = true) {
+  const isCurrent = () => selectionVersion === chatSelectionVersion && Number(activeChatId) === Number(conv.id);
+  if (!isCurrent() || !history?.newestId || messages.some(msg => msg.decryptError)) return;
+
+  const response = await fetch('/api/conversations/' + conv.id + '/read/', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRFToken': getCookie('csrftoken') || ''
+    },
+    body: JSON.stringify({ through_message_id: history.newestId })
+  });
+  if (!isCurrent()) return;
+
+  if (response.status === 409 && retryIfStale) {
+    const refreshed = await fetchMessages(conv.id);
+    if (refreshed && isCurrent()) {
+      renderMessages();
+      await markRenderedConversationRead(conv, selectionVersion, refreshed, false);
+    }
+    return;
+  }
+  if (!response.ok || messages.at(-1)?.id !== history.newestId) return;
+  const badge = document.getElementById(`unread-badge-${conv.id}`);
+  if (badge) { badge.classList.add('hidden'); badge.textContent = '0'; }
+  conv.unread = 0;
+}
+
 async function selectChat(chatId) {
   saveActiveConversationDraftFromInput();
   closeChatSearch();
@@ -2656,22 +2685,7 @@ async function selectChat(chatId) {
   if (selectionVersion !== chatSelectionVersion || activeChatId !== conversationId) return;
 
   sendReadReceipts(conv);
-  if (history?.newestId && !messages.some(msg => msg.decryptError)) {
-    fetch('/api/conversations/' + conversationId + '/read/', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-CSRFToken': getCookie('csrftoken') || ''
-      },
-      body: JSON.stringify({ through_message_id: history.newestId })
-    }).then(response => {
-      if (!response.ok || selectionVersion !== chatSelectionVersion || activeChatId !== conversationId ||
-          messages.at(-1)?.id !== history.newestId) return;
-      const badge = document.getElementById(`unread-badge-${chatId}`);
-      if (badge) { badge.classList.add('hidden'); badge.textContent = '0'; }
-      conv.unread = 0;
-    }).catch(() => {});
-  }
+  markRenderedConversationRead(conv, selectionVersion, history).catch(() => {});
 
   // Update header with presence data
   updateHeaderPresence(conv);

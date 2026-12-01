@@ -225,6 +225,26 @@ class ConversationManagementAPITests(TestCase):
         self.assertEqual(response.json()['last_read_message_id'], latest.pk)
         self.assertEqual(response.json()['unread_count'], 0)
 
+    def test_read_snapshot_uses_the_latest_message_visible_to_the_viewer(self):
+        previous = EncryptedMessage.objects.create(conversation=self.conv, sender=self.u2, receiver=self.u1)
+        hidden = EncryptedMessage.objects.create(conversation=self.conv, sender=self.u2, receiver=self.u1)
+        self.conv.last_message_id = hidden.pk
+        self.conv.save(update_fields=['last_message_id'])
+        self.member.unread_count = 1
+        self.member.save(update_fields=['unread_count'])
+        UserMessageDeletion.objects.create(
+            user=self.u1, conversation=self.conv, message_id=hidden.pk,
+            message_type=UserMessageDeletion.MessageType.PRIVATE,
+        )
+
+        response = self.client.post(
+            f'/api/conversations/{self.conv.id}/read/', {'through_message_id': previous.pk},
+            content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['last_read_message_id'], previous.pk)
+        self.assertEqual(response.json()['unread_count'], 0)
+
     def test_unread_conversation(self):
         resp = self.client.post(
             f'/api/conversations/{self.conv.id}/unread/',

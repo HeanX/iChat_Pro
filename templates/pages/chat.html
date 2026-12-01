@@ -4,7 +4,7 @@
 {% block title %}Workspace - iChat Pro{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261201-t19-logout-modal">
+<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261201-t19-workspace-p0">
 {% endblock %}
 
 {% block content %}
@@ -119,47 +119,47 @@
 
 <!-- NEW GROUP MODAL -->
 <div class="modal-backdrop fixed inset-0 z-50 bg-black/40 dark:bg-black/60 backdrop-blur-[1.5px] hidden items-center justify-center p-4" id="group-modal">
-    <div class="bg-bgSidebar border border-borderColor rounded-custom-lg shadow-2xl w-full max-w-[420px] p-6 select-none flex flex-col">
-        <div class="text-base font-bold text-textMain mb-4">Create New Group</div>
+    <div class="workspace-modal-card bg-bgSidebar border border-borderColor rounded-custom-lg shadow-2xl w-full max-w-[420px] p-6 select-none flex flex-col">
+        <div class="text-base font-bold text-textMain mb-4" data-i18n="create_group_title">Create New Group</div>
         <div class="space-y-4">
             <div class="flex flex-col space-y-1">
-                <label class="text-xs text-textSecondary font-semibold" for="group-name">Group Name</label>
-                <input type="text" id="group-name" class="w-full px-3.5 py-2 rounded-custom-md bg-bgSearch border border-borderColor text-textMain text-sm focus:outline-none focus:ring-1 focus:ring-brand-light" placeholder="e.g. Project Devs">
+                <label class="text-xs text-textSecondary font-semibold" for="group-name" data-i18n="group_name_label">Group Name</label>
+                <input type="text" id="group-name" class="w-full px-3.5 py-2 rounded-custom-md bg-bgSearch border border-borderColor text-textMain text-sm focus:outline-none focus:ring-1 focus:ring-brand-light dark:focus:ring-brand-dark" placeholder="e.g. Project Devs" data-i18n-placeholder="group_name_placeholder">
             </div>
             <div class="flex flex-col space-y-1">
-                <label class="text-xs text-textSecondary font-semibold">Select Members</label>
+                <label class="text-xs text-textSecondary font-semibold" data-i18n="select_members_label">Select Members</label>
                 <div class="max-h-36 overflow-y-auto border border-borderColor rounded p-2 space-y-1 bg-search-op-30 custom-scrollbar text-sm" id="group-members-list">
                     <!-- Dynamic contact list for group selection will go here -->
                 </div>
             </div>
         </div>
         <div class="flex items-center justify-end space-x-3 mt-6">
-            <button class="px-4 py-2 text-xs font-semibold text-textSecondary hover:text-textMain hover:bg-bgSearch rounded-custom-md transition-colors" id="close-group-modal-btn">Cancel</button>
-            <button class="px-4 py-2 text-xs font-semibold bg-brand-light dark:bg-brand-dark text-white rounded-custom-md hover:opacity-90 transition-opacity" id="submit-group-modal-btn">Create Group</button>
+            <button class="workspace-modal-btn-secondary px-4 py-2 text-xs font-semibold text-textSecondary hover:text-textMain hover:bg-bgSearch rounded-custom-md transition-colors" id="close-group-modal-btn" data-i18n="cancel">Cancel</button>
+            <button class="workspace-modal-btn-primary px-4 py-2 text-xs font-semibold bg-brand-light dark:bg-brand-dark text-white rounded-custom-md hover:opacity-90 transition-opacity" id="submit-group-modal-btn" data-i18n="create_group_btn">Create Group</button>
         </div>
     </div>
 </div>
 
 <!-- CONTACTS MODAL -->
 <div class="modal-backdrop fixed inset-0 z-50 bg-black/40 dark:bg-black/60 backdrop-blur-[1.5px] hidden items-center justify-center p-4" id="contacts-modal">
-    <div class="bg-bgSidebar border border-borderColor rounded-custom-lg shadow-2xl w-full max-w-[420px] p-6 select-none flex flex-col">
-        <div class="text-base font-bold text-textMain mb-4">Add Contact</div>
+    <div class="workspace-modal-card bg-bgSidebar border border-borderColor rounded-custom-lg shadow-2xl w-full max-w-[420px] p-6 select-none flex flex-col">
+        <div class="text-base font-bold text-textMain mb-4" data-i18n="add_contact">Add Contact</div>
         <div class="space-y-4">
             <div class="flex flex-col space-y-1">
-                <label class="text-xs text-textSecondary font-semibold" for="contact-username">Username or Account ID</label>
-                <input type="text" id="contact-username" class="w-full px-3.5 py-2 rounded-custom-md bg-bgSearch border border-borderColor text-textMain text-sm focus:outline-none focus:ring-1 focus:ring-brand-light" placeholder="e.g. charlie_brown">
+                <label class="text-xs text-textSecondary font-semibold" for="contact-username" data-i18n="contact_username_label">Username or Account ID</label>
+                <input type="text" id="contact-username" class="w-full px-3.5 py-2 rounded-custom-md bg-bgSearch border border-borderColor text-textMain text-sm focus:outline-none focus:ring-1 focus:ring-brand-light dark:focus:ring-brand-dark" placeholder="e.g. charlie_brown" data-i18n-placeholder="contact_username_placeholder">
             </div>
         </div>
         <div class="flex items-center justify-end space-x-3 mt-6">
-            <button class="px-4 py-2 text-xs font-semibold text-textSecondary hover:text-textMain hover:bg-bgSearch rounded-custom-md transition-colors" id="close-contacts-modal-btn">Cancel</button>
-            <button class="px-4 py-2 text-xs font-semibold bg-brand-light dark:bg-brand-dark text-white rounded-custom-md hover:opacity-90 transition-opacity" id="submit-contacts-modal-btn">Add Contact</button>
+            <button class="workspace-modal-btn-secondary px-4 py-2 text-xs font-semibold text-textSecondary hover:text-textMain hover:bg-bgSearch rounded-custom-md transition-colors" id="close-contacts-modal-btn" data-i18n="cancel">Cancel</button>
+            <button class="workspace-modal-btn-primary px-4 py-2 text-xs font-semibold bg-brand-light dark:bg-brand-dark text-white rounded-custom-md hover:opacity-90 transition-opacity" id="submit-contacts-modal-btn" data-i18n="add_contact">Add Contact</button>
         </div>
     </div>
 </div>
 <!-- BIRTHDAY MODAL (Date of Birth) -->
 <div id="birthday-modal" class="modal-backdrop fixed inset-0 z-50 bg-black/40 dark:bg-black/60 backdrop-blur-[1.5px] hidden items-center justify-center p-4">
   <div class="birthday-modal-content animate-fadeIn">
-    <button data-ichat-onclick="closeBirthdayModal()" class="birthday-modal-close" title="Close">
+    <button data-ichat-onclick="closeBirthdayModal()" class="birthday-modal-close" title="Close" data-i18n-title="close_btn">
       <i data-lucide="x" class="w-5 h-5"></i>
     </button>
 
@@ -195,26 +195,26 @@
       </svg>
     </div>
 
-    <div class="birthday-modal-title">Date of Birth</div>
+    <div class="birthday-modal-title" data-i18n="birthday_modal_title">Date of Birth</div>
 
     <div class="birthday-inputs-row">
       <div class="birthday-input-col">
-        <input type="number" id="birthday-day" placeholder="Day" min="1" max="31" data-ichat-oninput="validateBirthdayInput(this, 1, 31)">
+        <input type="number" id="birthday-day" placeholder="Day" data-i18n-placeholder="birthday_day" min="1" max="31" data-ichat-oninput="validateBirthdayInput(this, 1, 31)">
       </div>
       <div class="birthday-input-col">
-        <input type="number" id="birthday-month" placeholder="Month" min="1" max="12" data-ichat-oninput="validateBirthdayInput(this, 1, 12)">
+        <input type="number" id="birthday-month" placeholder="Month" data-i18n-placeholder="birthday_month" min="1" max="12" data-ichat-oninput="validateBirthdayInput(this, 1, 12)">
       </div>
       <div class="birthday-input-col">
-        <input type="number" id="birthday-year" placeholder="Year" min="1900" max="2026" data-ichat-oninput="validateBirthdayInput(this, 1900, 2026)">
+        <input type="number" id="birthday-year" placeholder="Year" data-i18n-placeholder="birthday_year" min="1900" max="2026" data-ichat-oninput="validateBirthdayInput(this, 1900, 2026)">
       </div>
     </div>
 
-    <a data-ichat-onclick="openBirthdayPrivacyFromModal()" class="birthday-privacy-link">
-      Choose who can see your birthday in 设置 &gt;
+    <a data-ichat-onclick="openBirthdayPrivacyFromModal()" class="birthday-privacy-link" data-i18n="birthday_privacy_link">
+      Choose who can see your birthday in Settings &gt;
     </a>
 
-    <button data-ichat-onclick="saveBirthdayFromModal()" class="birthday-modal-save-btn">
-      保存
+    <button data-ichat-onclick="saveBirthdayFromModal()" class="birthday-modal-save-btn" data-i18n="save_btn">
+      Save
     </button>
   </div>
 </div>
@@ -263,44 +263,44 @@
 
 <!-- DELETE CHAT CONFIRM MODAL -->
 <div id="delete-conversation-modal" class="modal-backdrop fixed inset-0 z-50 bg-black/40 dark:bg-black/60 backdrop-blur-[1.5px] hidden items-center justify-center p-4">
-  <div class="bg-bgSidebar/95 dark:bg-bgSidebar/98 border border-borderColor rounded-[20px] shadow-2xl w-full max-w-[360px] p-6 select-none flex flex-col">
+  <div class="workspace-modal-card bg-bgSidebar border border-borderColor rounded-[20px] shadow-2xl w-full max-w-[360px] p-6 select-none flex flex-col">
     <div class="text-base font-bold text-textMain mb-2" data-i18n="delete_chat_confirm_title">删除聊天？</div>
     <div class="text-xs text-textSecondary leading-relaxed mb-6" data-i18n="delete_chat_confirm_desc">
       删除后，本地会话记录将从列表中移除。该操作不会删除其他成员的聊天记录。
     </div>
     <div class="flex items-center justify-end space-x-3">
-      <button data-ichat-onclick="closeDeleteConfirmModal()" class="px-4 py-2 text-xs font-semibold text-textSecondary hover:text-textMain hover:bg-bgSearch rounded-custom-md transition-colors" data-i18n="cancel">取消</button>
-      <button data-ichat-onclick="confirmDeleteChat()" class="px-4 py-2 text-xs font-semibold bg-red-500 text-white rounded-custom-md hover:bg-red-600 transition-colors" data-i18n="delete">确认删除</button>
+      <button data-ichat-onclick="closeDeleteConfirmModal()" class="workspace-modal-btn-secondary px-4 py-2 text-xs font-semibold text-textSecondary hover:text-textMain hover:bg-bgSearch rounded-custom-md transition-colors" data-i18n="cancel">取消</button>
+      <button data-ichat-onclick="confirmDeleteChat()" class="workspace-modal-btn-danger px-4 py-2 text-xs font-semibold bg-red-500 text-white rounded-custom-md hover:bg-red-600 transition-colors" data-i18n="delete">确认删除</button>
     </div>
   </div>
 </div>
 
 <!-- LOGOUT CONFIRM MODAL -->
 <div id="logout-confirm-modal" class="modal-backdrop fixed inset-0 z-50 bg-black/40 dark:bg-black/60 backdrop-blur-[1.5px] hidden items-center justify-center p-4">
-  <div class="bg-bgSidebar/95 dark:bg-bgSidebar/98 border border-borderColor rounded-[20px] shadow-2xl w-full max-w-[340px] p-6 select-none flex flex-col">
+  <div class="workspace-modal-card bg-bgSidebar border border-borderColor rounded-[20px] shadow-2xl w-full max-w-[340px] p-6 select-none flex flex-col">
     <div class="text-base font-bold text-textMain mb-2" data-i18n="logout_confirm_title">退出登录</div>
     <div class="text-xs text-textSecondary leading-relaxed mb-6" data-i18n="logout_confirm_desc">
       确定要退出登录吗？
     </div>
     <div class="flex items-center justify-end space-x-3">
-      <button data-ichat-onclick="closeLogoutConfirmModal()" class="px-4 py-2 text-xs font-semibold text-textSecondary hover:text-textMain hover:bg-bgSearch rounded-custom-md transition-colors" data-i18n="cancel">取消</button>
-      <a href="{% url 'logout' %}" class="px-4 py-2 text-xs font-semibold bg-red-500 text-white rounded-custom-md hover:bg-red-600 transition-colors text-center flex items-center justify-center" data-i18n="logout_confirm_btn">确认</a>
+      <button data-ichat-onclick="closeLogoutConfirmModal()" class="workspace-modal-btn-secondary px-4 py-2 text-xs font-semibold text-textSecondary hover:text-textMain hover:bg-bgSearch rounded-custom-md transition-colors" data-i18n="cancel">取消</button>
+      <a href="{% url 'logout' %}" class="workspace-modal-btn-danger px-4 py-2 text-xs font-semibold bg-red-500 text-white rounded-custom-md hover:bg-red-600 transition-colors text-center flex items-center justify-center" data-i18n="logout_confirm_btn">确认</a>
     </div>
   </div>
 </div>
 
 <!-- QR CODE MODAL (P2 T03) -->
 <div id="qr-code-modal" class="modal-backdrop fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] hidden items-center justify-center p-4">
-  <div class="bg-bgSidebar border border-borderColor rounded-custom-lg shadow-2xl w-full max-w-[360px] p-6 select-none flex flex-col items-center text-center">
-    <button data-ichat-onclick="closeQRCodeModal()" class="self-end p-1.5 rounded-full hover:bg-bgSearch text-textSecondary hover:text-textMain transition-all">
+  <div class="workspace-modal-card bg-bgSidebar border border-borderColor rounded-custom-lg shadow-2xl w-full max-w-[360px] p-6 select-none flex flex-col items-center text-center">
+    <button data-ichat-onclick="closeQRCodeModal()" class="self-end p-1.5 rounded-full hover:bg-bgSearch text-textSecondary hover:text-textMain transition-all" title="Close" data-i18n-title="close_btn">
       <i data-lucide="x" class="w-5 h-5"></i>
     </button>
     <div class="w-16 h-16 rounded-full bg-brand-light dark:bg-brand-dark text-white flex items-center justify-center font-bold text-xl shadow-md mb-3">
       {{ request.user.username|slice:":1"|upper }}
     </div>
     <h3 class="text-base font-bold text-textMain">{{ request.user.username }}</h3>
-    <p class="text-xs text-textSecondary mt-1">Scan to add contact</p>
-    <div class="my-5 p-3 bg-white rounded-lg border border-gray-200">
+    <p class="text-xs text-textSecondary mt-1" data-i18n="qr_scan_to_add">Scan to add contact</p>
+    <div class="my-5 p-3 bg-white rounded-xl border border-borderColor/60 shadow-sm">
       <svg class="w-40 h-40" viewBox="0 0 100 100" fill="currentColor">
         <rect x="5" y="5" width="25" height="25" rx="2" fill="#333"/>
         <rect x="9" y="9" width="17" height="17" rx="1" fill="white"/>
@@ -318,11 +318,11 @@
       </svg>
     </div>
     <p class="text-[11px] text-textSecondary mb-4">iChat Pro — {{ request.user.username }}</p>
-    <button data-ichat-onclick="copyQRCode()" class="w-full py-2.5 bg-brand-light dark:bg-brand-dark text-white font-semibold text-sm rounded-custom-md hover:opacity-95 transition-all" data-qr-username="{{ request.user.username }}">
+    <button data-ichat-onclick="copyQRCode()" class="workspace-modal-btn-primary w-full py-2.5 bg-brand-light dark:bg-brand-dark text-white font-semibold text-sm rounded-custom-md hover:opacity-95 transition-all" data-qr-username="{{ request.user.username }}">
       <i data-lucide="copy" class="w-4 h-4 inline mr-1.5"></i>
-      Copy QR Code
+      <span data-i18n="qr_copy_btn">Copy QR Code</span>
     </button>
-    <p id="qr-copy-feedback" class="text-xs text-green-500 mt-2 hidden">QR code copied to clipboard</p>
+    <p id="qr-copy-feedback" class="text-xs text-green-500 mt-2 hidden" data-i18n="qr_copied_feedback">QR code copied to clipboard</p>
   </div>
 </div>
 {% endblock %}
@@ -338,7 +338,7 @@
 <script src="{% static 'js/chat-message-actions.js' %}?v=20261201-forward"></script>
 <script src="{% static 'js/chat-connection.js' %}?v=20261005-t18a"></script>
 <script src="{% static 'js/chat-notifications.js' %}?v=20261005-t18-review1"></script>
-<script src="{% static 'js/chat.js' %}?v=20261201-t19-logout-modal"></script>
+<script src="{% static 'js/chat.js' %}?v=20261201-t19-workspace-p0"></script>
 <script nonce="{{ request.csp_nonce }}">
   function exportLocalKeyBackup() {
     try {

@@ -940,7 +940,7 @@ function renderGroupsSidebar(query) {
       ? renderSidebarPreview(group, group.last_message_preview, group.last_message_sender_id)
       : escapeHtml(_t4("Open group chat", "打开群聊", "打開群聊", "グループチャットを開く"));
     return `<div class="groups-sidebar-row" data-group-id="${Number(group.id)}">
-      <button type="button" class="groups-sidebar-main" onclick="openGroupFromSidebar(${Number(group.id)})">
+      <button type="button" class="groups-sidebar-main" data-ichat-onclick="openGroupFromSidebar(${Number(group.id)})">
         <span class="groups-sidebar-avatar" style="${avatarStyle}">${avatarInner}</span>
         <span class="groups-sidebar-copy">
           <span class="groups-sidebar-title">${safeName}</span>
@@ -948,7 +948,7 @@ function renderGroupsSidebar(query) {
         </span>
         <span class="groups-sidebar-meta">${members ? members : ""}</span>
       </button>
-      <button type="button" class="groups-sidebar-action" onclick="openGroupInviteFromSidebar(${Number(group.id)})" title="${_t4("Invite Members", "邀请成员", "邀請成員", "メンバーを招待")}">
+      <button type="button" class="groups-sidebar-action" data-ichat-onclick="openGroupInviteFromSidebar(${Number(group.id)})" title="${_t4("Invite Members", "邀请成员", "邀請成員", "メンバーを招待")}">
         <i data-lucide="user-plus"></i>
       </button>
     </div>`;
@@ -1042,7 +1042,7 @@ function appendChatItemToSidebar(conv) {
   var avatarExtraClass = conv.avatar_fit === 'contain' ? ' ai-model-avatar flex items-center justify-center' : '';
 
   wrapper.innerHTML = `
-    <button id="chat-item-${safeId}" onclick="${conv.is_ai_assistant ? `openAiAssistant('${safeId}')` : `selectChat('${safeId}')`}"
+    <button id="chat-item-${safeId}" data-ichat-onclick="${conv.is_ai_assistant ? `openAiAssistant('${safeId}')` : `selectChat('${safeId}')`}"
       class="chat-item-btn telegram-chat-item w-full text-left focus:outline-none relative group select-none ${conv.is_ai_assistant && activeSpecialChatId === conv.id ? 'active' : ''}">
 
       <div class="telegram-chat-avatar-wrap">
@@ -4155,17 +4155,25 @@ function filterGroupAddMembers(query) {
               const initials = user.username.slice(0, 1).toUpperCase();
               
               row.innerHTML = `
-                <div class="flex items-center justify-center" onclick="event.stopPropagation();">
-                  <input type="checkbox" class="group-member-checkbox-custom w-5 h-5 rounded border-borderColor text-brand-light focus:ring-brand-light bg-transparent" value="${user.id}" ${isChecked} onclick="updateGroupMemberCount()">
+                <div class="flex items-center justify-center group-member-checkbox-wrap">
+                  <input type="checkbox" class="group-member-checkbox-custom w-5 h-5 rounded border-borderColor text-brand-light focus:ring-brand-light bg-transparent" value="${escapeHtml(user.id)}" ${isChecked}>
                 </div>
                 <div class="w-10 h-10 rounded-full text-white flex items-center justify-center font-bold text-sm bg-brand-light flex-shrink-0 overflow-hidden">
-                  <span>${initials}</span>
+                  <span>${escapeHtml(initials)}</span>
                 </div>
                 <div class="settings-template-row-main">
-                  <span class="settings-template-row-title">${user.nickname || user.username}</span>
+                  <span class="settings-template-row-title">${escapeHtml(user.nickname || user.username)}</span>
                   <span class="settings-template-row-subtitle">${user.user_type === 'agent' ? '智能代理' : (user.user_type === 'bot' ? '机器人' : (user.username.toLowerCase().endsWith('bot') ? '机器人' : '未添加联系人'))}</span>
                 </div>
               `;
+              const checkboxWrap = row.querySelector(".group-member-checkbox-wrap");
+              if (checkboxWrap) {
+                checkboxWrap.addEventListener("click", (ev) => ev.stopPropagation());
+              }
+              const checkboxInput = row.querySelector(".group-member-checkbox-custom");
+              if (checkboxInput) {
+                checkboxInput.addEventListener("click", () => updateGroupMemberCount());
+              }
               row.onclick = () => toggleGroupMemberSelection(row, user.id);
               if (listCard) listCard.appendChild(row);
             }
@@ -4253,7 +4261,7 @@ function goToGroupCreateFinalStep() {
           <div class="settings-template-row-main">
             <span class="settings-template-row-title text-sm">${title}</span>
           </div>
-          <button class="p-1 rounded-full text-textSecondary hover:text-red-500 transition-colors" onclick="removeSelectedMemberStep2('${uid}')">
+          <button class="p-1 rounded-full text-textSecondary hover:text-red-500 transition-colors" data-ichat-onclick="removeSelectedMemberStep2('${escapeHtml(uid)}')">
             <i data-lucide="x" class="w-4 h-4"></i>
           </button>
         `;
@@ -4598,8 +4606,8 @@ function renderGroupManagePendingInvitations() {
         <div class="chat-details-member-status">${_t4("Invited by", "由", "由", "招待者:")} @${escapeHtml(inv.inviter_username || "")}</div>
       </div>
       <div class="group-manage-member-actions">
-        <button onclick="groupManageApproveInvitation(${Number(inv.id)})" title="${_t4("Approve invitation", "同意邀请", "同意邀請", "招待を承認")}"><i data-lucide="check" class="w-4 h-4"></i></button>
-        <button onclick="groupManageRejectInvitation(${Number(inv.id)})" title="${_t4("Reject invitation", "拒绝邀请", "拒絕邀請", "招待を拒否")}"><i data-lucide="x" class="w-4 h-4"></i></button>
+        <button data-ichat-onclick="groupManageApproveInvitation(${Number(inv.id)})" title="${_t4("Approve invitation", "同意邀请", "同意邀請", "招待を承認")}"><i data-lucide="check" class="w-4 h-4"></i></button>
+        <button data-ichat-onclick="groupManageRejectInvitation(${Number(inv.id)})" title="${_t4("Reject invitation", "拒绝邀请", "拒絕邀請", "招待を拒否")}"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
     </div>`;
   }).join("");
@@ -4661,16 +4669,16 @@ function groupManageMemberActions(member, canAct) {
   const buttons = [];
   if (canOwnerManageGroup()) {
     if (role === "member") {
-      buttons.push(`<button onclick="groupManagePromoteMember(${Number(member.user_id)})" class="p-1.5 rounded-full hover:bg-bgSearch text-textSecondary hover:text-brand-light" title="${_t4('Set admin', '设为管理员', '設為管理員', '管理者に設定')}"><i data-lucide="shield-plus" class="w-4 h-4"></i></button>`);
+      buttons.push(`<button data-ichat-onclick="groupManagePromoteMember(${Number(member.user_id)})" class="p-1.5 rounded-full hover:bg-bgSearch text-textSecondary hover:text-brand-light" title="${_t4('Set admin', '设为管理员', '設為管理員', '管理者に設定')}"><i data-lucide="shield-plus" class="w-4 h-4"></i></button>`);
     } else if (role === "admin") {
-      buttons.push(`<button onclick="groupManageDemoteMember(${Number(member.user_id)})" class="p-1.5 rounded-full hover:bg-bgSearch text-textSecondary hover:text-amber-500" title="${_t4('Remove admin', '撤销管理员', '撤銷管理員', '管理者を削除')}"><i data-lucide="shield-minus" class="w-4 h-4"></i></button>`);
+      buttons.push(`<button data-ichat-onclick="groupManageDemoteMember(${Number(member.user_id)})" class="p-1.5 rounded-full hover:bg-bgSearch text-textSecondary hover:text-amber-500" title="${_t4('Remove admin', '撤销管理员', '撤銷管理員', '管理者を削除')}"><i data-lucide="shield-minus" class="w-4 h-4"></i></button>`);
     }
     if (role !== "owner") {
-      buttons.push(`<button onclick="groupManageTransferOwner(${Number(member.user_id)})" class="p-1.5 rounded-full hover:bg-bgSearch text-textSecondary hover:text-purple-500" title="${_t4('Transfer owner', '转让群主', '轉讓群主', 'オーナー権限を譲渡')}"><i data-lucide="crown" class="w-4 h-4"></i></button>`);
+      buttons.push(`<button data-ichat-onclick="groupManageTransferOwner(${Number(member.user_id)})" class="p-1.5 rounded-full hover:bg-bgSearch text-textSecondary hover:text-purple-500" title="${_t4('Transfer owner', '转让群主', '轉讓群主', 'オーナー権限を譲渡')}"><i data-lucide="crown" class="w-4 h-4"></i></button>`);
     }
   }
   if (canManageGroupMembers() && role !== "owner" && (canOwnerManageGroup() || role === "member")) {
-    buttons.push(`<button onclick="groupManageRemoveMember(${Number(member.user_id)})" class="p-1.5 rounded-full hover:bg-bgSearch text-textSecondary hover:text-red-500" title="${_t4('Remove member', '移出群组', '移出群組', 'メンバーを削除')}"><i data-lucide="user-minus" class="w-4 h-4"></i></button>`);
+    buttons.push(`<button data-ichat-onclick="groupManageRemoveMember(${Number(member.user_id)})" class="p-1.5 rounded-full hover:bg-bgSearch text-textSecondary hover:text-red-500" title="${_t4('Remove member', '移出群组', '移出群組', 'メンバーを削除')}"><i data-lucide="user-minus" class="w-4 h-4"></i></button>`);
   }
   return buttons.length ? `<div class="group-manage-member-actions">${buttons.join("")}</div>` : "";
 }
@@ -4760,7 +4768,7 @@ function renderGroupManageInviteList(query) {
     const statusText = contact.reason || (canInvite ? _t4("Available", "可邀请", "可邀請", "招待可能") : "");
     const statusClass = canInvite ? "group-invite-status is-ready" : "group-invite-status is-disabled";
     const actionHtml = canInvite
-      ? `<button type="button" onclick="groupManageInviteMember(${Number(contact.user_id)})" class="group-invite-check-btn" title="${_t4("Invite", "邀请", "邀請", "招待")}"><i data-lucide="check"></i></button>`
+      ? `<button type="button" data-ichat-onclick="groupManageInviteMember(${Number(contact.user_id)})" class="group-invite-check-btn" title="${_t4("Invite", "邀请", "邀請", "招待")}"><i data-lucide="check"></i></button>`
       : `<span class="group-invite-check-btn is-disabled" title="${escapeHtml(statusText)}"><i data-lucide="check"></i></span>`;
     return `<div class="group-manage-invite-row${canInvite ? "" : " is-disabled"}"
         data-search="${escapeHtml((contact.display_name || "") + " " + (contact.username || "") + " " + statusText)}">
@@ -4881,8 +4889,8 @@ function renderPendingGroupInvitations() {
           ? `${escapeHtml(inviter)} 邀请你加入该群聊`
           : `${escapeHtml(inviter)} invited you to join this group`}</div>
         <div class="group-invite-notification-actions">
-          <button type="button" onclick="respondToGroupInvitation(${Number(invitation.id)}, 'reject')">${currentLanguage === "zh" ? "拒绝" : "Decline"}</button>
-          <button type="button" onclick="respondToGroupInvitation(${Number(invitation.id)}, 'accept')">${currentLanguage === "zh" ? "同意" : "Accept"}</button>
+          <button type="button" data-ichat-onclick="respondToGroupInvitation(${Number(invitation.id)}, 'reject')">${currentLanguage === "zh" ? "拒绝" : "Decline"}</button>
+          <button type="button" data-ichat-onclick="respondToGroupInvitation(${Number(invitation.id)}, 'accept')">${currentLanguage === "zh" ? "同意" : "Accept"}</button>
         </div>
       </div>
     </section>`;
@@ -4915,9 +4923,9 @@ function renderPendingKeyVerifications() {
             : `Waiting for ${escapeHtml(otherName)} to accept your security request`)}</div>
         <div class="group-invite-notification-actions">
           ${incoming
-            ? `<button type="button" onclick="respondToKeyVerification(${Number(request.id)}, 'decline')">${currentLanguage === "zh" ? "拒绝" : "Decline"}</button>
-               <button type="button" onclick="respondToKeyVerification(${Number(request.id)}, 'accept')">${currentLanguage === "zh" ? "同意" : "Accept"}</button>`
-            : `<button type="button" onclick="respondToKeyVerification(${Number(request.id)}, 'cancel')">${currentLanguage === "zh" ? "取消" : "Cancel"}</button>`}
+            ? `<button type="button" data-ichat-onclick="respondToKeyVerification(${Number(request.id)}, 'decline')">${currentLanguage === "zh" ? "拒绝" : "Decline"}</button>
+               <button type="button" data-ichat-onclick="respondToKeyVerification(${Number(request.id)}, 'accept')">${currentLanguage === "zh" ? "同意" : "Accept"}</button>`
+            : `<button type="button" data-ichat-onclick="respondToKeyVerification(${Number(request.id)}, 'cancel')">${currentLanguage === "zh" ? "取消" : "Cancel"}</button>`}
         </div>
       </div>
     </section>`;
@@ -6536,6 +6544,13 @@ function setupEventListeners() {
     searchInput.addEventListener("input", (e) => {
       filterChatList(e.target.value.trim());
     });
+    searchInput.addEventListener("focus", () => {
+      navigateSidebar("search");
+      setTimeout(() => {
+        const si = document.getElementById("search-sidebar-input");
+        if (si) si.focus();
+      }, 100);
+    });
   }
 
   const chatHeaderSearchBtn = document.getElementById("chat-header-search-btn");
@@ -6799,12 +6814,46 @@ function setupEventListeners() {
       closeReportModal();
       closeDeleteConfirmModal();
       closeLogoutConfirmModal();
+      closeQRCodeModal();
+      closeFingerprintModal();
+      if (typeof closeBirthdayModal === 'function') closeBirthdayModal();
+      ["group-modal", "contacts-modal"].forEach((modalId) => {
+        const m = document.getElementById(modalId);
+        if (m && !m.classList.contains("hidden")) {
+          m.classList.remove("flex");
+          m.classList.add("hidden");
+        }
+      });
       if (typeof closeClearAllModal === 'function') closeClearAllModal();
       closeVisibilityPicker();
       closeAutoDeletePicker();
       closeBlockedUsersList();
       closePrivacyConfirmModal();
       closeContactsFab();
+    }
+  });
+
+  // Close workspace modals when clicking directly on their backdrop
+  [
+    ["delete-conversation-modal", () => closeDeleteConfirmModal()],
+    ["logout-confirm-modal", () => closeLogoutConfirmModal()],
+    ["qr-code-modal", () => closeQRCodeModal()],
+    ["fingerprint-modal", () => closeFingerprintModal()],
+    ["birthday-modal", () => { if (typeof closeBirthdayModal === "function") closeBirthdayModal(); }],
+    ["group-modal", () => {
+      const m = document.getElementById("group-modal");
+      if (m) { m.classList.remove("flex"); m.classList.add("hidden"); }
+    }],
+    ["contacts-modal", () => {
+      const m = document.getElementById("contacts-modal");
+      if (m) { m.classList.remove("flex"); m.classList.add("hidden"); }
+    }],
+  ].forEach(([modalId, closeFn]) => {
+    const modalEl = document.getElementById(modalId);
+    if (modalEl) {
+      modalEl.addEventListener("click", (ev) => {
+        if (ev.target === modalEl) closeFn();
+      });
     }
   });
 
@@ -9206,7 +9255,7 @@ function showVisibilityPicker(rowEl, key, isPermission) {
   options.forEach(function(opt) {
     var isSelected = currentValue === opt.value;
     var label = currentLanguage === 'zh' ? opt.labelZh : opt.label;
-    html += '<button onclick="selectVisibilityOption(\'' + opt.value + '\')" class="w-full py-3 px-4 text-left text-sm text-textMain hover:bg-bgSearch rounded-custom-md transition-colors flex items-center justify-between">';
+    html += '<button data-ichat-onclick="selectVisibilityOption(\'' + escapeHtml(opt.value) + '\')" class="w-full py-3 px-4 text-left text-sm text-textMain hover:bg-bgSearch rounded-custom-md transition-colors flex items-center justify-between">';
     html += '<span>' + label + '</span>';
     html += '<i data-lucide="check" class="w-4 h-4 text-brand-light' + (isSelected ? '' : ' hidden') + '"></i>';
     html += '</button>';
@@ -9306,7 +9355,7 @@ async function openBlockedUsersList() {
         html += '<div class="text-sm font-medium text-textMain">' + escapeHtml(displayName) + '</div>';
         html += '<div class="text-[10px] text-textSecondary">@' + escapeHtml(user.username) + '</div>';
         html += '</div></div>';
-        html += '<button onclick="unblockUser(' + user.id + ')" class="px-3 py-1.5 text-xs font-semibold text-red-500 hover:bg-red-500/10 rounded-custom-md transition-colors">';
+        html += '<button data-ichat-onclick="unblockUser(' + Number(user.id) + ')" class="px-3 py-1.5 text-xs font-semibold text-red-500 hover:bg-red-500/10 rounded-custom-md transition-colors">';
         html += (currentLanguage === 'zh' ? '解除屏蔽' : 'Unblock');
         html += '</button></div>';
       });

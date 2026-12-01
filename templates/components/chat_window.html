@@ -203,7 +203,7 @@
 
     <!-- 5. E2E security verification request modal -->
     <div id="fingerprint-modal" class="hidden absolute inset-0 bg-black/55 backdrop-blur-[2px] z-50 items-center justify-center p-4">
-      <div class="bg-bgSidebar border border-borderColor rounded-custom-lg shadow-2xl w-full max-w-[420px] p-6 text-center select-none flex flex-col items-center">
+      <div class="workspace-modal-card bg-bgSidebar border border-borderColor rounded-custom-lg shadow-2xl w-full max-w-[420px] p-6 text-center select-none flex flex-col items-center">
         
         <!-- Shield verify header -->
         <div class="w-12 h-12 bg-green-500/10 text-green-500 rounded-full flex items-center justify-center mb-3">
@@ -241,11 +241,11 @@
           发送安全验证请求
         </button>
         <button id="fp-modal-untrust-btn" data-ichat-onclick="untrustActiveFingerprintFromModal()"
-          class="hidden w-full mt-2 py-2.5 border border-borderColor text-textSecondary hover:text-red-500 hover:border-red-500/40 font-semibold text-sm rounded-custom-md focus:outline-none transition-all">
+          class="hidden w-full mt-2 py-2.5 border border-borderColor text-textSecondary hover:text-red-500 hover:border-red-500/40 font-semibold text-sm rounded-custom-md focus:outline-none transition-all" data-i18n="remove_trust_btn">
           Remove Trust
         </button>
         <button data-ichat-onclick="closeFingerprintModal()"
-          class="w-full mt-2 py-2 text-textSecondary hover:text-textMain font-semibold text-xs rounded-custom-md hover:bg-bgSearch focus:outline-none transition-all">
+          class="workspace-modal-btn-secondary w-full mt-2 py-2 text-textSecondary hover:text-textMain font-semibold text-xs rounded-custom-md hover:bg-bgSearch focus:outline-none transition-all" data-i18n="close_btn">
           Close
         </button>
 

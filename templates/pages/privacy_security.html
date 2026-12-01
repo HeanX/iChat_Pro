@@ -455,11 +455,11 @@
     <p class="privacy-note">这些设定会覆盖上面的设定。</p>
   </section>
 
-  <div id="privacy-blocked-modal" class="hidden fixed inset-0 z-[120] items-center justify-center bg-black/45 p-4">
-    <div class="w-full max-w-[360px] max-h-[70vh] overflow-hidden rounded-[22px] bg-white shadow-2xl">
-      <div class="flex items-center justify-between px-5 py-4 border-b border-black/10">
-        <strong>已拉黑用户</strong>
-        <button type="button" class="privacy-icon" data-action="close-blocked"><i data-lucide="x"></i></button>
+  <div id="privacy-blocked-modal" class="hidden fixed inset-0 z-[120] items-center justify-center bg-black/45 backdrop-blur-[1.5px] p-4">
+    <div class="workspace-modal-card w-full max-w-[360px] max-h-[70vh] overflow-hidden rounded-[20px] bg-bgSidebar border border-borderColor text-textMain shadow-2xl">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-borderColor">
+        <strong class="text-textMain" data-i18n="blocked_contacts">已拉黑用户</strong>
+        <button type="button" class="privacy-icon" data-action="close-blocked" title="Close" data-i18n-title="close_btn"><i data-lucide="x"></i></button>
       </div>
       <div id="privacy-blocked-list" class="p-4 overflow-y-auto"></div>
     </div>

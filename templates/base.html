@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}iChat Pro{% endblock %}</title>
-    <link rel="stylesheet" href="{% static 'css/tailwind.css' %}?v=20261201-workspace-css">
+    <link rel="stylesheet" href="{% static 'css/tailwind.css' %}?v=20261201-workspace-p0">
     {% if use_tailwind_cdn %}
     <!-- Tailwind CSS Play CDN (development) -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -48,7 +48,7 @@
     {% block content %}{% endblock %}
 
     <script src="{% static 'js/event-dispatcher.js' %}?v=20260620-csp-events"></script>
-    <script src="{% static 'js/translations_data.js' %}?v=20261201-i18n"></script>
+    <script src="{% static 'js/translations_data.js' %}?v=20261201-workspace-p0"></script>
     <script src="{% static 'js/base-init.js' %}?v=20260620-csp-nonce"></script>
     {% block extra_js %}{% endblock %}
 </body>

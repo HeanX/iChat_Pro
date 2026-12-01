@@ -2678,11 +2678,67 @@ body.sidebar-resizing .sidebar-resize-handle::after {
 }
 
 .modal-backdrop.active .modal-card,
-.modal-backdrop.flex:not(.hidden) .modal-card {
+.modal-backdrop.flex:not(.hidden) .modal-card,
+.modal-backdrop.active .workspace-modal-card,
+.modal-backdrop.flex:not(.hidden) .workspace-modal-card {
   transform: scale(1);
 }
 
-#logout-confirm-modal {
+.workspace-modal-card {
+  background-color: var(--color-sidebar-bg);
+  border: 1px solid var(--color-border);
+  border-radius: 18px;
+  box-shadow: 0 20px 44px rgba(15, 23, 42, 0.22);
+  color: var(--color-text-main);
+  transform: scale(0.96);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#fingerprint-modal.flex:not(.hidden) .workspace-modal-card,
+#privacy-blocked-modal.flex:not(.hidden) .workspace-modal-card {
+  transform: scale(1);
+}
+
+[data-theme="dark"] .workspace-modal-card {
+  box-shadow: 0 24px 50px rgba(0, 0, 0, 0.56);
+}
+
+.workspace-modal-btn-secondary {
+  color: var(--color-text-secondary);
+  background-color: transparent;
+  cursor: pointer;
+}
+
+.workspace-modal-btn-secondary:hover {
+  color: var(--color-text-main);
+  background-color: var(--color-search-bg);
+}
+
+.workspace-modal-btn-primary {
+  background-color: var(--color-primary);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.workspace-modal-btn-primary:hover {
+  opacity: 0.92;
+}
+
+.workspace-modal-btn-danger {
+  background-color: #ef4444;
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.workspace-modal-btn-danger:hover {
+  background-color: #dc2626;
+}
+
+#logout-confirm-modal,
+#delete-conversation-modal,
+#group-modal,
+#contacts-modal,
+#qr-code-modal {
   padding: 16px;
 }
 
@@ -3051,10 +3107,21 @@ input:checked + .slider:before {
 
 /* Opacity compatibility classes for CSS variables in HTML templates */
 .empty-state-card {
-  background-color: rgba(255, 255, 255, 0.85);
+  background-color: rgba(255, 255, 255, 0.88);
+  border-color: rgba(215, 224, 234, 0.9);
+  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.08), 0 2px 8px rgba(15, 23, 42, 0.04);
 }
 [data-theme="dark"] .empty-state-card {
-  background-color: rgba(33, 33, 33, 0.85);
+  background-color: rgba(31, 33, 40, 0.88);
+  border-color: rgba(255, 255, 255, 0.09);
+  box-shadow: 0 20px 46px rgba(0, 0, 0, 0.42);
+}
+
+.empty-state-badge {
+  border: 1px solid rgba(51, 144, 236, 0.16);
+}
+[data-theme="dark"] .empty-state-badge {
+  border-color: rgba(135, 116, 225, 0.24);
 }
 
 .bg-search-op-10 {
@@ -6386,12 +6453,12 @@ input:checked + .slider:before {
 /* Date of Birth Modal styling */
 .birthday-modal-content {
   position: relative;
-  background: var(--color-bg, #ffffff);
+  background: var(--color-sidebar-bg, #ffffff);
   border: 1px solid var(--color-border, #d5dce3);
   border-radius: 20px;
-  box-shadow: 0 10px 30px rgba(0,0,0,0.15);
+  box-shadow: 0 20px 44px rgba(15, 23, 42, 0.22);
   width: 100%;
-  max-width: 320px;
+  max-width: 340px;
   padding: 24px;
   display: flex;
   flex-direction: column;
@@ -6400,8 +6467,9 @@ input:checked + .slider:before {
 }
 
 [data-theme="dark"] .birthday-modal-content {
-  background: #212121;
-  border-color: #3a3a3a;
+  background: var(--color-sidebar-bg, #212121);
+  border-color: var(--color-border, #3a3a3a);
+  box-shadow: 0 24px 50px rgba(0, 0, 0, 0.56);
 }
 
 .birthday-modal-close {
@@ -6454,25 +6522,26 @@ input:checked + .slider:before {
   height: 42px;
   border: 1px solid var(--color-border, #d5dce3);
   border-radius: 10px;
-  background: var(--color-bgSearch, #f4f4f5);
+  background: var(--color-search-bg, #f4f4f5);
   color: var(--color-text-main, #111827);
   font-size: 14px;
   text-align: center;
   outline: none;
+  transition: border-color 0.15s ease;
 }
 
 [data-theme="dark"] .birthday-input-col input {
-  background: #181818;
-  border-color: #3a3a3a;
+  background: var(--color-search-bg, #2b2b2b);
+  border-color: var(--color-border, #3a3a3a);
 }
 
 .birthday-input-col input:focus {
-  border-color: #3390ec;
+  border-color: var(--color-primary, #3390ec);
 }
 
 .birthday-privacy-link {
   font-size: 13px;
-  color: #3390ec;
+  color: var(--color-primary, #3390ec);
   cursor: pointer;
   margin-bottom: 24px;
   text-decoration: none;
@@ -6487,15 +6556,16 @@ input:checked + .slider:before {
   height: 42px;
   border: none;
   border-radius: 10px;
-  background: #3390ec;
+  background: var(--color-primary, #3390ec);
   color: #ffffff;
   font-size: 14px;
   font-weight: 700;
   cursor: pointer;
+  transition: opacity 0.15s ease;
 }
 
 .birthday-modal-save-btn:hover {
-  background: #2a83d8;
+  opacity: 0.92;
 }
 
 /* Birthday Privacy settings styles */

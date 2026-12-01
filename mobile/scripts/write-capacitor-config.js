@@ -36,11 +36,13 @@ const {
   resolveMobileConfig,
   buildCapacitorConfig,
   buildMobileEnvScript,
+  buildMobileEnvJson,
 } = require('../www/js/mobile-config.js');
 
 const mobileRoot = path.join(__dirname, '..');
 const target = path.join(mobileRoot, 'capacitor.config.json');
 const envTarget = path.join(mobileRoot, 'www', 'js', 'mobile-env.js');
+const envJsonTarget = path.join(mobileRoot, 'www', 'js', 'mobile-env.json');
 
 /** Best-effort unlink that never masks the error that caused the cleanup. */
 function unlinkQuietly(file) {
@@ -86,19 +88,21 @@ if (resolved.mode !== 'configured') {
   //       release build.
   let hadStaleEnv = false;
   let staleEnvStuck = false;
-  try {
-    fs.unlinkSync(envTarget);
-    hadStaleEnv = true;
-  } catch (err) {
-    if (err.code !== 'ENOENT') {
-      // Permissions or a directory in the way: say so loudly, because silently
-      // leaving it means the next `cap sync` ships the old address.
-      console.error('[iChat mobile] 警告：无法删除陈旧的 ' + envTarget + '：' + err.message);
-      console.error('[iChat mobile] 警告：该文件仍含上一次构建的服务地址，npx cap sync 会把它打进包。');
-      staleEnvStuck = true;
+  for (const artifact of [envTarget, envJsonTarget]) {
+    try {
+      fs.unlinkSync(artifact);
+      hadStaleEnv = true;
+    } catch (err) {
+      if (err.code !== 'ENOENT') {
+        // Permissions or a directory in the way: say so loudly, because silently
+        // leaving it means the next `cap sync` ships the old address.
+        console.error('[iChat mobile] 警告：无法删除陈旧的 ' + artifact + '：' + err.message);
+        console.error('[iChat mobile] 警告：该文件仍含上一次构建的服务地址，npx cap sync 会把它打进包。');
+        staleEnvStuck = true;
+      }
     }
+    unlinkQuietly(artifact + '.tmp');
   }
-  unlinkQuietly(envTarget + '.tmp');
 
   const releaseConfig = JSON.stringify(buildCapacitorConfig(null), null, 2) + '\n';
   let configReset = false;
@@ -165,32 +169,42 @@ if (resolved.mode !== 'configured') {
 }
 
 const envScript = buildMobileEnvScript(resolved);
-if (envScript === null) {
+const envJson = buildMobileEnvJson(resolved);
+if (envScript === null || envJson === null) {
   // resolveMobileConfig said "configured" but the renderer refused: never leave
   // the two artifacts disagreeing about whether this build has an address.
   console.error('[iChat mobile] 无法生成运行时注入脚本，未写入任何文件。');
   process.exit(1);
 }
 
-// mobile-env.js is written first: it is the file that actually decides what the
-// start screen shows. capacitor.config.json is origin-independent on the
-// release path, so a failure between the two leaves "old config + new env"
-// rather than the dangerous "new config + old env". A rollback deletes the new
-// env file: failing closed (unconfigured-looking) beats shipping a mismatched
-// pair.
+// mobile-env.js and mobile-env.json are written first: they decide what the
+// start screen and native Android WebView origin policy allow.
+// capacitor.config.json is origin-independent on the release path, so any
+// failure rolls back the generated env artifacts rather than shipping a
+// mismatched set.
 writeAtomic(envTarget, envScript);
+try {
+  writeAtomic(envJsonTarget, envJson);
+} catch (err) {
+  console.error('[iChat mobile] 写入 ' + envJsonTarget + ' 失败：' + err.message);
+  console.error('[iChat mobile] 已回滚（删除）' + envTarget + '，避免留下半套产物。');
+  unlinkQuietly(envTarget);
+  process.exit(1);
+}
 
 const config = buildCapacitorConfig(resolved);
 try {
   writeAtomic(target, JSON.stringify(config, null, 2) + '\n');
 } catch (err) {
   console.error('[iChat mobile] 写入 ' + target + ' 失败：' + err.message);
-  console.error('[iChat mobile] 已回滚（删除）' + envTarget + '，避免留下半套产物。');
+  console.error('[iChat mobile] 已回滚（删除）' + envTarget + ' 与 ' + envJsonTarget + '，避免留下半套产物。');
   unlinkQuietly(envTarget);
+  unlinkQuietly(envJsonTarget);
   process.exit(1);
 }
 
 console.log('[iChat mobile] 已写入 ' + envTarget + '（运行时注入 window.ICHAT_MOBILE_ENV）');
+console.log('[iChat mobile] 已写入 ' + envJsonTarget + '（供 Android 原生层读取服务 Origin）');
 console.log('[iChat mobile] 已写入 ' + target);
 console.log('[iChat mobile] origin=' + resolved.origin + ' ws=' + resolved.wsUrl);
 console.log('[iChat mobile] server.url=' + (config.server ? config.server.url : '(未设置，发布模式)'));

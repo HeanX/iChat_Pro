@@ -12,8 +12,11 @@ const {
   normalizeOrigin,
   isLoopback,
   buildWsUrl,
+  buildLoginUrl,
+  isSameOriginUrl,
   resolveMobileConfig,
   buildCapacitorConfig,
+  buildMobileEnvJson,
 } = require(cfgPath);
 
 test('normalizeOrigin lowercases host and drops default ports', () => {
@@ -153,4 +156,30 @@ test('a garbage serverUrl is dropped rather than written verbatim', () => {
     insecure: true,
   });
   assert.strictEqual(capCfg.server, undefined, 'invalid serverUrl is not emitted');
+});
+
+test('buildLoginUrl derives /login/ from normalised origins', () => {
+  assert.strictEqual(buildLoginUrl('HTTPS://CHAT.20060810.XYZ:8443/'), 'https://chat.20060810.xyz:8443/login/');
+  assert.strictEqual(buildLoginUrl('https://chat.example.com:443'), 'https://chat.example.com/login/');
+  assert.strictEqual(buildLoginUrl('ftp://chat.example.com'), null);
+});
+
+test('isSameOriginUrl enforces exact scheme, host, and effective port', () => {
+  const allowed = 'https://chat.20060810.xyz:8443';
+  assert.strictEqual(isSameOriginUrl('https://chat.20060810.xyz:8443/chat/', allowed), true);
+  assert.strictEqual(isSameOriginUrl('https://chat.20060810.xyz/chat/', allowed), false);
+  assert.strictEqual(isSameOriginUrl('http://chat.20060810.xyz:8443/chat/', allowed), false);
+  assert.strictEqual(isSameOriginUrl('https://evil.example.com:8443/chat/', allowed), false);
+  assert.strictEqual(isSameOriginUrl('javascript:alert(1)', allowed), false);
+});
+
+test('buildMobileEnvJson renders structured metadata only when configured', () => {
+  assert.strictEqual(buildMobileEnvJson(resolveMobileConfig({})), null);
+  const resolved = resolveMobileConfig({ ICHAT_MOBILE_SERVER_URL: 'https://chat.20060810.xyz:8443' });
+  const parsed = JSON.parse(buildMobileEnvJson(resolved));
+  assert.deepStrictEqual(parsed, {
+    origin: 'https://chat.20060810.xyz:8443',
+    wsUrl: 'wss://chat.20060810.xyz:8443/ws/chat/',
+    loginUrl: 'https://chat.20060810.xyz:8443/login/',
+  });
 });

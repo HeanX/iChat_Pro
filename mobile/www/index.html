@@ -15,21 +15,23 @@
     </header>
 
     <!--
-      P4 T22 skeleton: this page is the Android shell's own start screen. It is
-      NOT the chat UI. The chat UI is the existing Django-rendered Web client;
-      the shell navigates to it once a service origin is resolved.
+      Android shell start & recovery screen. When a service origin is configured
+      and the app is online, shell.js navigates directly to <origin>/login/
+      (which redirects authenticated users to /chat/). When the service is
+      unreachable or the build is unconfigured, this local bundled page stays
+      available without any network dependency.
     -->
     <section class="shell__panel" id="shell-unconfigured" hidden>
       <h2>未配置服务地址</h2>
       <p class="shell__hint">
-        这次构建没有内置服务地址。骨架把地址编译进打包资源：第 3 步生成
-        <code>www/js/mobile-env.js</code>，里面就是本页读取的
-        <code>window.ICHAT_MOBILE_ENV</code>。App 运行时不从服务器或设置页取地址，
-        所以重装同一个安装包不会改变本页——必须按下面的步骤重新生成并打包。
+        这次构建没有内置服务地址。构建流程把地址编译进打包资源：第 3 步生成
+        <code>www/js/mobile-env.js</code>（供启动页读取 <code>window.ICHAT_MOBILE_ENV</code>）
+        与 <code>www/js/mobile-env.json</code>（供 Android 原生层校验可信源）。
+        App 运行时不从服务器或设置页取地址，所以重装同一个安装包不会改变本页——必须按下面的步骤重新生成并打包。
       </p>
       <p class="shell__hint">
-        运行时地址注入（安装后在 App 内配置、或由服务端动态下发）<strong>尚未实现</strong>，
-        属于 P4 T23/T24 之后的工作；本页只保证构建期注入这条路径可用。
+        运行时地址注入（安装后在 App 内配置、或由服务端动态下发）<strong>尚未实现</strong>；
+        当前安装包使用构建期注入的服务地址。
       </p>
       <p class="shell__hint">在仓库里按顺序执行（PowerShell，需 JDK 21+ 与 Android SDK）：</p>
       <ol class="shell__hint">
@@ -51,21 +53,38 @@
     </section>
 
     <section class="shell__panel" id="shell-ready" hidden>
-      <h2>已解析服务地址</h2>
+      <div class="shell__status-row">
+        <span class="shell__spinner" aria-hidden="true"></span>
+        <h2 id="ready-title">正在连接 iChat Pro…</h2>
+      </div>
       <dl class="shell__facts">
-        <dt>Origin</dt><dd id="fact-origin">—</dd>
+        <dt>服务地址</dt><dd id="fact-origin">—</dd>
         <dt>WebSocket</dt><dd id="fact-ws">—</dd>
         <dt>协议版本</dt><dd id="fact-protocol">—</dd>
       </dl>
-      <p class="shell__hint">
-        地址来自构建时生成的 <code>js/mobile-env.js</code>（<code>npm run config:generate</code>）。
-        骨架阶段只验证配置解析与打包链路，本页不会跳转；
-        登录、WS 收发与端到端加密属于 P4 T23/T24 之后的卡片，尚未实现。
+      <p class="shell__hint" id="ready-hint">
+        正在进入登录页；若本机已保持登录状态，将自动跳转至聊天列表。
       </p>
+      <div class="shell__actions">
+        <button type="button" class="shell__btn" id="btn-open">立即进入</button>
+      </div>
+    </section>
+
+    <section class="shell__panel" id="shell-offline" hidden>
+      <h2>无法连接到服务器</h2>
+      <p class="shell__hint" id="offline-reason">请检查网络连接后重试。</p>
+      <dl class="shell__facts shell__facts--spaced">
+        <dt>目标服务</dt><dd id="offline-origin">—</dd>
+        <dt>网络状态</dt><dd id="offline-network">检测中…</dd>
+      </dl>
+      <div class="shell__actions">
+        <button type="button" class="shell__btn" id="btn-retry">重试连接</button>
+      </div>
+      <p class="shell__hint">网络恢复后会自动尝试重新连接。</p>
     </section>
 
     <footer class="shell__footer">
-      <span id="shell-version">iChat Pro Android shell 0.1.0</span>
+      <span id="shell-version">iChat Pro Android 0.2.0</span>
     </footer>
   </main>
 

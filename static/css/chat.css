@@ -1824,12 +1824,13 @@ body.sidebar-resizing .sidebar-resize-handle::after {
 
 .chat-search-overlay {
   position: absolute;
-  left: 50%;
+  left: 0;
+  right: 0;
+  margin: 0 auto;
   top: 22px;
   width: min(calc(100% - 44px), var(--chat-header-max, 920px));
   padding: 0 108px 0 70px;
   box-sizing: border-box;
-  transform: translateX(-50%);
   z-index: 35;
   pointer-events: none;
 }
@@ -5358,8 +5359,6 @@ input:checked + .slider:before {
   border-radius: var(--radius-lg, 16px);
   box-shadow: 0 10px 38px -10px rgba(0, 0, 0, 0.18),
               0 4px 16px -6px rgba(0, 0, 0, 0.12);
-  backdrop-filter: blur(20px) saturate(190%);
-  -webkit-backdrop-filter: blur(20px) saturate(190%);
   opacity: 0;
   transform: scale(0.92);
   transform-origin: top left;
@@ -7305,40 +7304,132 @@ input:checked + .slider:before {
   }
 
   /* Allow sidebar main-menu dropdown and resize handle to float unclipped while keeping card corners crisp */
-  #sidebar-container {
-    overflow: visible !important;
+  #sidebar-container,
+  #chat-window-container,
+  .chat-area {
     transition: none !important;
   }
 
-  /* Crisp Telegram-style conversation list typography on Windows/macOS desktop */
-  .telegram-chat-title {
+  #sidebar-container {
+    overflow: visible !important;
+  }
+
+  /* Crisp native integer-px typography across desktop sidebar, menus, settings, header, composer, and right panel */
+  .telegram-chat-title,
+  .sidebar-telegram-list .telegram-chat-title,
+  .sidebar-archive-title {
     font-size: 15px !important;
     line-height: 1.3 !important;
     font-weight: 600 !important;
     color: #0f172a !important;
   }
 
-  .telegram-chat-preview {
+  .telegram-chat-preview,
+  .sidebar-telegram-list .telegram-chat-preview,
+  .sidebar-archive-subtitle {
     font-size: 14px !important;
     line-height: 1.35 !important;
     font-weight: 400 !important;
     color: #64748b !important;
   }
 
-  .telegram-chat-time {
+  .telegram-chat-draft-label,
+  .sidebar-telegram-list .telegram-chat-draft-label {
+    font-weight: 600 !important;
+  }
+
+  .telegram-chat-time,
+  .sidebar-telegram-list .telegram-chat-time {
     font-size: 12px !important;
     line-height: 1.2 !important;
     font-weight: 400 !important;
     color: #707579 !important;
   }
 
-  [data-theme="dark"] .telegram-chat-title {
+  #sidebar-search,
+  #sidebar-search::placeholder {
+    font-size: 14px !important;
+    font-weight: 400 !important;
+  }
+
+  [data-theme="dark"] .telegram-chat-title,
+  [data-theme="dark"] .sidebar-telegram-list .telegram-chat-title,
+  [data-theme="dark"] .sidebar-archive-title {
     color: #f1f5f9 !important;
   }
 
   [data-theme="dark"] .telegram-chat-preview,
-  [data-theme="dark"] .telegram-chat-time {
+  [data-theme="dark"] .sidebar-telegram-list .telegram-chat-preview,
+  [data-theme="dark"] .telegram-chat-time,
+  [data-theme="dark"] .sidebar-telegram-list .telegram-chat-time,
+  [data-theme="dark"] .sidebar-archive-subtitle {
     color: #9aa7b8 !important;
+  }
+
+  /* Avoid GPU backdrop-filter ClearType blur on opaque/near-opaque floating desktop text surfaces */
+  .chat-header-bubble {
+    background: #ffffff;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  [data-theme="dark"] .chat-header-bubble {
+    background: #17212b;
+    border-color: var(--workspace-card-border);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.34), 0 1px 2px rgba(0, 0, 0, 0.22);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  #chat-header-more-dropdown,
+  #ai-header-more-dropdown,
+  #main-menu-dropdown,
+  #main-menu-more-submenu {
+    background: #ffffff !important;
+    border-color: var(--workspace-card-border, rgba(15, 23, 42, 0.08)) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  [data-theme="dark"] #chat-header-more-dropdown,
+  [data-theme="dark"] #ai-header-more-dropdown,
+  [data-theme="dark"] #main-menu-dropdown,
+  [data-theme="dark"] #main-menu-more-submenu {
+    background: #17212b !important;
+    border-color: var(--workspace-card-border, rgba(255, 255, 255, 0.075)) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  .menu-item-custom,
+  .main-menu-item-custom,
+  .context-menu-item {
+    font-size: 14px;
+    font-weight: 400;
+  }
+
+  .chat-input-capsule textarea {
+    font-size: 15px !important;
+  }
+
+  .message-sender-name {
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .settings-template-name,
+  .settings-home-header h2 {
+    font-weight: 600 !important;
+  }
+
+  .settings-template-row-title {
+    font-size: 15px;
+    font-weight: 400;
+  }
+
+  .settings-template-row-value,
+  .profile-edit-field span {
+    font-weight: 400;
   }
 
   #sidebar-chat-view {
@@ -7358,21 +7449,6 @@ input:checked + .slider:before {
 
   #main-menu-dropdown.main-menu-dropdown {
     width: min(276px, calc(100vw - 48px)) !important;
-  }
-
-  #chat-header-more-dropdown,
-  #ai-header-more-dropdown,
-  #main-menu-dropdown,
-  #main-menu-more-submenu {
-    border-color: var(--workspace-card-border, rgba(15, 23, 42, 0.08)) !important;
-  }
-
-  [data-theme="dark"] #chat-header-more-dropdown,
-  [data-theme="dark"] #ai-header-more-dropdown,
-  [data-theme="dark"] #main-menu-dropdown,
-  [data-theme="dark"] #main-menu-more-submenu {
-    background: rgba(23, 33, 43, 0.96) !important;
-    border-color: var(--workspace-card-border, rgba(255, 255, 255, 0.075)) !important;
   }
 
   /* Unified Telegram-style floating card surfaces across left, center, and right columns */
@@ -7399,12 +7475,6 @@ input:checked + .slider:before {
 
   #right-panel.chat-details-panel.collapsed {
     border: 0 !important;
-  }
-
-  [data-theme="dark"] .chat-header-bubble {
-    background: rgba(23, 33, 43, 0.94);
-    border-color: var(--workspace-card-border);
-    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.34), 0 1px 2px rgba(0, 0, 0, 0.22);
   }
 
   .chat-input-capsule,
@@ -7444,7 +7514,8 @@ input:checked + .slider:before {
   }
 
   #right-panel .chat-details-info-value {
-    font-weight: 500;
+    font-size: 15px;
+    font-weight: 400;
   }
 
   .ai-data-note,

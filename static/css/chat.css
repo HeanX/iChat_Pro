@@ -7333,7 +7333,7 @@ input:checked + .slider:before {
   #ai-header-more-dropdown,
   #main-menu-dropdown,
   #main-menu-more-submenu {
-    border-color: var(--workspace-card-border) !important;
+    border-color: var(--workspace-card-border, rgba(15, 23, 42, 0.08)) !important;
   }
 
   [data-theme="dark"] #chat-header-more-dropdown,
@@ -7341,7 +7341,7 @@ input:checked + .slider:before {
   [data-theme="dark"] #main-menu-dropdown,
   [data-theme="dark"] #main-menu-more-submenu {
     background: rgba(23, 33, 43, 0.96) !important;
-    border-color: var(--workspace-card-border) !important;
+    border-color: var(--workspace-card-border, rgba(255, 255, 255, 0.075)) !important;
   }
 
   /* Unified Telegram-style floating card surfaces across left, center, and right columns */

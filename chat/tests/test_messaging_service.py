@@ -412,7 +412,7 @@ class GroupIdempotencyTests(IdempotencyTestBase):
                     self.assertEqual(data["ciphertext"], payload["recipients"][1]["ciphertext"])
                     self.assertNotIn("recipient_copy", data)
 
-    def test_rejects_group_file_key_from_a_different_recipient_version(self):
+    def test_legacy_group_attachment_requires_a_matching_version_and_algorithm(self):
         UserPublicKey.objects.create(user=self.bob, key_version=2)
         file = EncryptedFile.objects.create(
             owner=self.alice, conversation=self.group,
@@ -438,10 +438,37 @@ class GroupIdempotencyTests(IdempotencyTestBase):
         self.assertEqual(response.json()["error"], "recipient_key_changed")
         self.assertFalse(EncryptedFileKey.objects.filter(file=file).exists())
 
-        payload["file_keys"][1]["receiver_key_version"] = 2
+        legacy_key = payload["file_keys"][1]
+        legacy_key["receiver_key_version"] = 2
+        authenticated_key = dict(
+            legacy_key, algorithm="HPKE-Auth-P256-HKDF-SHA256-AES256GCM",
+            sender_key_version=1, sender_ephemeral_public_key=P256_ENCAPSULATION,
+        )
+        payload["file_keys"][1] = authenticated_key
+        response = client.post(url, payload, content_type="application/json")
+        self.assertEqual(response.status_code, 409, response.content)
+        self.assertEqual(response.json()["error"], "recipient_key_changed")
+        self.assertFalse(EncryptedFileKey.objects.filter(file=file).exists())
+
+        payload["file_keys"].pop(1)
+        stored = EncryptedFileKey.objects.create(file=file, sender=self.alice, **authenticated_key)
+        response = client.post(url, payload, content_type="application/json")
+        self.assertEqual(response.status_code, 409, response.content)
+        self.assertEqual(response.json()["error"], "recipient_key_changed")
+
+        payload["file_keys"].insert(1, legacy_key)
         response = client.post(url, payload, content_type="application/json")
         self.assertEqual(response.status_code, 201, response.content)
-        self.assertEqual(EncryptedFileKey.objects.get(file=file, holder=self.bob).receiver_key_version, 2)
+        stored.receiver_key_version = 3
+        stored.save(update_fields=["receiver_key_version"])
+        client.force_login(self.bob)
+        metadata = client.get(f"/api/files/{file.pk}/").json()["encrypted_file_key"]
+        self.assertEqual(metadata["algorithm"], "AES-256-GCM")
+        self.assertEqual(metadata["receiver_key_version"], 2)
+        self.assertEqual(len(metadata["recipient_copies"]), 1)
+        copy = metadata["recipient_copies"][0]
+        self.assertEqual(copy["algorithm"], authenticated_key["algorithm"])
+        self.assertEqual(copy["receiver_key_version"], 3)
 
     def test_authenticated_attachment_stores_both_sender_versions(self):
         for user in (self.alice, self.bob, self.carol):
@@ -486,6 +513,22 @@ class GroupIdempotencyTests(IdempotencyTestBase):
         metadata = client.get(f"/api/files/{file.pk}/").json()["encrypted_file_key"]
         self.assertEqual(metadata["receiver_key_version"], 2)
         self.assertEqual(metadata["recipient_copies"][0]["receiver_key_version"], 1)
+
+        payload.update(
+            client_message_id="authenticated-file-forward", file_id=file.pk,
+            original_conversation_id=self.group.pk, original_message_id=response.json()["message_id"],
+        )
+        with patch("chat.views.get_channel_layer") as get_channel_layer:
+            broadcast = get_channel_layer.return_value.group_send = AsyncMock()
+            forwarded = client.post(
+                f"/api/conversations/{self.group.pk}/messages/forward/",
+                payload, content_type="application/json",
+            )
+        self.assertEqual(forwarded.status_code, 201, forwarded.content)
+        echoes = {call.args[1]["data"]["receiver_id"]: call.args[1]["data"] for call in broadcast.await_args_list}
+        self.assertEqual(set(echoes), {self.alice.pk, self.bob.pk, self.carol.pk})
+        self.assertEqual(echoes[self.alice.pk]["client_message_id"], "authenticated-file-forward")
+        self.assertNotIn("client_message_id", echoes[self.bob.pk])
 
         client.force_login(self.bob)
         metadata = client.get(f"/api/files/{file.pk}/").json()["encrypted_file_key"]

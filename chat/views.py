@@ -4153,7 +4153,7 @@ def _serialize_file_private_message(message, file_obj, viewer_id=None):
 def _serialize_file_group_recipient(group_msg, recipient, file_obj):
     """Serialize a group file message recipient for WebSocket broadcast."""
     sender = group_msg.sender
-    return {
+    payload = {
         'message_id': group_msg.id,
         'group_id': group_msg.conversation_id,
         'conversation_id': group_msg.conversation_id,
@@ -4172,6 +4172,9 @@ def _serialize_file_group_recipient(group_msg, recipient, file_obj):
         'status': recipient.status,
         'created_at': recipient.created_at.isoformat(),
     }
+    if recipient.receiver_id == sender.pk and recipient.algorithm == messaging.authenticated_message_algorithm:
+        payload['client_message_id'] = group_msg.client_message_id
+    return payload
 
 
 # ── 5.6  Get file metadata ────────────────────────────────────────────────

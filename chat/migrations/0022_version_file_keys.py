@@ -5,6 +5,8 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
+    # Restore the old constraint only before a file has multiple wraps for
+    # one holder. After versioned writes, keep this schema when rolling back.
 
     dependencies = [
         ('chat', '0021_conversation_sync_sequence_conversationevent'),

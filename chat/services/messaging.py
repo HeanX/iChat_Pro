@@ -500,12 +500,14 @@ def _validate_message_key_versions(sender_id, data, receiver_versions):
 
 def _validate_file_key_versions(file_id, pending, sender_id, data, receiver_versions):
     """Match first-write wraps to the message. Earlier file key slots stay available."""
-    if data["algorithm"] == authenticated_message_algorithm:
+    algorithm = data["algorithm"]
+    if any(key["algorithm"] != algorithm for key in pending):
+        raise PayloadError("recipient_key_changed", "File key algorithms differ from the message algorithm.")
+    if algorithm == authenticated_message_algorithm:
         expected = set(receiver_versions.items()) | {(sender_id, data["sender_key_version"])}
         supplied = {(key["holder_id"], key["receiver_key_version"]) for key in pending}
         if supplied != expected or any(
-            key["algorithm"] != authenticated_message_algorithm
-            or key["sender_key_version"] != data["sender_key_version"]
+            key["sender_key_version"] != data["sender_key_version"]
             or key["membership_version"] != data.get("membership_version")
             for key in pending
         ):
@@ -517,7 +519,9 @@ def _validate_file_key_versions(file_id, pending, sender_id, data, receiver_vers
     pending_by_holder = {key["holder_id"]: key["receiver_key_version"] for key in pending}
     peers = {user_id: version for user_id, version in receiver_versions.items() if user_id != sender_id}
     stored = set(
-        EncryptedFileKey.objects.filter(file_id=file_id, holder_id__in=peers.keys() - pending_by_holder.keys())
+        EncryptedFileKey.objects.filter(
+            file_id=file_id, holder_id__in=peers.keys() - pending_by_holder.keys(), algorithm=algorithm,
+        )
         .values_list("holder_id", "receiver_key_version")
     )
     for holder_id, version in peers.items():
@@ -530,7 +534,10 @@ def _validate_file_key_versions(file_id, pending, sender_id, data, receiver_vers
 
 
 def file_key_envelope(file, holder_id):
-    """Return the holder's existing wrapped key versions, newest first."""
+    """Keep the newest AES wrap first when present for legacy clients."""
+    keys = EncryptedFileKey.objects.filter(file=file, holder_id=holder_id).order_by(
+        "algorithm", "-receiver_key_version",
+    )
     envelopes = [
         {
             "encrypted_file_key": key.encrypted_file_key,
@@ -543,7 +550,7 @@ def file_key_envelope(file, holder_id):
             "membership_version": key.membership_version,
             "sender_ephemeral_public_key": key.sender_ephemeral_public_key,
         }
-        for key in EncryptedFileKey.objects.filter(file=file, holder_id=holder_id).order_by("-receiver_key_version", "-algorithm")
+        for key in keys
     ]
     if not envelopes:
         return None

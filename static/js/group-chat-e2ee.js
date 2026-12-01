@@ -448,7 +448,8 @@
   async function decryptGroupEnvelope(payload) {
     const local = currentRecord();
     const auth = window.iChatAuthenticatedE2EE;
-    if (payload.algorithm !== MESSAGE_ALGORITHM && payload.algorithm !== auth.algorithm) {
+    const authenticated = auth && payload.algorithm === auth.algorithm;
+    if (payload.algorithm !== MESSAGE_ALGORITHM && !authenticated) {
       throw new GroupChatCryptoError('unsupported_algorithm', 'Unsupported group-message algorithm.');
     }
 
@@ -463,7 +464,7 @@
     const senderKeyVersion = requireInteger(payload.sender_key_version, 'sender_key_version');
     const senderId = requireInteger(payload.sender_id, 'sender_id');
     const isSelf = senderId === Number(local.user_id);
-    if (payload.algorithm === auth.algorithm) {
+    if (authenticated) {
       const senderKey = isSelf ? null : await fetchPublicKey(senderId, senderKeyVersion);
       if (senderKey) await auth.verifyFingerprint(senderKey);
       const receiverPublic = await auth.localPublicKey(local, receiverKeyVersion, fetchPublicKey);
@@ -639,7 +640,7 @@
     const localKeyVersion = wrapped.receiver_key_version || (metadata && metadata.receiver_key_version) || null;
     const privateKey = await currentPrivateKey(local, localKeyVersion);
     const auth = window.iChatAuthenticatedE2EE;
-    if (wrapped.algorithm === auth.algorithm) {
+    if (auth && wrapped.algorithm === auth.algorithm) {
       const senderVersion = requireInteger(wrapped.sender_key_version, 'sender_key_version');
       const receiverVersion = requireInteger(wrapped.receiver_key_version, 'receiver_key_version');
       const senderKey = Number(senderId) === Number(local.user_id) ? null : await fetchPublicKey(senderId, senderVersion);

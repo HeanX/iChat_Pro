@@ -217,6 +217,23 @@ async function run() {
     Buffer.from(fileKey)
   );
 
+  const group = { membership_version: 1 };
+  aliceBrowser.myUserId = 1;
+  aliceBrowser.conversationsById = { 77: group };
+  aliceBrowser.fetchGroupMemberIds = async () => {
+    group.membership_version = 2;
+    return [1, 2];
+  };
+  aliceBrowser.apiFetch = async (_url, request) => JSON.parse(request.body);
+  vm.runInContext(fs.readFileSync(
+    path.join(__dirname, '..', '..', '..', 'static', 'js', 'file-transfer.js'), 'utf8'
+  ), aliceBrowser);
+  const updatedMembershipFile = await aliceBrowser.iChatFileTransfer.sendFileMessage({
+    conversationId: 77, fileId: 405, fileKeyBytes: fileKey, messageKind: 'file',
+  }, 'group');
+  assert.equal(updatedMembershipFile.membership_version, 2);
+  assert.ok(updatedMembershipFile.file_keys.every(wrap => wrap.membership_version === 2));
+
   console.log('group-chat-e2ee: all tests passed');
 }
 

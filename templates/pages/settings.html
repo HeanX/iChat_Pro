@@ -126,8 +126,8 @@
 {% block extra_js %}
 <script id="ichat-key-manager-script" src="{% static 'js/key-manager.js' %}?v=20261201-e2ee-v2" data-current-user-id="{{ request.user.pk }}"></script>
 <script src="{% static 'js/authenticated-e2ee.js' %}?v=20261201-e2ee-v2"></script>
-<script src="{% static 'js/private-chat-e2ee.js' %}?v=20261201-e2ee-v2"></script>
-<script src="{% static 'js/group-chat-e2ee.js' %}?v=20261201-e2ee-v2"></script>
+<script src="{% static 'js/private-chat-e2ee.js' %}?v=20261201-e2ee-v4"></script>
+<script src="{% static 'js/group-chat-e2ee.js' %}?v=20261201-e2ee-v4"></script>
 <script nonce="{{ request.csp_nonce }}">
   // Overrides the back button in settings_panel.html to redirect back to the chat page
   function hideSettingsPanel() {

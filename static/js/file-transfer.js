@@ -850,10 +850,11 @@
         if (!conv || !e2ee) throw new Error('Conversation encryption is unavailable.');
         let cardEncryption;
         if (group) {
+            const memberIds = await window.fetchGroupMemberIds(session.conversationId);
+            const membershipVersion = window.conversationsById[session.conversationId]?.membership_version
+                || conv.membership_version || window.activeMembershipVersion || 1;
             const options = {
-                plaintext, conv, groupId: session.conversationId, messageType, fileId,
-                membershipVersion: conv.membership_version || window.activeMembershipVersion || 1,
-                memberIds: await window.fetchGroupMemberIds(session.conversationId),
+                plaintext, conv, groupId: session.conversationId, messageType, fileId, membershipVersion, memberIds,
             };
             cardEncryption = window.encryptGroupMessageWithTrustRetry
                 ? await window.encryptGroupMessageWithTrustRetry(options)

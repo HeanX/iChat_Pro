@@ -351,7 +351,8 @@
   async function decryptPrivateMessage(payload) {
     const local = currentRecord();
     const auth = window.iChatAuthenticatedE2EE;
-    if (payload.algorithm !== MESSAGE_ALGORITHM && payload.algorithm !== auth.algorithm) {
+    const authenticated = auth && payload.algorithm === auth.algorithm;
+    if (payload.algorithm !== MESSAGE_ALGORITHM && !authenticated) {
       throw new PrivateChatCryptoError('unsupported_algorithm', 'Unsupported private-message algorithm.');
     }
     const localUserId = requireInteger(local.user_id, 'user_id');
@@ -374,7 +375,7 @@
     }
 
     const localPrivateKey = await currentPrivateKey(local, localKeyVersion);
-    if (payload.algorithm === auth.algorithm) {
+    if (authenticated) {
       const receiverPublic = await auth.localPublicKey(local, localKeyVersion, fetchPublicKey);
       const senderKey = senderId === localUserId ? null : await fetchPublicKey(senderId, remoteKeyVersion);
       if (senderKey) await auth.verifyFingerprint(senderKey);
@@ -550,7 +551,7 @@
     const localKeyVersion = wrapped.receiver_key_version || (metadata && metadata.receiver_key_version) || null;
     const privateKey = await currentPrivateKey(local, localKeyVersion);
     const auth = window.iChatAuthenticatedE2EE;
-    if (wrapped.algorithm === auth.algorithm) {
+    if (auth && wrapped.algorithm === auth.algorithm) {
       const senderVersion = requireInteger(wrapped.sender_key_version, 'sender_key_version');
       const receiverVersion = requireInteger(wrapped.receiver_key_version, 'receiver_key_version');
       const senderKey = Number(senderId) === Number(local.user_id) ? null : await fetchPublicKey(senderId, senderVersion);

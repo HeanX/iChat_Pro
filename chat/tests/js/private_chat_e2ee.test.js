@@ -188,9 +188,16 @@ async function run() {
     await aliceBrowser.iChatKeyManager.getCurrentPrivateKey(1), bob.server.identity_public_key, encrypted
   );
   const legacy = await aliceBrowser.iChatPrivateE2EE.encryptText('compatible history', legacySessionKey);
+  const bobAuth = bobBrowser.iChatAuthenticatedE2EE;
+  bobBrowser.iChatAuthenticatedE2EE = undefined;
   assert.equal(await bobBrowser.iChatPrivateE2EE.decryptPrivateMessage({
     ...encrypted, ...legacy, sender_ephemeral_public_key: null,
   }), 'compatible history');
+  await assert.rejects(
+    () => bobBrowser.iChatPrivateE2EE.decryptPrivateMessage(encrypted),
+    error => error.code === 'unsupported_algorithm'
+  );
+  bobBrowser.iChatAuthenticatedE2EE = bobAuth;
   assert.equal(await aliceBrowser.iChatPrivateE2EE.decryptPrivateMessage(encryptedFromBob), 'hello from bob v1');
 
   // Bob trusts Alice's new key and both sides can continue with new messages.

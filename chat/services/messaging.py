@@ -647,6 +647,8 @@ def send_private_message(sender_id, data, *, enforce_file_conversation=True,
                 )
 
         # 4. new-message-only checks and insert
+        if data["message_type"] == EncryptedMessage.MessageType.SYSTEM:
+            raise PayloadError("invalid_payload", "System messages are reserved for the server.")
         receiver_versions = {data["receiver_id"]: data["receiver_key_version"]}
         _validate_message_key_versions(sender_id, data, receiver_versions)
         if data.get("file_id"):
@@ -791,6 +793,8 @@ def send_group_message(sender_id, data, *, enforce_file_conversation=True,
         if recipient_user_ids != active_member_ids:
             raise PayloadError("recipients_mismatch", "Recipient list does not match active members.")
 
+        if data["message_type"] == GroupMessage.MessageType.SYSTEM:
+            raise PayloadError("invalid_payload", "System messages are reserved for the server.")
         receiver_versions = {r["receiver_id"]: r["receiver_key_version"] for r in data["recipients"]}
         _validate_message_key_versions(sender_id, data, receiver_versions)
         if data.get("file_id"):

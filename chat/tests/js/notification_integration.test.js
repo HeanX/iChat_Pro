@@ -43,7 +43,7 @@ function fixture(options = {}) {
     Promise, Date, Number, ChatNotifications, ChatConnection,
     currentLanguage: 'en', myUserId: 1, conversations: [],
     conversationsById: options.conversations || { 7: { id: 7, name: 'Peer', type: 'private', unread: 0 } },
-    activeChatId: options.activeChatId || 99, messages: [], wsClient: null,
+    activeChatId: options.activeChatId || 99, chatSelectionVersion: 0, messages: [], wsClient: null,
     document: {
       hidden: false, hasFocus: () => false,
       querySelectorAll: () => [], getElementById: id => elements.get(id) || null,
@@ -78,7 +78,10 @@ function fixture(options = {}) {
   const start = source.indexOf('// T18: incoming-message notification gating');
   const end = source.indexOf('\nlet isSelectingMessages', start);
   vm.runInContext(source.slice(start, end), context, { filename: 'chat.js:notifications' });
-  for (const name of ['handlePrivateMessageReceived', 'handleGroupMessageReceived']) {
+  for (const name of [
+    'isLegacyMessageEnvelope', 'isPlainSystemMessage', 'messageSenderAuthWarning',
+    'applyDecryptedPlaceholder', 'handlePrivateMessageReceived', 'handleGroupMessageReceived',
+  ]) {
     vm.runInContext(functionSource(name), context, { filename: 'chat.js:' + name });
   }
   return {
@@ -211,6 +214,94 @@ test('a malformed authenticated attachment is not presented as a normal sidebar 
   await h.context.fetchConversations();
   assert.equal(conversation.last_message_preview, 'Encrypted message');
   assert.equal(conversation.last_message_sender_id, null);
+});
+
+test('an in-flight private decrypt remains scoped to its conversation after switching chats', async () => {
+  const keyReady = deferred();
+  const h = fixture({ activeChatId: 7, decrypt: () => keyReady.promise });
+  const previous = h.private();
+  h.state.activeChatId = 8;
+  h.state.messages = [{ id: 200, text: 'different conversation' }];
+  keyReady.resolve('private conversation 7');
+  assert.equal(await previous, true);
+  assert.deepEqual(h.state.messages, [{ id: 200, text: 'different conversation' }]);
+});
+
+test('a group realtime redelivery replaces the failed card and retains its authenticated wrap requirement', async () => {
+  const h = fixture({ activeChatId: 7 });
+  const algorithm = 'HPKE-Auth-P256-HKDF-SHA256-AES256GCM';
+  h.state.iChatAuthenticatedE2EE = { algorithm, senderAuthWarning: () => null };
+  const placeholder = { id: 102, text: 'Encrypted message', decryptError: true };
+  h.state.messages.push(placeholder);
+  const applied = await h.context.handleGroupMessageReceived({
+    algorithm, group_id: 7, message_id: 102, sender_id: 2, file_id: 46, message_type: 'file',
+  });
+  assert.equal(applied, true);
+  assert.equal(h.state.messages.length, 1);
+  assert.equal(placeholder.text, 'group secret');
+  assert.equal(placeholder.decryptError, false);
+  assert.equal(placeholder.fileKeyAlgorithm, algorithm);
+});
+
+test('stale message history cannot change another conversation’s decrypted messages', async () => {
+  const keyReady = deferred();
+  const h = fixture({
+    activeChatId: 7, decrypt: () => keyReady.promise,
+    apiFetch: async () => ({ messages: [{ id: 101, sender_id: 2 }], has_next: true, page: 1 }),
+  });
+  vm.runInContext(functionSource('fetchMessages'), h.context);
+  const loading = h.context.fetchMessages(7);
+  await Promise.resolve();
+  h.state.activeChatId = 8;
+  h.state.chatSelectionVersion++;
+  h.state.messages = [{ id: 200 }];
+  keyReady.resolve('conversation 7 history');
+  assert.equal(await loading, false);
+  assert.deepEqual(h.state.messages, [{ id: 200 }]);
+});
+
+test('undecryptable messages do not send read receipts', () => {
+  const h = fixture();
+  vm.runInContext(functionSource('sendReadReceipts'), h.context);
+  const seen = [];
+  h.state.wsClient = { sendPayload: event => seen.push(event.data.message_id) };
+  h.state.messages = [
+    { id: 10, status: 'sent', decryptError: true },
+    { id: 11, status: 'sent', decryptError: false },
+  ];
+  h.context.sendReadReceipts({ type: 'single' });
+  assert.deepEqual(seen, [11]);
+});
+
+test('an authenticated attachment without the authentication script does not enter legacy compatibility', async () => {
+  const h = fixture({ decrypt: async () => { throw new Error('unsupported_algorithm'); } });
+  let marked = false;
+  h.state.backgroundMark = () => { marked = true; };
+  h.state.canDecryptMessagePayload = () => false;
+  const applied = await h.context.handlePrivateMessageReceived({
+    algorithm: 'HPKE-Auth-P256-HKDF-SHA256-AES256GCM',
+    conversation_id: 7, message_id: 105, sender_id: 2, file_id: 47, message_type: 'file',
+  }, { source: 'sync' });
+  assert.equal(applied, false);
+  assert.equal(marked, false);
+});
+
+test('the system-message type does not skip authentication of an encrypted history entry', async () => {
+  const algorithm = 'HPKE-Auth-P256-HKDF-SHA256-AES256GCM';
+  const h = fixture({
+    activeChatId: 7,
+    apiFetch: async () => ({
+      messages: [{ id: 106, algorithm, sender_id: 2, message_type: 'system', ciphertext: 'opaque' }],
+      has_next: false, page: 1,
+    }),
+    decrypt: async () => { throw new Error('sender_auth_failed'); },
+  });
+  h.state.iChatAuthenticatedE2EE = { algorithm };
+  vm.runInContext(functionSource('fetchMessages'), h.context);
+  assert.equal(await h.context.fetchMessages(7), true);
+  assert.equal(h.state.messages[0].text, 'Encrypted message');
+  assert.equal(h.state.messages[0].decryptError, true);
+  assert.equal(h.state.messages[0].isSystem, undefined);
 });
 
 test('missing E2EE modules also use a generic body and cannot advance sync as decrypted messages', async () => {

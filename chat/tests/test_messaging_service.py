@@ -92,6 +92,14 @@ class PrivateHttpIdempotencyTests(IdempotencyTestBase):
         self.assertEqual(self._message_count(), 1)
         self.assertEqual(self._unread(self.conv_ab, self.bob), 1)
 
+    def test_client_cannot_create_a_private_system_message(self):
+        payload = self._private_payload()
+        payload["message_type"] = "system"
+        response = self._post_private(self.conv_ab.pk, payload)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["error"], "invalid_payload")
+        self.assertEqual(self._message_count(), 0)
+
     def test_rotation_rejects_fresh_stale_send_but_allows_existing_retry(self):
         UserPublicKey.objects.create(user=self.bob, key_version=1)
         original = self._private_payload()
@@ -320,6 +328,14 @@ class GroupIdempotencyTests(IdempotencyTestBase):
 
     def _recipients(self, message_id):
         return GroupMessageRecipient.objects.filter(group_message_id=message_id)
+
+    def test_client_cannot_create_a_group_system_message(self):
+        payload = self._group_payload()
+        payload["message_type"] = "system"
+        response = self._post_group(payload)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["error"], "invalid_payload")
+        self.assertFalse(GroupMessageRecipient.objects.exists())
 
     def test_rotated_sender_gets_two_correctly_labelled_copies(self):
         UserPublicKey.objects.create(user=self.alice, key_version=1, is_active=False)

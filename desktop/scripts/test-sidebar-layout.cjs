@@ -217,16 +217,16 @@ async function assertLandscapeResponsive(width, height, theme) {
   }
   if (width < 1280) {
     assert.equal(m.rightPos, 'absolute', `right panel is overlay drawer at ${width}px`);
-    const expectedSidebar = width < 1024 ? Math.min(300, Math.round(width * 0.32)) : 336;
+    const expectedSidebar = width < 1024 ? Math.min(310, Math.round(width * 0.34)) : 368;
     assert.ok(Math.abs(m.sidebarWidth - expectedSidebar) <= 2, `sidebar width ${m.sidebarWidth} matches tier ${expectedSidebar} at ${width}px`);
     assert.ok(m.activeChatWidth >= width - m.sidebarWidth - 4, `overlay drawer does not crush center chat at ${width}px`);
   } else {
     assert.equal(m.rightPos, 'relative', `right panel is docked 3rd column at ${width}px`);
-    const expectedSidebar = width >= 1600 ? 368 : 344;
+    const expectedSidebar = width >= 1600 ? 400 : 390;
     const expectedRight = width >= 1600 ? 360 : width >= 1440 ? 344 : 328;
     assert.ok(Math.abs(m.sidebarWidth - expectedSidebar) <= 2, `sidebar width ${m.sidebarWidth} matches tier ${expectedSidebar} at ${width}px`);
     assert.ok(Math.abs(m.rightWidth - expectedRight) <= 2, `right width ${m.rightWidth} matches tier ${expectedRight} at ${width}px`);
-    assert.ok(m.activeChatWidth >= 540, `center chat stays spacious (${m.activeChatWidth}px) in 3-column mode at ${width}px`);
+    assert.ok(m.activeChatWidth >= 520, `center chat stays spacious (${m.activeChatWidth}px) in 3-column mode at ${width}px`);
   }
 }
 

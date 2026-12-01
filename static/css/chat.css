@@ -7470,9 +7470,9 @@ input:checked + .slider:before {
 
   .sidebar,
   #sidebar-container {
-    width: clamp(260px, min(var(--sidebar-user-width, 300px), 32vw), 308px) !important;
-    min-width: clamp(260px, min(var(--sidebar-user-width, 300px), 32vw), 308px) !important;
-    max-width: clamp(260px, min(var(--sidebar-user-width, 300px), 32vw), 308px) !important;
+    width: clamp(264px, min(var(--sidebar-user-width, 310px), 34vw), 328px) !important;
+    min-width: clamp(264px, min(var(--sidebar-user-width, 310px), 34vw), 328px) !important;
+    max-width: clamp(264px, min(var(--sidebar-user-width, 310px), 34vw), 328px) !important;
     padding: 10px 8px 10px 10px;
   }
 
@@ -7510,9 +7510,9 @@ input:checked + .slider:before {
 @media (min-width: 1024px) and (max-width: 1279px) {
   .sidebar,
   #sidebar-container {
-    width: clamp(280px, min(var(--sidebar-user-width, 336px), 30vw), 348px) !important;
-    min-width: clamp(280px, min(var(--sidebar-user-width, 336px), 30vw), 348px) !important;
-    max-width: clamp(280px, min(var(--sidebar-user-width, 336px), 30vw), 348px) !important;
+    width: clamp(280px, min(var(--sidebar-user-width, 368px), 33vw), 380px) !important;
+    min-width: clamp(280px, min(var(--sidebar-user-width, 368px), 33vw), 380px) !important;
+    max-width: clamp(280px, min(var(--sidebar-user-width, 368px), 33vw), 380px) !important;
     padding: 14px 10px 14px 14px;
   }
 
@@ -7532,9 +7532,9 @@ input:checked + .slider:before {
 
   .sidebar,
   #sidebar-container {
-    width: clamp(280px, var(--sidebar-user-width, 344px), 380px) !important;
-    min-width: clamp(280px, var(--sidebar-user-width, 344px), 380px) !important;
-    max-width: clamp(280px, var(--sidebar-user-width, 344px), 380px) !important;
+    width: clamp(280px, var(--sidebar-user-width, 390px), 420px) !important;
+    min-width: clamp(280px, var(--sidebar-user-width, 390px), 420px) !important;
+    max-width: clamp(280px, var(--sidebar-user-width, 390px), 420px) !important;
   }
 }
 
@@ -7556,9 +7556,9 @@ input:checked + .slider:before {
 
   .sidebar,
   #sidebar-container {
-    width: clamp(280px, var(--sidebar-user-width, 368px), 420px) !important;
-    min-width: clamp(280px, var(--sidebar-user-width, 368px), 420px) !important;
-    max-width: clamp(280px, var(--sidebar-user-width, 368px), 420px) !important;
+    width: clamp(280px, var(--sidebar-user-width, 400px), 440px) !important;
+    min-width: clamp(280px, var(--sidebar-user-width, 400px), 440px) !important;
+    max-width: clamp(280px, var(--sidebar-user-width, 400px), 440px) !important;
   }
 }
 

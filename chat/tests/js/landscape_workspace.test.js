@@ -160,50 +160,50 @@ function createResizerHarness({ width = 1440, includeHandle = true, rightCollaps
 test('setupSidebarResizer initializes width sync and resize listener even without #sidebar-resize-handle', () => {
   const h = createResizerHarness({ width: 1440, includeHandle: false });
   assert.equal(typeof h.sandbox.window.syncLandscapeSidebarWidth, 'function');
-  assert.equal(h.cssVars.get('--sidebar-user-width'), '344px');
-  assert.equal(h.cssVars.get('--sidebar-width'), '344px');
+  assert.equal(h.cssVars.get('--sidebar-user-width'), '390px');
+  assert.equal(h.cssVars.get('--sidebar-width'), '390px');
 
   h.resizeTo(900);
-  assert.equal(h.cssVars.get('--sidebar-user-width'), '288px');
+  assert.equal(h.cssVars.get('--sidebar-user-width'), '306px');
 
   h.resizeTo(1680);
-  assert.equal(h.cssVars.get('--sidebar-user-width'), '368px');
+  assert.equal(h.cssVars.get('--sidebar-user-width'), '400px');
 });
 
 test('setupSidebarResizer clamps across all 4 tiers without overwriting saved preference on resize', () => {
   const h = createResizerHarness({ width: 1700, includeHandle: true });
-  h.backingStore.set('ichat-sidebar-width', '410');
+  h.backingStore.set('ichat-sidebar-width', '430');
   h.sandbox.window.syncLandscapeSidebarWidth();
-  assert.equal(h.cssVars.get('--sidebar-user-width'), '410px');
+  assert.equal(h.cssVars.get('--sidebar-user-width'), '430px');
 
-  // Shrink to Tier 1 (900px): clamps live width to floor(900*0.32)=288 without clobbering saved 410
+  // Shrink to Tier 1 (900px): clamps live width to floor(900*0.34)=306 without clobbering saved 430
   h.resizeTo(900);
-  assert.equal(h.cssVars.get('--sidebar-user-width'), '288px');
-  assert.equal(h.backingStore.get('ichat-sidebar-width'), '410');
+  assert.equal(h.cssVars.get('--sidebar-user-width'), '306px');
+  assert.equal(h.backingStore.get('ichat-sidebar-width'), '430');
 
-  // Tier 2 (1100px): clamps to floor(1100*0.30)=330
+  // Tier 2 (1100px): clamps to floor(1100*0.33)=363
   h.resizeTo(1100);
-  assert.equal(h.cssVars.get('--sidebar-user-width'), '330px');
-  assert.equal(h.backingStore.get('ichat-sidebar-width'), '410');
+  assert.equal(h.cssVars.get('--sidebar-user-width'), '363px');
+  assert.equal(h.backingStore.get('ichat-sidebar-width'), '430');
 
-  // Tier 3 (1280px) with right panel docked: reserves 356 + 460 => max 380
+  // Tier 3 (1280px) with right panel docked: reserves 356 + 460 => max 420
   h.rightPanel.classList.remove('collapsed');
   h.resizeTo(1280);
-  assert.equal(h.cssVars.get('--sidebar-user-width'), '380px');
+  assert.equal(h.cssVars.get('--sidebar-user-width'), '420px');
 
-  // Restore to Tier 4 (1700px): restores user preference 410
+  // Restore to Tier 4 (1700px): restores user preference 430
   h.resizeTo(1700);
-  assert.equal(h.cssVars.get('--sidebar-user-width'), '410px');
+  assert.equal(h.cssVars.get('--sidebar-user-width'), '430px');
 });
 
 test('setupSidebarResizer handles pointer drag and saves clamped preference', () => {
   const h = createResizerHarness({ width: 1680, includeHandle: true });
-  h.sidebar._width = 368;
-  h.handle.dispatch('pointerdown', { clientX: 368, pointerId: 1, preventDefault() {} });
-  h.fireWin('pointermove', { clientX: 520 }); // attempts 520px -> clamped to 420px
+  h.sidebar._width = 400;
+  h.handle.dispatch('pointerdown', { clientX: 400, pointerId: 1, preventDefault() {} });
+  h.fireWin('pointermove', { clientX: 560 }); // attempts 560px -> clamped to 440px
   h.fireWin('pointerup', { pointerId: 1 });
-  assert.equal(h.cssVars.get('--sidebar-user-width'), '420px');
-  assert.equal(h.backingStore.get('ichat-sidebar-width'), '420');
+  assert.equal(h.cssVars.get('--sidebar-user-width'), '440px');
+  assert.equal(h.backingStore.get('ichat-sidebar-width'), '440');
 });
 
 test('setupSidebarResizer survives malformed or throwing localStorage across narrow extremes', () => {
@@ -212,13 +212,13 @@ test('setupSidebarResizer survives malformed or throwing localStorage across nar
     setItem() { throw new Error('QuotaExceededError'); },
   };
   const h = createResizerHarness({ width: 768, includeHandle: false, storage: throwingStorage });
-  assert.equal(h.cssVars.get('--sidebar-user-width'), '260px');
+  assert.equal(h.cssVars.get('--sidebar-user-width'), '264px');
 
   for (const badValue of ['', 'abc', 'NaN', 'Infinity', '-50', '100']) {
     const h2 = createResizerHarness({ width: 1260, includeHandle: false });
     h2.backingStore.set('ichat-sidebar-width', badValue);
     h2.sandbox.window.syncLandscapeSidebarWidth();
-    assert.equal(h2.cssVars.get('--sidebar-user-width'), '336px', `bad storage value ${JSON.stringify(badValue)}`);
+    assert.equal(h2.cssVars.get('--sidebar-user-width'), '368px', `bad storage value ${JSON.stringify(badValue)}`);
   }
 });
 

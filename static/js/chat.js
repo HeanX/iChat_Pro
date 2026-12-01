@@ -8013,28 +8013,28 @@ function setupSidebarResizer() {
   const getPreferredWidth = () => {
     const saved = readSavedSidebarWidth();
     if (saved !== null) return saved;
-    if (window.innerWidth >= 1600) return 368;
-    if (window.innerWidth >= 1280) return 344;
-    if (window.innerWidth >= 1024) return 336;
-    return 300;
+    if (window.innerWidth >= 1600) return 400;
+    if (window.innerWidth >= 1280) return 390;
+    if (window.innerWidth >= 1024) return 368;
+    return 310;
   };
 
   const clampWidth = (width) => {
     const vw = window.innerWidth;
-    if (vw < 768) return Math.min(Math.max(width, 280), 420);
+    if (vw < 768) return Math.min(Math.max(width, 280), 440);
     if (vw < 1024) {
-      const maxNarrow = Math.max(260, Math.min(308, Math.floor(vw * 0.32)));
-      return Math.min(Math.max(width, 260), maxNarrow);
+      const maxNarrow = Math.max(264, Math.min(328, Math.floor(vw * 0.34)));
+      return Math.min(Math.max(width, 264), maxNarrow);
     }
     if (vw < 1280) {
-      const maxMedium = Math.max(280, Math.min(348, Math.floor(vw * 0.30)));
+      const maxMedium = Math.max(280, Math.min(380, Math.floor(vw * 0.33)));
       return Math.min(Math.max(width, 280), maxMedium);
     }
     const rightPanel = document.getElementById("right-panel");
     const isRightDocked = Boolean(rightPanel && !rightPanel.classList.contains("collapsed"));
     const rightReserve = isRightDocked ? (vw >= 1600 ? 388 : vw >= 1440 ? 372 : 356) : 0;
     const minCenter = 460;
-    const maxAllowed = vw >= 1600 ? 420 : 380;
+    const maxAllowed = vw >= 1600 ? 440 : 420;
     const maxByViewport = Math.max(280, vw - minCenter - rightReserve);
     return Math.min(Math.max(width, 280), Math.min(maxAllowed, maxByViewport));
   };

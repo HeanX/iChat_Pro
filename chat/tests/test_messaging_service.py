@@ -685,33 +685,36 @@ class GroupIdempotencyTests(IdempotencyTestBase):
         for user in (self.carol, self.bob):
             ConversationMember.objects.create(conversation=target, user=user)
         forwarder = Client()
-        forwarder.force_login(self.carol)
         reader = Client()
         reader.force_login(self.bob)
         url = f"/api/files/{file.pk}/"
         first = reader.get(url).json()["encrypted_file_key"]
 
-        def forward_to_bob(version):
+        def forward_to_bob(author, destination, version):
+            forwarder.force_login(author)
             payload = _with_authenticated_envelopes(self._private_payload(
-                conversation_id=target.pk, receiver_id=self.bob.pk, client_message_id=f"forward-version-{version}",
+                conversation_id=destination.pk, receiver_id=self.bob.pk,
+                client_message_id=f"forward-{author.pk}-version-{version}",
             ))
             payload.update(
                 message_type="file", file_id=file.pk, peer_id=self.bob.pk, receiver_key_version=version,
                 original_conversation_id=self.group.pk, original_message_id=sent.json()["message_id"],
                 file_keys=[
-                    _authenticated_file_key(self.carol, "forwarder"),
+                    _authenticated_file_key(author, "forwarder"),
                     _authenticated_file_key(self.bob, f"private:{version}", receiver_version=version),
                 ],
             )
-            return forwarder.post(f"/api/conversations/{target.pk}/messages/forward/", payload, content_type="application/json")
+            return forwarder.post(
+                f"/api/conversations/{destination.pk}/messages/forward/", payload, content_type="application/json",
+            )
 
-        forwarded = forward_to_bob(1)
+        forwarded = forward_to_bob(self.carol, target, 1)
         self.assertEqual(forwarded.status_code, 201, forwarded.content)
         self.assertEqual(reader.get(url).json()["encrypted_file_key"], first)
         UserPublicKey.objects.filter(user=self.bob).update(is_active=False)
         UserPublicKey.objects.create(user=self.bob, key_version=2)
 
-        forwarded = forward_to_bob(2)
+        forwarded = forward_to_bob(self.carol, target, 2)
         self.assertEqual(forwarded.status_code, 201, forwarded.content)
         envelope = reader.get(url).json()["encrypted_file_key"]
         copies = envelope.pop("recipient_copies")
@@ -721,6 +724,12 @@ class GroupIdempotencyTests(IdempotencyTestBase):
 
         self.carol.delete()
         self.assertEqual(reader.get(url).json()["encrypted_file_key"], first)
+
+        repaired = forward_to_bob(self.alice, self.conv_ab, 2)
+        self.assertEqual(repaired.status_code, 201, repaired.content)
+        envelope = reader.get(url).json()["encrypted_file_key"]
+        self.assertEqual((envelope["sender_id"], envelope["receiver_key_version"]), (self.alice.pk, 2))
+        self.assertEqual(envelope["recipient_copies"], [first])
 
     def test_group_replay_after_membership_change(self):
         """R-02: an ACK-lost retry replays even after the membership changed."""

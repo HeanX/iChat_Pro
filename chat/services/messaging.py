@@ -561,7 +561,7 @@ def file_key_envelope(file, holder_id):
     keys = EncryptedFileKey.objects.filter(file=file, holder_id=holder_id).exclude(
         algorithm=authenticated_message_algorithm, sender__isnull=True,
     ).order_by(
-        Case(When(algorithm=private_message_algorithm, then=0), default=1), "pk",
+        Case(When(algorithm=private_message_algorithm, then=0), default=1), "created_at", "pk",
     )
     by_issuer = {}
     for key in keys:
@@ -597,21 +597,27 @@ def _write_pending_file_keys(file, pending, sender_id):
     # An existing wrap belongs to its original issuer. A forward can grant
     # access to a new holder or receiver version without changing that wrap.
     for fk in pending:
-        EncryptedFileKey.objects.get_or_create(
+        values = {
+            "sender_id": sender_id,
+            "encrypted_file_key": fk["encrypted_file_key"],
+            "nonce": fk["nonce"],
+            "auth_tag": fk["auth_tag"],
+            "sender_key_version": fk["sender_key_version"],
+            "membership_version": fk["membership_version"],
+            "sender_ephemeral_public_key": fk["sender_ephemeral_public_key"],
+        }
+        wrap, created = EncryptedFileKey.objects.get_or_create(
             file=file,
             holder_id=fk["holder_id"],
             receiver_key_version=fk["receiver_key_version"] or 0,
             algorithm=fk["algorithm"],
-            defaults={
-                "sender_id": sender_id,
-                "encrypted_file_key": fk["encrypted_file_key"],
-                "nonce": fk["nonce"],
-                "auth_tag": fk["auth_tag"],
-                "sender_key_version": fk["sender_key_version"],
-                "membership_version": fk["membership_version"],
-                "sender_ephemeral_public_key": fk["sender_ephemeral_public_key"],
-            },
+            defaults=values,
         )
+        if not created and wrap.algorithm == authenticated_message_algorithm and wrap.sender_id is None:
+            # The deleted issuer's slot can carry a fresh authorized grant.
+            EncryptedFileKey.objects.filter(pk=wrap.pk, sender__isnull=True).update(
+                **values, created_at=timezone.now(),
+            )
 
 
 def _replay_or_conflict(existing, incoming_digest, stored_payload):

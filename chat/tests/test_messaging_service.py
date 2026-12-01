@@ -22,12 +22,15 @@ from django.test import Client, TestCase, TransactionTestCase
 
 from accounts.models import UserPublicKey
 from chat.consumers import ChatConsumer
-from chat.models import Conversation, ConversationMember, EncryptedFile, EncryptedFileKey, GroupMessageRecipient
+from chat.models import (
+    Conversation, ConversationMember, EncryptedFile, EncryptedFileKey, EncryptedMessage, GroupMessageRecipient,
+)
 from chat.tests.fixtures import wrapped_file_key_fixture
 from ichat_pro.asgi import application
 
 B64_12 = "AAAAAAAAAAAAAAAA"  # 12 bytes
 B64_16 = "AAAAAAAAAAAAAAAAAAAAAA=="  # 16 bytes
+NONCANONICAL_TAG = B64_16[:-3] + "B=="  # Same bytes, with nonzero unused padding bits.
 CT = "Y2lwaGVydGV4dA=="
 HPKE = "HPKE-Auth-P256-HKDF-SHA256-AES256GCM"
 P256_ENCAPSULATION = base64.b64encode(bytes.fromhex(
@@ -99,8 +102,6 @@ class IdempotencyTestBase(TestCase):
         return ConversationMember.objects.get(conversation=conversation, user=user).unread_count
 
     def _message_count(self):
-        from chat.models import EncryptedMessage
-
         return EncryptedMessage.objects.count()
 
 
@@ -114,6 +115,16 @@ class PrivateHttpIdempotencyTests(IdempotencyTestBase):
         )
         payload = _with_authenticated_envelopes(self._private_payload(client_message_id="standard-private-file"))
         payload.update(message_type="file", file_id=file.pk)
+        client = Client()
+        client.force_login(self.alice)
+        invalid = client.post(
+            f"/api/files/{file.pk}/messages/",
+            {**payload, "conversation_type": "single", "sender_key_version": None},
+            content_type="application/json",
+        )
+        self.assertEqual(invalid.status_code, 400, invalid.content)
+        self.assertEqual(invalid.json()["error"], "invalid_payload")
+
         missing = self._post_private(self.conv_ab.pk, payload)
         self.assertEqual(missing.status_code, 400, missing.content)
         self.assertEqual(missing.json()["error"], "invalid_file_metadata")
@@ -128,15 +139,39 @@ class PrivateHttpIdempotencyTests(IdempotencyTestBase):
         self.assertEqual(replay.status_code, 200, replay.content)
         self.assertEqual(replay.json()["message_id"], created.json()["message_id"])
 
-    def test_authenticated_message_rejects_the_wrong_point_prefix(self):
+    def test_authenticated_message_rejects_invalid_p256_points(self):
         payload = _with_authenticated_envelopes(self._private_payload(client_message_id="bad-point-prefix"))
         point = base64.b64decode(P256_ENCAPSULATION)
-        payload["sender_ephemeral_public_key"] = base64.b64encode(b"\x00" + point[1:]).decode()
-        response = self._post_private(self.conv_ab.pk, payload)
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["error"], "invalid_payload")
-        self.assertIn("uncompressed P-256 point", response.json()["detail"])
+        for malformed, detail in (
+            (b"\x00" + point[1:], "uncompressed P-256 point"),
+            (b"\x04" + bytes(64), "valid P-256 point"),
+        ):
+            with self.subTest(detail=detail):
+                payload["sender_ephemeral_public_key"] = base64.b64encode(malformed).decode()
+                response = self._post_private(self.conv_ab.pk, payload)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["error"], "invalid_payload")
+                self.assertIn(detail, response.json()["detail"])
         self.assertEqual(self._message_count(), 0)
+
+    def test_new_authenticated_encodings_are_canonical_and_history_can_replay(self):
+        for user in (self.alice, self.bob):
+            UserPublicKey.objects.create(user=user, key_version=1)
+        valid = _with_authenticated_envelopes(self._private_payload(client_message_id="hpke-encoding"))
+        historical = {**valid, "auth_tag": NONCANONICAL_TAG}
+        rejected = self._post_private(self.conv_ab.pk, historical)
+        self.assertEqual(rejected.status_code, 400, rejected.content)
+        self.assertIn("canonical Base64", rejected.json()["detail"])
+        self.assertEqual(self._message_count(), 0)
+
+        created = self._post_private(self.conv_ab.pk, valid)
+        self.assertEqual(created.status_code, 201, created.content)
+        message_id = created.json()["message_id"]
+        EncryptedMessage.objects.filter(pk=message_id).update(auth_tag=NONCANONICAL_TAG)
+        replay = self._post_private(self.conv_ab.pk, historical)
+        self.assertEqual(replay.status_code, 200, replay.content)
+        self.assertEqual(replay.json()["message_id"], message_id)
+        self.assertEqual(self._message_count(), 1)
 
     def test_replay_returns_same_message_without_double_unread(self):
         first = self._post_private(self.conv_ab.pk, self._private_payload())
@@ -549,10 +584,10 @@ class GroupIdempotencyTests(IdempotencyTestBase):
             broadcast = get_channel_layer.return_value.group_send = AsyncMock()
             response = client.post(url, payload, content_type="application/json")
         self.assertEqual(response.status_code, 201, response.content)
-        self.assertCountEqual(
-            [call.args[0] for call in broadcast.await_args_list],
-            [f"user_{self.bob.pk}", f"user_{self.carol.pk}"],
-        )
+        echoes = {call.args[1]["data"]["receiver_id"]: call.args[1]["data"] for call in broadcast.await_args_list}
+        self.assertEqual(set(echoes), {self.alice.pk, self.bob.pk, self.carol.pk})
+        self.assertEqual(echoes[self.alice.pk]["client_message_id"], payload["client_message_id"])
+        self.assertNotIn("client_message_id", echoes[self.bob.pk])
         stored.receiver_key_version = 3
         stored.save(update_fields=["receiver_key_version"])
         client.force_login(self.bob)
@@ -590,10 +625,15 @@ class GroupIdempotencyTests(IdempotencyTestBase):
         payload["file_keys"].append(
             _authenticated_file_key(self.alice, "alice-device", receiver_version=2, membership_version=1),
         )
-        duplicate = {**payload, "file_keys": [*payload["file_keys"], payload["file_keys"][0]]}
-        rejected = client.post(url, duplicate, content_type="application/json")
-        self.assertEqual(rejected.status_code, 400, rejected.content)
-        self.assertEqual(rejected.json()["error"], "invalid_file_metadata")
+        keys = payload["file_keys"]
+        for invalid_keys, code in (
+            ([*keys, keys[0]], "invalid_file_metadata"),
+            ([{**keys[0], "auth_tag": NONCANONICAL_TAG}, *keys[1:]], "invalid_payload"),
+        ):
+            with self.subTest(code=code):
+                rejected = client.post(url, {**payload, "file_keys": invalid_keys}, content_type="application/json")
+                self.assertEqual(rejected.status_code, 400, rejected.content)
+                self.assertEqual(rejected.json()["error"], code)
         self.assertFalse(EncryptedFileKey.objects.filter(file=file).exists())
 
         response = client.post(url, payload, content_type="application/json")
@@ -678,6 +718,9 @@ class GroupIdempotencyTests(IdempotencyTestBase):
         self.assertEqual(envelope, first)
         self.assertEqual((copies[0]["sender_id"], copies[0]["receiver_key_version"]), (self.carol.pk, 2))
         self.assertEqual(EncryptedFileKey.objects.filter(file=file, holder=self.bob, algorithm=HPKE).count(), 2)
+
+        self.carol.delete()
+        self.assertEqual(reader.get(url).json()["encrypted_file_key"], first)
 
     def test_group_replay_after_membership_change(self):
         """R-02: an ACK-lost retry replays even after the membership changed."""

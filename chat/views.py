@@ -15,7 +15,7 @@ from django.core.cache import cache
 from django.core.paginator import Paginator
 from django.db import IntegrityError, OperationalError, transaction
 from django.db.models import F, Q
-from django.http import FileResponse, HttpResponse, JsonResponse
+from django.http import FileResponse, HttpResponse, JsonResponse, RawPostDataException
 from django.http.multipartparser import MultiPartParser, MultiPartParserError
 from django.shortcuts import render
 from django.utils import timezone
@@ -751,15 +751,10 @@ def read_conversation_view(request, conversation_id):
         if not member:
             return JsonResponse({'error': 'Conversation not found or not a member.'}, status=404)
 
-        body = request.body
-        if request.content_type == 'multipart/form-data':
-            boundary = request.content_params.get('boundary')
-            # An empty form is a closing delimiter with no fields.
-            if boundary and body.removesuffix(b'\r\n') == f'--{boundary}--'.encode():
-                body = b''
         try:
+            body = request.body
             payload = json.loads(body) if body else {}
-        except (json.JSONDecodeError, UnicodeDecodeError):
+        except (json.JSONDecodeError, UnicodeDecodeError, RawPostDataException):
             return JsonResponse({'error': 'invalid_payload'}, status=400)
         if not isinstance(payload, dict):
             return JsonResponse({'error': 'invalid_payload'}, status=400)
@@ -3968,17 +3963,8 @@ def send_file_message_view(request, file_id):
         except (TypeError, ValueError):
             return JsonResponse({'error': 'invalid_file_metadata', 'detail': 'reply_to_message_id must be an integer.'}, status=400)
 
-    # ── Create message ── (wrapped file_keys are normalized, validated
-    # against the CURRENT members and persisted by the messaging service on
-    # the created path only — replays and rejections never touch key material)    # ── Create message ──
+    # The messaging service validates and stores file keys for new messages.
     if conversation_type == 'single':
-        ciphertext = str(data.get('ciphertext', ''))
-        nonce = str(data.get('nonce', ''))
-        auth_tag = str(data.get('auth_tag', ''))
-        algorithm = str(data.get('algorithm', 'AES-256-GCM'))
-        sender_key_version = int(data.get('sender_key_version', 0)) or None
-        receiver_key_version = int(data.get('receiver_key_version', 0)) or None
-
         try:
             receiver_id = int(data.get('receiver_id', 0))
         except (TypeError, ValueError):
@@ -4063,10 +4049,9 @@ def send_file_message_view(request, file_id):
         group_msg = result.message
 
         if result.created:
+            # Legacy uploads render the sender's attachment card from this event.
             channel_layer = get_channel_layer()
             for recipient in GroupMessageRecipient.objects.filter(group_message=group_msg):
-                if not _should_push_http_group_copy(recipient.receiver_id, request.user.pk, recipient.algorithm):
-                    continue
                 file_obj = _build_file_sub_object(ef, recipient.receiver_id)
                 recipient_data = _serialize_file_group_recipient(group_msg, recipient, file_obj)
                 async_to_sync(channel_layer.group_send)(
@@ -4181,7 +4166,7 @@ def _serialize_file_group_recipient(group_msg, recipient, file_obj):
         'status': recipient.status,
         'created_at': recipient.created_at.isoformat(),
     }
-    if recipient.receiver_id == sender.pk and recipient.algorithm == messaging.authenticated_message_algorithm:
+    if recipient.receiver_id == sender.pk:
         payload['client_message_id'] = group_msg.client_message_id
     return payload
 

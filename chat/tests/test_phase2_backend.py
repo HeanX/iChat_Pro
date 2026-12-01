@@ -202,7 +202,7 @@ class ConversationManagementAPITests(TestCase):
         self.assertIsNotNone(resp.json()['cleared_at'])
 
     def test_read_conversation(self):
-        resp = self.client.post(f'/api/conversations/{self.conv.id}/read/')
+        resp = self.client.generic('POST', f'/api/conversations/{self.conv.id}/read/')
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json()['unread_count'], 0)
 
@@ -243,11 +243,30 @@ class ConversationManagementAPITests(TestCase):
         self.member.unread_count = 2
         self.member.save(update_fields=['unread_count'])
         with patch('chat.views.Conversation.objects.select_for_update', side_effect=OperationalError):
-            response = self.client.post(f'/api/conversations/{self.conv.id}/read/')
+            response = self.client.generic('POST', f'/api/conversations/{self.conv.id}/read/')
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.json()['error'], 'storage_unavailable')
         self.member.refresh_from_db()
         self.assertEqual(self.member.unread_count, 2)
+
+    def test_read_snapshot_rejects_consumed_multipart_with_csrf_enabled(self):
+        self.member.unread_count = 2
+        self.member.save(update_fields=['unread_count'])
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.u1)
+        self.assertEqual(client.get('/').status_code, 200)
+        csrf_token = client.cookies[settings.CSRF_COOKIE_NAME].value
+        url = f'/api/conversations/{self.conv.id}/read/'
+
+        response = client.post(url, {'through_message_id': 1}, HTTP_X_CSRFTOKEN=csrf_token)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()['error'], 'invalid_payload')
+        self.member.refresh_from_db()
+        self.assertEqual(self.member.unread_count, 2)
+
+        response = client.generic('POST', url, HTTP_X_CSRFTOKEN=csrf_token)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['unread_count'], 0)
 
     def test_group_sidebar_and_read_choose_the_same_latest_message_on_a_timestamp_tie(self):
         group = _create_group(self.u1)

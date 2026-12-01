@@ -25,6 +25,7 @@ import hashlib
 import json
 from dataclasses import dataclass
 
+from cryptography.hazmat.primitives.asymmetric import ec
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.db.models import Case, F, When
@@ -64,11 +65,21 @@ max_group_active_members = 50
 
 def _validate_ephemeral_key(envelope, algorithm, *, required=False):
     if algorithm == authenticated_message_algorithm:
-        point = require_base64(envelope, "sender_ephemeral_public_key", decoded_length=65)
-        if point[0] != 4:
-            raise PayloadError("invalid_payload", "sender_ephemeral_public_key must be an uncompressed P-256 point.")
+        require_base64(envelope, "sender_ephemeral_public_key", decoded_length=65)
     elif required or envelope.get("sender_ephemeral_public_key") is not None:
         require_base64(envelope, "sender_ephemeral_public_key", max_decoded_length=256)
+
+
+def _validate_authenticated_encoding(envelope, ciphertext_field="ciphertext"):
+    for field in (ciphertext_field, "nonce", "auth_tag"):
+        require_base64(envelope, field, canonical=True)
+    point = require_base64(envelope, "sender_ephemeral_public_key", decoded_length=65, canonical=True)
+    if point[0] != 4:
+        raise PayloadError("invalid_payload", "sender_ephemeral_public_key must be an uncompressed P-256 point.")
+    try:
+        ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), point)
+    except ValueError as error:
+        raise PayloadError("invalid_payload", "sender_ephemeral_public_key must be a valid P-256 point.") from error
 
 
 def validate_private_message(data):
@@ -209,7 +220,7 @@ def require_positive_integer(data, field):
     return value
 
 
-def require_base64(data, field, *, decoded_length=None, max_decoded_length=None):
+def require_base64(data, field, *, decoded_length=None, max_decoded_length=None, canonical=False):
     value = data.get(field)
     if not isinstance(value, str) or not value:
         raise PayloadError("invalid_payload", f"{field} must be Base64 text.")
@@ -221,6 +232,8 @@ def require_base64(data, field, *, decoded_length=None, max_decoded_length=None)
         raise PayloadError("invalid_payload", f"{field} has invalid length.")
     if max_decoded_length is not None and len(decoded) > max_decoded_length:
         raise PayloadError("invalid_payload", f"{field} exceeds maximum length.")
+    if canonical and base64.b64encode(decoded).decode("ascii") != value:
+        raise PayloadError("invalid_payload", f"{field} must be canonical Base64 text.")
     return decoded
 
 
@@ -419,6 +432,7 @@ def normalize_pending_file_keys(raw):
         if algorithm == authenticated_message_algorithm:
             if sender_version is None or receiver_version is None:
                 raise PayloadError("invalid_file_metadata", "Authenticated file keys require both key versions.")
+            _validate_authenticated_encoding(fk, "encrypted_file_key")
             slot = (holder_id, receiver_version, algorithm)
         else:
             slot = (holder_id, None, algorithm)
@@ -544,14 +558,16 @@ def _validate_file_key_versions(file_id, pending, sender_id, data, receiver_vers
 
 def file_key_envelope(file, holder_id):
     """Project a holder's wraps, keeping the legacy AES entry point."""
-    keys = EncryptedFileKey.objects.filter(file=file, holder_id=holder_id).order_by(
+    keys = EncryptedFileKey.objects.filter(file=file, holder_id=holder_id).exclude(
+        algorithm=authenticated_message_algorithm, sender__isnull=True,
+    ).order_by(
         Case(When(algorithm=private_message_algorithm, then=0), default=1), "pk",
     )
     by_issuer = {}
     for key in keys:
         # A later authenticated issuer can add a version without displacing
         # the earlier issuer's copies on devices that can still use them.
-        issuer = (key.sender_id or file.owner_id) if key.algorithm == authenticated_message_algorithm else None
+        issuer = key.sender_id if key.algorithm == authenticated_message_algorithm else None
         by_issuer.setdefault((key.algorithm, issuer), []).append(key)
 
     envelopes = [
@@ -671,6 +687,9 @@ def send_private_message(sender_id, data, *, enforce_file_conversation=True, pen
         # 4. new-message-only checks and insert
         if data["message_type"] == EncryptedMessage.MessageType.SYSTEM:
             raise PayloadError("invalid_payload", "System messages are reserved for the server.")
+        if data["algorithm"] == authenticated_message_algorithm:
+            _validate_authenticated_encoding(data)
+            _validate_authenticated_encoding(data["sender_copy"])
         pending_keys = _new_message_file_keys(
             data, payload.get("file_keys") if pending_file_keys is None else pending_file_keys,
         )
@@ -819,6 +838,10 @@ def send_group_message(sender_id, data, *, enforce_file_conversation=True, pendi
 
         if data["message_type"] == GroupMessage.MessageType.SYSTEM:
             raise PayloadError("invalid_payload", "System messages are reserved for the server.")
+        if data["algorithm"] == authenticated_message_algorithm:
+            for recipient in data["recipients"]:
+                _validate_authenticated_encoding(recipient)
+            _validate_authenticated_encoding(data["sender_copy"])
         pending_keys = _new_message_file_keys(
             data, payload.get("file_keys") if pending_file_keys is None else pending_file_keys,
         )

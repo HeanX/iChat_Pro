@@ -6709,6 +6709,9 @@ function setupEventListeners() {
     const rightDetailsPanel = document.getElementById("right-panel");
     if (!rightDetailsPanel) return;
     rightDetailsPanel.classList.toggle("collapsed");
+    if (typeof window.syncLandscapeSidebarWidth === "function") {
+      window.syncLandscapeSidebarWidth();
+    }
     if (window.lucide) {
       window.lucide.createIcons();
     }
@@ -6788,6 +6791,20 @@ function setupEventListeners() {
         closeContactsFab();
       }
     }
+    // 5. Collapse overlay right panel on outside click in narrow/medium landscape (768px–1279px)
+    if (window.innerWidth >= 768 && window.innerWidth < 1280) {
+      const rightPanel = document.getElementById("right-panel");
+      if (rightPanel && !rightPanel.classList.contains("collapsed")) {
+        const clickedInsidePanel = rightPanel.contains(e.target);
+        const clickedHeaderTrigger =
+          e.target.closest("#chat-header-details") ||
+          e.target.closest("#chat-header-info-btn") ||
+          e.target.closest("[data-ichat-onclick*='toggleAiRightPanel']");
+        if (!clickedInsidePanel && !clickedHeaderTrigger) {
+          rightPanel.classList.add("collapsed");
+        }
+      }
+    }
   });
 
   // Handle ESC key press to close dropdowns and modals
@@ -6830,6 +6847,12 @@ function setupEventListeners() {
       closeBlockedUsersList();
       closePrivacyConfirmModal();
       closeContactsFab();
+      if (window.innerWidth >= 768 && window.innerWidth < 1280) {
+        const rightPanel = document.getElementById("right-panel");
+        if (rightPanel && !rightPanel.classList.contains("collapsed")) {
+          rightPanel.classList.add("collapsed");
+        }
+      }
     }
   });
 
@@ -6848,6 +6871,7 @@ function setupEventListeners() {
       const m = document.getElementById("contacts-modal");
       if (m) { m.classList.remove("flex"); m.classList.add("hidden"); }
     }],
+    ["privacy-blocked-modal", () => closeBlockedUsersList()],
   ].forEach(([modalId, closeFn]) => {
     const modalEl = document.getElementById(modalId);
     if (modalEl) {
@@ -7956,9 +7980,33 @@ function setupSidebarResizer() {
   let latestWidth = 0;
   let animationFrame = null;
 
+  const getPreferredWidth = () => {
+    const saved = Number(localStorage.getItem("ichat-sidebar-width"));
+    if (Number.isFinite(saved) && saved >= 260) return saved;
+    if (window.innerWidth >= 1600) return 368;
+    if (window.innerWidth >= 1280) return 344;
+    if (window.innerWidth >= 1024) return 336;
+    return 300;
+  };
+
   const clampWidth = (width) => {
-    const maxByViewport = Math.max(440, window.innerWidth - 440);
-    return Math.min(Math.max(width, 280), Math.min(440, maxByViewport));
+    const vw = window.innerWidth;
+    if (vw < 768) return Math.min(Math.max(width, 280), 420);
+    if (vw < 1024) {
+      const maxNarrow = Math.max(260, Math.min(308, Math.floor(vw * 0.34)));
+      return Math.min(Math.max(width, 260), maxNarrow);
+    }
+    if (vw < 1280) {
+      const maxMedium = Math.max(280, Math.min(348, Math.floor(vw * 0.32)));
+      return Math.min(Math.max(width, 280), maxMedium);
+    }
+    const rightPanel = document.getElementById("right-panel");
+    const isRightDocked = Boolean(rightPanel && !rightPanel.classList.contains("collapsed"));
+    const rightReserve = isRightDocked ? (vw >= 1600 ? 388 : vw >= 1440 ? 372 : 356) : 0;
+    const minCenter = 460;
+    const maxAllowed = vw >= 1600 ? 420 : 380;
+    const maxByViewport = Math.max(280, vw - minCenter - rightReserve);
+    return Math.min(Math.max(width, 280), Math.min(maxAllowed, maxByViewport));
   };
 
   const applyWidth = (width) => {
@@ -7968,8 +8016,15 @@ function setupSidebarResizer() {
     return nextWidth;
   };
 
+  window.syncLandscapeSidebarWidth = () => {
+    if (window.innerWidth < 768) return;
+    applyWidth(getPreferredWidth());
+  };
+
   const savedWidth = Number(localStorage.getItem("ichat-sidebar-width"));
-  if (Number.isFinite(savedWidth) && savedWidth >= 280) applyWidth(savedWidth);
+  if (Number.isFinite(savedWidth) && savedWidth >= 260) {
+    applyWidth(savedWidth);
+  }
 
   const onPointerMove = (event) => {
     latestWidth = startWidth + event.clientX - startX;
@@ -8010,9 +8065,8 @@ function setupSidebarResizer() {
   });
 
   window.addEventListener("resize", () => {
-    const currentWidth = sidebar.getBoundingClientRect().width;
-    const nextWidth = applyWidth(currentWidth);
-    localStorage.setItem("ichat-sidebar-width", String(nextWidth));
+    if (window.innerWidth < 768) return;
+    applyWidth(getPreferredWidth());
   });
 }
 

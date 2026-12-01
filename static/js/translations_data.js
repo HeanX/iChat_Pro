@@ -395,7 +395,8 @@
       birthday_privacy_link: "Choose who can see your birthday in Settings >",
       qr_scan_to_add: "Scan to add contact",
       qr_copy_btn: "Copy QR Code",
-      qr_copied_feedback: "QR code copied to clipboard"
+      qr_copied_feedback: "QR code copied to clipboard",
+      search_short_placeholder: "Search"
     },
     zh: {
       general_settings: "通用设置",
@@ -792,7 +793,8 @@
       birthday_privacy_link: "在设置中选择谁可以看到你的生日 >",
       qr_scan_to_add: "扫码添加联系人",
       qr_copy_btn: "复制二维码链接",
-      qr_copied_feedback: "已复制二维码链接到剪贴板"
+      qr_copied_feedback: "已复制二维码链接到剪贴板",
+      search_short_placeholder: "搜索"
     },
     'zh-TW': {
       general_settings: "一般設定",
@@ -1189,7 +1191,8 @@
       birthday_privacy_link: "在設定中選擇誰可以看到你的生日 >",
       qr_scan_to_add: "掃碼新增聯絡人",
       qr_copy_btn: "複製 QR 碼連結",
-      qr_copied_feedback: "已複製 QR 碼連結至剪貼簿"
+      qr_copied_feedback: "已複製 QR 碼連結至剪貼簿",
+      search_short_placeholder: "搜尋"
     },
     ja: {
       general_settings: "一般設定",
@@ -1586,7 +1589,8 @@
       birthday_privacy_link: "設定で誕生日の公開範囲を選択 >",
       qr_scan_to_add: "スキャンして連絡先を追加",
       qr_copy_btn: "QR リンクをコピー",
-      qr_copied_feedback: "QR リンクをクリップボードにコピーしました"
+      qr_copied_feedback: "QR リンクをクリップボードにコピーしました",
+      search_short_placeholder: "検索"
     }
   };
 

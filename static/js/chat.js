@@ -7479,9 +7479,11 @@ function performSearch() {
 
   // Show loading
   var emptyState = document.getElementById('search-empty-state');
+  var resultsCard = document.getElementById('search-results-card');
   var resultsContent = document.getElementById('search-results-content');
   var loading = document.getElementById('search-loading');
   if (emptyState) emptyState.classList.add('hidden');
+  if (resultsCard) resultsCard.classList.add('hidden');
   if (resultsContent) resultsContent.classList.add('hidden');
   if (loading) loading.classList.remove('hidden');
 
@@ -7511,17 +7513,22 @@ function performSearch() {
 
 function renderSearchResults(data, query) {
   var emptyState = document.getElementById('search-empty-state');
+  var resultsCard = document.getElementById('search-results-card');
+  var headerLabel = document.getElementById('search-results-header-label');
   var resultsContent = document.getElementById('search-results-content');
   if (!resultsContent) return;
 
   resultsContent.innerHTML = '';
   var hasContent = false;
+  var firstGroupTitle = '';
 
   // Group: Contacts
   var contacts = (data.results && data.results.contacts) ? data.results.contacts : [];
   if (contacts.length > 0) {
     hasContent = true;
-    resultsContent.appendChild(createResultGroupLabel('Contacts'));
+    var contactsLabel = _t4('Contacts', '联系人', '聯絡人', '連絡先');
+    if (!firstGroupTitle) firstGroupTitle = contactsLabel;
+    resultsContent.appendChild(createResultGroupLabel(contactsLabel));
     contacts.forEach(function(c) {
       resultsContent.appendChild(createSearchResultItem({
         initials: (c.username || '?')[0].toUpperCase(),
@@ -7572,7 +7579,9 @@ function renderSearchResults(data, query) {
   var groups = (data.results && data.results.groups) ? data.results.groups : [];
   if (groups.length > 0) {
     hasContent = true;
-    resultsContent.appendChild(createResultGroupLabel('Groups'));
+    var groupsLabel = _t4('Groups', '群组', '群組', 'グループ');
+    if (!firstGroupTitle) firstGroupTitle = groupsLabel;
+    resultsContent.appendChild(createResultGroupLabel(groupsLabel));
     groups.forEach(function(g) {
       resultsContent.appendChild(createSearchResultItem({
         initials: (g.name || 'G')[0].toUpperCase(),
@@ -7603,7 +7612,9 @@ function renderSearchResults(data, query) {
   var conversations_ = (data.results && data.results.conversations) ? data.results.conversations : [];
   if (conversations_.length > 0) {
     hasContent = true;
-    resultsContent.appendChild(createResultGroupLabel('Conversations'));
+    var convsLabel = _t4('Messages & Chats', '聊天', '聊天', 'チャット');
+    if (!firstGroupTitle) firstGroupTitle = convsLabel;
+    resultsContent.appendChild(createResultGroupLabel(convsLabel));
     conversations_.forEach(function(conv) {
       resultsContent.appendChild(createSearchResultItem({
         initials: (conv.peer_display_name || conv.peer_username || '?')[0].toUpperCase(),
@@ -7623,6 +7634,7 @@ function renderSearchResults(data, query) {
 
   if (!hasContent) {
     if (emptyState) emptyState.classList.remove('hidden');
+    if (resultsCard) resultsCard.classList.add('hidden');
     resultsContent.classList.add('hidden');
     var emptyP = emptyState ? emptyState.querySelector('p') : null;
     if (emptyP) emptyP.textContent = _t4(
@@ -7632,7 +7644,9 @@ function renderSearchResults(data, query) {
       '"' + query + '" の検索結果はありません'
     );
   } else {
+    if (headerLabel && firstGroupTitle) headerLabel.textContent = firstGroupTitle;
     if (emptyState) emptyState.classList.add('hidden');
+    if (resultsCard) resultsCard.classList.remove('hidden');
     resultsContent.classList.remove('hidden');
   }
 }
@@ -7667,31 +7681,38 @@ function createSearchResultItem(opts) {
 
 function showSearchEmpty() {
   var emptyState = document.getElementById('search-empty-state');
+  var resultsCard = document.getElementById('search-results-card');
   var resultsContent = document.getElementById('search-results-content');
   var loading = document.getElementById('search-loading');
   if (emptyState) {
     emptyState.classList.remove('hidden');
     var p = emptyState.querySelector('p');
-    if (p) p.textContent = currentLanguage === 'zh'
-      ? '搜索聊天、联系人和消息'
-      : 'Search for chats, contacts, and messages';
+    if (p) p.textContent = _t4(
+      'Search for chats, contacts, and messages',
+      '搜索聊天、联系人和消息',
+      '搜尋聊天、聯絡人與訊息',
+      'チャット、連絡先、メッセージを検索'
+    );
   }
+  if (resultsCard) resultsCard.classList.add('hidden');
   if (resultsContent) resultsContent.classList.add('hidden');
   if (loading) loading.classList.add('hidden');
 }
 
 function showSearchPlaceholder(tab) {
   var emptyState = document.getElementById('search-empty-state');
+  var resultsCard = document.getElementById('search-results-card');
   var resultsContent = document.getElementById('search-results-content');
   var loading = document.getElementById('search-loading');
+  if (resultsCard) resultsCard.classList.add('hidden');
   if (resultsContent) resultsContent.classList.add('hidden');
   if (loading) loading.classList.add('hidden');
   if (emptyState) {
     emptyState.classList.remove('hidden');
     var labels = {
       channels: _t4('Channel search is not yet available', '频道搜索暂未开放', '頻道搜尋暫未開放', 'チャンネル検索はまだ利用できません'),
-      apps: _t4('Apps search is not yet available', 'Apps 搜索暂未开放', 'Apps 搜尋暫未開放', 'アプリ検索はまだ利用できません'),
-      posts: _t4('Posts search is not yet available', 'Posts 搜索暂未开放', 'Posts 搜尋暫未開放', '投稿検索はまだ利用できません')
+      apps: _t4('Apps search is not yet available', '应用搜索暂未开放', '應用搜尋暫未開放', 'アプリ検索はまだ利用できません'),
+      posts: _t4('Posts search is not yet available', '动态搜索暂未开放', '動態搜尋暫未開放', '投稿検索はまだ利用できません')
     };
     var p = emptyState.querySelector('p');
     if (p) p.textContent = labels[tab] || labels.channels;

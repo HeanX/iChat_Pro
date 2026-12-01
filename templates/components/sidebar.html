@@ -299,30 +299,31 @@
   </div>
 
   <!-- View 6: Search Results View (P2 T10) -->
-  <div id="sidebar-view-search" class="sidebar-view hidden h-full flex flex-col bg-bgSidebar">
-    <!-- Header: back + search input + clear -->
-    <div class="px-4 py-3 border-b border-borderColor flex items-center space-x-3 flex-shrink-0" style="min-height:57px">
-      <button data-ichat-onclick="navigateSidebar('chat')" class="p-1.5 rounded-full hover:bg-bgSearch text-textMain transition-all" title="Back to Chats" data-i18n-title="back_to_sidebar">
+  <div id="sidebar-view-search" class="sidebar-view sidebar-search-view hidden h-full flex flex-col">
+    <!-- Header: back + search pill input + clear -->
+    <div class="sidebar-search-header flex items-center flex-shrink-0">
+      <button data-ichat-onclick="navigateSidebar('chat')" class="sidebar-search-back rounded-full hover:bg-bgSearch text-textMain transition-colors flex-shrink-0" title="Back to Chats" data-i18n-title="back_to_sidebar">
         <i data-lucide="arrow-left" class="w-5 h-5"></i>
       </button>
-      <div class="relative flex-1">
-        <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-textSecondary pointer-events-none">
-          <i data-lucide="search" class="w-4 h-4"></i>
+      <div class="sidebar-search-input-wrap relative flex-1 min-w-0">
+        <span class="sidebar-search-icon absolute inset-y-0 left-0 flex items-center pointer-events-none">
+          <i data-lucide="search" class="w-[18px] h-[18px]"></i>
         </span>
         <input type="text" id="search-sidebar-input"
-          class="w-full pl-9 pr-9 py-2 rounded-full bg-bgSearch text-textMain border border-transparent placeholder-textSecondary/65 focus:outline-none focus:ring-2 focus:ring-brand-light dark:focus:ring-brand-dark text-sm"
-          placeholder="Search..."
+          class="w-full"
+          placeholder="搜索"
+          data-i18n-placeholder="search_short_placeholder"
           autocomplete="off">
-        <button id="search-sidebar-clear" class="hidden absolute inset-y-0 right-0 pr-2.5 flex items-center text-textSecondary hover:text-textMain"
-          data-ichat-onclick="clearSearchSidebar()">
-          <i data-lucide="x" class="w-4 h-4"></i>
+        <button id="search-sidebar-clear" class="hidden absolute inset-y-0 right-0 flex items-center justify-center"
+          data-ichat-onclick="clearSearchSidebar()" title="Clear" data-i18n-title="close_btn">
+          <i data-lucide="x" class="w-[18px] h-[18px]"></i>
         </button>
       </div>
     </div>
 
-    <!-- Type tabs: Chats | Channels | Apps | Posts -->
-    <div class="px-4 py-2 border-b border-borderColor/60 flex-shrink-0 overflow-x-auto search-type-tabs">
-      <div class="flex space-x-1 min-w-max">
+    <!-- Floating Segmented Pill Tabs: Chats | Channels | Apps | Posts -->
+    <div class="sidebar-search-tabs-wrap flex-shrink-0">
+      <div class="sidebar-search-tabs search-type-tabs flex items-center overflow-x-auto">
         <button class="search-type-tab active" data-tab="chats" data-ichat-onclick="switchSearchTab('chats')">Chats</button>
         <button class="search-type-tab" data-tab="channels" data-ichat-onclick="switchSearchTab('channels')">Channels</button>
         <button class="search-type-tab" data-tab="apps" data-ichat-onclick="switchSearchTab('apps')">Apps</button>
@@ -330,25 +331,29 @@
       </div>
     </div>
 
-    <!-- Scope filter (shown for chats tab, hidden for others) -->
-    <div id="search-scope-bar" class="px-4 py-2 border-b border-borderColor/60 flex-shrink-0">
-      <select id="search-scope-select" data-ichat-onchange="onSearchScopeChange()"
-        class="w-full text-xs bg-bgSearch border border-borderColor rounded-full px-3 py-1.5 text-textMain focus:outline-none focus:ring-1 focus:ring-brand-light dark:focus:ring-brand-dark">
-        <option value="all">All Chats</option>
-        <option value="private_chats">Private Chats</option>
-        <option value="group_chats">Group Chats</option>
-        <option value="channels">Channels</option>
-      </select>
-    </div>
-
-    <!-- Results area -->
-    <div class="flex-1 overflow-y-auto custom-scrollbar" id="search-results-container">
-      <div id="search-empty-state" class="flex flex-col items-center justify-center h-full text-textSecondary">
-        <i data-lucide="search" class="w-10 h-10 mb-3 opacity-30"></i>
-        <p class="text-sm">Search for chats, contacts, and messages</p>
+    <!-- Results area (floating rounded card matching Telegram Web) -->
+    <div class="sidebar-search-results flex-1 min-h-0 overflow-y-auto custom-scrollbar" id="search-results-container">
+      <div id="search-empty-state" class="sidebar-search-empty flex flex-col items-center justify-center h-full">
+        <i data-lucide="search" class="w-10 h-10"></i>
+        <p>搜索聊天、联系人和消息</p>
       </div>
-      <div id="search-results-content" class="hidden divide-y divide-borderColor/30"></div>
-      <div id="search-loading" class="hidden flex items-center justify-center py-8">
+
+      <div id="search-results-card" class="sidebar-search-results-card hidden">
+        <div id="search-scope-bar" class="sidebar-search-card-header">
+          <span id="search-results-header-label" class="sidebar-search-card-title">聊天</span>
+          <div class="sidebar-search-scope-select-wrap">
+            <select id="search-scope-select" data-ichat-onchange="onSearchScopeChange()">
+              <option value="all">All Chats</option>
+              <option value="private_chats">Private Chats</option>
+              <option value="group_chats">Group Chats</option>
+              <option value="channels">Channels</option>
+            </select>
+          </div>
+        </div>
+        <div id="search-results-content" class="hidden"></div>
+      </div>
+
+      <div id="search-loading" class="hidden flex items-center justify-center py-10">
         <div class="animate-spin w-5 h-5 border-2 border-brand-light border-t-transparent rounded-full"></div>
       </div>
     </div>

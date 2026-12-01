@@ -39,6 +39,10 @@ const notificationView = between(sidebar, '<div id="sidebar-view-notifications"'
   .replace("{% include 'pages/notifications.html' %}", read('templates/pages/notifications.html'));
 const contactsForm = between(read('templates/components/standalone_contacts.html'),
   '<!-- Add Contact -->', '<!-- Incoming Requests -->');
+const chatWindow = read('templates/components/chat_window.html');
+const chatHeaderNormal = between(chatWindow, '<header id="chat-header-normal"', '<div id="chat-search-overlay"');
+const chatFooter = between(chatWindow, '<footer class="chat-footer', '<!-- 5. E2E security verification request modal -->');
+const rightPanelMarkup = read('templates/components/right_panel.html');
 const navigation = between(read('static/js/chat.js'), 'function navigateSidebar(viewName) {', '// Backward-compatible wrappers');
 const apiStub = `
   window.iChatDesktop = { notifications: {} };
@@ -63,7 +67,10 @@ let fixture = `<!doctype html><html><head><meta charset="utf-8">
   <div id="sidebar-container" class="w-full md:w-[420px] flex flex-col h-full relative flex-shrink-0">
   <div id="sidebar-chat-view" class="h-full flex flex-col">${chatHeader}
   <div id="sidebar-chat-list" class="flex-1 overflow-y-auto">Test conversation</div></div>
-  ${notificationView}</div><div id="chat-window-container" class="flex-1">Chat</div></div>
+  ${notificationView}<div id="sidebar-resize-handle" class="sidebar-resize-handle hidden md:block" aria-hidden="true"></div></div>
+  <div id="chat-window-container" class="flex-1 flex flex-row h-full relative min-w-0">
+  <div id="active-chat-window" class="flex-1 flex flex-col h-full min-w-0">${chatHeaderNormal}<main id="message-history-container" class="flex-1"></main>${chatFooter}</div>
+  ${rightPanelMarkup}</div></div>
   <div hidden>${read('templates/components/empty_state.html')}${contactsForm}</div>
   <script>var lastSidebarView = 'chat';${navigation}</script>
   <script>${read('static/js/event-dispatcher.js')}</script></body></html>`;
@@ -143,6 +150,72 @@ async function assertWorkspaceStyles(theme) {
   assert.equal(styles.addBackground, theme === 'dark' ? 'rgb(135, 116, 225)' : 'rgb(51, 144, 236)', 'contact add button color');
 }
 
+async function assertLandscapeResponsive(width, height, theme) {
+  const m = await evaluate(() => {
+    const rightPanel = document.getElementById('right-panel');
+    rightPanel.style.setProperty('transition', 'none', 'important');
+    rightPanel.classList.remove('collapsed');
+    void rightPanel.offsetWidth;
+    const sidebar = document.getElementById('sidebar-container');
+    const sidebarCard = document.getElementById('sidebar-chat-view');
+    const activeChat = document.getElementById('active-chat-window');
+    const headerBubble = document.querySelector('.chat-header-bubble');
+    const composer = document.querySelector('.chat-input-capsule');
+    const detailsName = document.getElementById('details-name');
+    const detailsCard = document.getElementById('right-panel-summary-card');
+    const sidebarStyle = getComputedStyle(sidebarCard);
+    const rightStyle = getComputedStyle(rightPanel);
+    const headerStyle = getComputedStyle(headerBubble);
+    const composerStyle = getComputedStyle(composer);
+    const detailsCardStyle = getComputedStyle(detailsCard);
+    const res = {
+      sidebarWidth: Math.round(sidebar.getBoundingClientRect().width),
+      activeChatWidth: Math.round(activeChat.getBoundingClientRect().width),
+      rightPos: rightStyle.position,
+      rightWidth: Math.round(rightPanel.getBoundingClientRect().width),
+      sidebarBg: sidebarStyle.backgroundColor,
+      rightBg: rightStyle.backgroundColor,
+      headerBg: headerStyle.backgroundColor,
+      composerBg: composerStyle.backgroundColor,
+      detailsCardBg: detailsCardStyle.backgroundColor,
+      detailsNameWeight: getComputedStyle(detailsName).fontWeight,
+      overflowX: document.documentElement.scrollWidth > window.innerWidth,
+    };
+    rightPanel.classList.add('collapsed');
+    rightPanel.style.removeProperty('transition');
+    return res;
+  });
+  assert.equal(m.overflowX, false, `no horizontal overflow at ${width}x${height} ${theme}`);
+  if (width < 768) {
+    // Portrait isolation: landscape dark slate colors must NOT bleed into <= 767px
+    if (theme === 'dark') {
+      assert.equal(m.rightBg, 'rgb(16, 18, 20)', 'portrait dark right panel stays isolated');
+      assert.equal(m.headerBg, 'rgba(33, 33, 33, 0.94)', 'portrait dark chat header stays isolated');
+    }
+    return;
+  }
+  assert.equal(m.detailsNameWeight, '600', 'right panel details name weight restored');
+  if (theme === 'dark') {
+    assert.equal(m.sidebarBg, 'rgb(23, 33, 43)', 'landscape dark sidebar unified surface');
+    assert.equal(m.composerBg, 'rgb(23, 33, 43)', 'landscape dark composer unified surface');
+    assert.equal(m.rightBg, 'rgb(20, 29, 38)', 'landscape dark right panel unified surface');
+    assert.equal(m.detailsCardBg, 'rgb(28, 39, 51)', 'landscape dark details card unified surface');
+  }
+  if (width < 1280) {
+    assert.equal(m.rightPos, 'absolute', `right panel is overlay drawer at ${width}px`);
+    const expectedSidebar = width < 1024 ? Math.min(300, Math.round(width * 0.32)) : 336;
+    assert.ok(Math.abs(m.sidebarWidth - expectedSidebar) <= 2, `sidebar width ${m.sidebarWidth} matches tier ${expectedSidebar} at ${width}px`);
+    assert.ok(m.activeChatWidth >= width - m.sidebarWidth - 4, `overlay drawer does not crush center chat at ${width}px`);
+  } else {
+    assert.equal(m.rightPos, 'relative', `right panel is docked 3rd column at ${width}px`);
+    const expectedSidebar = width >= 1600 ? 368 : 344;
+    const expectedRight = width >= 1600 ? 360 : width >= 1440 ? 344 : 328;
+    assert.ok(Math.abs(m.sidebarWidth - expectedSidebar) <= 2, `sidebar width ${m.sidebarWidth} matches tier ${expectedSidebar} at ${width}px`);
+    assert.ok(Math.abs(m.rightWidth - expectedRight) <= 2, `right width ${m.rightWidth} matches tier ${expectedRight} at ${width}px`);
+    assert.ok(m.activeChatWidth >= 540, `center chat stays spacious (${m.activeChatWidth}px) in 3-column mode at ${width}px`);
+  }
+}
+
 (async () => {
   await app.whenReady();
   server = createServer((request, response) => {
@@ -210,7 +283,20 @@ async function assertWorkspaceStyles(theme) {
       checks++;
       await assertWorkspaceStyles(theme);
       checks++;
-      console.log(`PASS ${width}x${height} ${theme}: preview off/on, keyboard focus, chat header, workspace styles`);
+      await assertLandscapeResponsive(width, height, theme);
+      checks++;
+      console.log(`PASS ${width}x${height} ${theme}: preview off/on, keyboard focus, chat header, workspace styles, responsive`);
+    }
+  }
+  for (const [width, height] of [[1440, 900], [1720, 960]]) {
+    for (const theme of ['light', 'dark']) {
+      window.setContentSize(width, height);
+      await window.loadURL(fixtureUrl);
+      await until(() => evaluate(() => notifSettingsLoaded));
+      await evaluate(theme => { document.documentElement.dataset.theme = theme; navigateSidebar('chat'); }, theme);
+      await assertLandscapeResponsive(width, height, theme);
+      checks++;
+      console.log(`PASS ${width}x${height} ${theme}: 3-column landscape layout & surface coherence`);
     }
   }
   console.log(`Sidebar layout: ${checks}/${checks} browser checks passed`);

@@ -6801,7 +6801,9 @@ function setupEventListeners() {
       const rightPanel = document.getElementById("right-panel");
       if (rightPanel && !rightPanel.classList.contains("collapsed")) {
         const path = typeof e.composedPath === "function" ? e.composedPath() : null;
-        const targetEl = e.target instanceof Element ? e.target : null;
+        const targetEl = e.target instanceof Element
+          ? e.target
+          : (e.target && e.target.parentElement) || null;
         const clickedInsidePanel = path
           ? path.includes(rightPanel)
           : Boolean(targetEl && rightPanel.contains(targetEl));
@@ -7984,8 +7986,8 @@ async function refreshSecurityStatus() {
 
 function setupSidebarResizer() {
   const sidebar = document.getElementById("sidebar-container");
+  if (!sidebar) return;
   const handle = document.getElementById("sidebar-resize-handle");
-  if (!sidebar || !handle) return;
 
   let startX = 0;
   let startWidth = 0;
@@ -7994,7 +7996,9 @@ function setupSidebarResizer() {
 
   const readSavedSidebarWidth = () => {
     try {
-      const saved = Number(localStorage.getItem("ichat-sidebar-width"));
+      const raw = localStorage.getItem("ichat-sidebar-width");
+      if (raw === null || raw === "") return null;
+      const saved = Number(raw);
       return Number.isFinite(saved) && saved >= 260 ? saved : null;
     } catch (_err) {
       return null;
@@ -8040,6 +8044,7 @@ function setupSidebarResizer() {
 
   const applyWidth = (width) => {
     const nextWidth = clampWidth(width);
+    document.documentElement.style.setProperty("--sidebar-user-width", `${nextWidth}px`);
     document.documentElement.style.setProperty("--sidebar-width", `${nextWidth}px`);
     latestWidth = nextWidth;
     return nextWidth;
@@ -8050,10 +8055,7 @@ function setupSidebarResizer() {
     applyWidth(getPreferredWidth());
   };
 
-  const savedWidth = readSavedSidebarWidth();
-  if (savedWidth !== null) {
-    applyWidth(savedWidth);
-  }
+  window.syncLandscapeSidebarWidth();
 
   const onPointerMove = (event) => {
     latestWidth = startWidth + event.clientX - startX;
@@ -8071,7 +8073,7 @@ function setupSidebarResizer() {
     }
     const nextWidth = applyWidth(latestWidth || sidebar.getBoundingClientRect().width);
     writeSavedSidebarWidth(nextWidth);
-    if (event?.pointerId && handle.hasPointerCapture?.(event.pointerId)) {
+    if (handle && event?.pointerId && handle.hasPointerCapture?.(event.pointerId)) {
       handle.releasePointerCapture(event.pointerId);
     }
     document.body.classList.remove("sidebar-resizing");
@@ -8080,18 +8082,20 @@ function setupSidebarResizer() {
     window.removeEventListener("pointercancel", stopResize);
   };
 
-  handle.addEventListener("pointerdown", (event) => {
-    if (window.innerWidth < 768) return;
-    event.preventDefault();
-    startX = event.clientX;
-    startWidth = sidebar.getBoundingClientRect().width;
-    latestWidth = startWidth;
-    handle.setPointerCapture?.(event.pointerId);
-    document.body.classList.add("sidebar-resizing");
-    window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", stopResize);
-    window.addEventListener("pointercancel", stopResize);
-  });
+  if (handle) {
+    handle.addEventListener("pointerdown", (event) => {
+      if (window.innerWidth < 768) return;
+      event.preventDefault();
+      startX = event.clientX;
+      startWidth = sidebar.getBoundingClientRect().width;
+      latestWidth = startWidth;
+      handle.setPointerCapture?.(event.pointerId);
+      document.body.classList.add("sidebar-resizing");
+      window.addEventListener("pointermove", onPointerMove);
+      window.addEventListener("pointerup", stopResize);
+      window.addEventListener("pointercancel", stopResize);
+    });
+  }
 
   window.addEventListener("resize", () => {
     if (window.innerWidth < 768) return;

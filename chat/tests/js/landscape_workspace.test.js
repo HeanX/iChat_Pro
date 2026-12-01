@@ -1,0 +1,306 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const CHAT_JS_PATH = path.resolve(__dirname, '../../../static/js/chat.js');
+const CHAT_JS_SOURCE = fs.readFileSync(CHAT_JS_PATH, 'utf8');
+
+function extractSlice(source, startAnchor, endAnchor) {
+  const start = source.indexOf(startAnchor);
+  assert.ok(start >= 0, `missing start anchor: ${startAnchor}`);
+  const end = source.indexOf(endAnchor, start);
+  assert.ok(end > start, `missing end anchor: ${endAnchor}`);
+  return source.slice(start, end);
+}
+
+const RESIZER_SOURCE = extractSlice(
+  CHAT_JS_SOURCE,
+  'function setupSidebarResizer() {',
+  'function closeFingerprintModal() {'
+);
+
+const OVERLAY_AND_MODAL_SOURCE = extractSlice(
+  CHAT_JS_SOURCE,
+  '// 5. Collapse overlay right panel on outside click in narrow/medium landscape (768px–1279px)',
+  '// Close main dropdown when scrolling sidebar list'
+);
+
+class FakeClassList {
+  constructor(initial = []) {
+    this._set = new Set(initial);
+  }
+  add(...names) { names.forEach(n => this._set.add(n)); }
+  remove(...names) { names.forEach(n => this._set.delete(n)); }
+  contains(name) { return this._set.has(name); }
+  toggle(name) {
+    if (this._set.has(name)) { this._set.delete(name); return false; }
+    this._set.add(name); return true;
+  }
+}
+
+class FakeElement {
+  constructor(id, classes = [], attrs = {}) {
+    this.id = id;
+    this.classList = new FakeClassList(classes);
+    this.attrs = attrs;
+    this.children = [];
+    this.parentElement = null;
+    this.listeners = new Map();
+    this._width = 340;
+  }
+  appendChild(child) {
+    child.parentElement = this;
+    this.children.push(child);
+    return child;
+  }
+  contains(node) {
+    if (!node) return false;
+    if (node === this) return true;
+    return this.children.some(c => (typeof c.contains === 'function' ? c.contains(node) : c === node));
+  }
+  matches(selector) {
+    if (selector.startsWith('#')) return this.id === selector.slice(1);
+    const attrMatch = selector.match(/^\[data-ichat-onclick\*='([^']+)'\]$/);
+    if (attrMatch) return String(this.attrs['data-ichat-onclick'] || '').includes(attrMatch[1]);
+    return false;
+  }
+  closest(selector) {
+    let cur = this;
+    while (cur) {
+      if (typeof cur.matches === 'function' && cur.matches(selector)) return cur;
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+  addEventListener(type, fn) {
+    if (!this.listeners.has(type)) this.listeners.set(type, []);
+    this.listeners.get(type).push(fn);
+  }
+  dispatch(type, event) {
+    for (const fn of this.listeners.get(type) || []) fn(event);
+  }
+  getBoundingClientRect() {
+    return { width: this._width };
+  }
+  setPointerCapture() {}
+  hasPointerCapture() { return false; }
+  releasePointerCapture() {}
+}
+
+function createResizerHarness({ width = 1440, includeHandle = true, rightCollapsed = true, storage = null } = {}) {
+  const sidebar = new FakeElement('sidebar-container');
+  const handle = includeHandle ? new FakeElement('sidebar-resize-handle') : null;
+  const rightPanel = new FakeElement('right-panel', rightCollapsed ? ['collapsed'] : []);
+  const elements = new Map([
+    ['sidebar-container', sidebar],
+    ['right-panel', rightPanel],
+  ]);
+  if (handle) elements.set('sidebar-resize-handle', handle);
+
+  const cssVars = new Map();
+  const winListeners = new Map();
+  const backingStore = new Map();
+  const localStorageObj = storage || {
+    getItem(k) { return backingStore.has(k) ? backingStore.get(k) : null; },
+    setItem(k, v) { backingStore.set(k, String(v)); },
+  };
+
+  const sandbox = {
+    Element: FakeElement,
+    localStorage: localStorageObj,
+    requestAnimationFrame(cb) { cb(); return 1; },
+    cancelAnimationFrame() {},
+    document: {
+      getElementById(id) { return elements.get(id) || null; },
+      documentElement: {
+        style: {
+          setProperty(name, value) { cssVars.set(name, value); },
+          getPropertyValue(name) { return cssVars.get(name) || ''; },
+        },
+      },
+      body: { classList: new FakeClassList() },
+    },
+    window: {
+      innerWidth: width,
+      addEventListener(type, fn) {
+        if (!winListeners.has(type)) winListeners.set(type, []);
+        winListeners.get(type).push(fn);
+      },
+      removeEventListener(type, fn) {
+        const list = winListeners.get(type) || [];
+        const idx = list.indexOf(fn);
+        if (idx >= 0) list.splice(idx, 1);
+      },
+    },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(`${RESIZER_SOURCE}\nsetupSidebarResizer();`, sandbox);
+  return {
+    sandbox,
+    sidebar,
+    handle,
+    rightPanel,
+    cssVars,
+    backingStore,
+    resizeTo(nextWidth) {
+      sandbox.window.innerWidth = nextWidth;
+      for (const fn of winListeners.get('resize') || []) fn();
+    },
+    fireWin(type, ev) {
+      for (const fn of winListeners.get(type) || []) fn(ev);
+    },
+  };
+}
+
+test('setupSidebarResizer initializes width sync and resize listener even without #sidebar-resize-handle', () => {
+  const h = createResizerHarness({ width: 1440, includeHandle: false });
+  assert.equal(typeof h.sandbox.window.syncLandscapeSidebarWidth, 'function');
+  assert.equal(h.cssVars.get('--sidebar-user-width'), '344px');
+  assert.equal(h.cssVars.get('--sidebar-width'), '344px');
+
+  h.resizeTo(900);
+  assert.equal(h.cssVars.get('--sidebar-user-width'), '288px');
+
+  h.resizeTo(1680);
+  assert.equal(h.cssVars.get('--sidebar-user-width'), '368px');
+});
+
+test('setupSidebarResizer clamps across all 4 tiers without overwriting saved preference on resize', () => {
+  const h = createResizerHarness({ width: 1700, includeHandle: true });
+  h.backingStore.set('ichat-sidebar-width', '410');
+  h.sandbox.window.syncLandscapeSidebarWidth();
+  assert.equal(h.cssVars.get('--sidebar-user-width'), '410px');
+
+  // Shrink to Tier 1 (900px): clamps live width to floor(900*0.32)=288 without clobbering saved 410
+  h.resizeTo(900);
+  assert.equal(h.cssVars.get('--sidebar-user-width'), '288px');
+  assert.equal(h.backingStore.get('ichat-sidebar-width'), '410');
+
+  // Tier 2 (1100px): clamps to floor(1100*0.30)=330
+  h.resizeTo(1100);
+  assert.equal(h.cssVars.get('--sidebar-user-width'), '330px');
+  assert.equal(h.backingStore.get('ichat-sidebar-width'), '410');
+
+  // Tier 3 (1280px) with right panel docked: reserves 356 + 460 => max 380
+  h.rightPanel.classList.remove('collapsed');
+  h.resizeTo(1280);
+  assert.equal(h.cssVars.get('--sidebar-user-width'), '380px');
+
+  // Restore to Tier 4 (1700px): restores user preference 410
+  h.resizeTo(1700);
+  assert.equal(h.cssVars.get('--sidebar-user-width'), '410px');
+});
+
+test('setupSidebarResizer handles pointer drag and saves clamped preference', () => {
+  const h = createResizerHarness({ width: 1680, includeHandle: true });
+  h.sidebar._width = 368;
+  h.handle.dispatch('pointerdown', { clientX: 368, pointerId: 1, preventDefault() {} });
+  h.fireWin('pointermove', { clientX: 520 }); // attempts 520px -> clamped to 420px
+  h.fireWin('pointerup', { pointerId: 1 });
+  assert.equal(h.cssVars.get('--sidebar-user-width'), '420px');
+  assert.equal(h.backingStore.get('ichat-sidebar-width'), '420');
+});
+
+test('setupSidebarResizer survives malformed or throwing localStorage across narrow extremes', () => {
+  const throwingStorage = {
+    getItem() { throw new Error('SecurityError'); },
+    setItem() { throw new Error('QuotaExceededError'); },
+  };
+  const h = createResizerHarness({ width: 768, includeHandle: false, storage: throwingStorage });
+  assert.equal(h.cssVars.get('--sidebar-user-width'), '260px');
+
+  for (const badValue of ['', 'abc', 'NaN', 'Infinity', '-50', '100']) {
+    const h2 = createResizerHarness({ width: 1260, includeHandle: false });
+    h2.backingStore.set('ichat-sidebar-width', badValue);
+    h2.sandbox.window.syncLandscapeSidebarWidth();
+    assert.equal(h2.cssVars.get('--sidebar-user-width'), '336px', `bad storage value ${JSON.stringify(badValue)}`);
+  }
+});
+
+test('overlay right panel outside click respects composedPath, Text nodes, Escape, and privacy-blocked-modal backdrop', () => {
+  const rightPanel = new FakeElement('right-panel', []);
+  const detachedOption = new FakeElement('ai-endpoint-opt');
+  const headerInfoBtn = new FakeElement('chat-header-info-btn');
+  const textNode = { parentElement: headerInfoBtn };
+  const outsideNode = new FakeElement('message-history-container');
+  const privacyBlockedModal = new FakeElement('privacy-blocked-modal', ['flex']);
+  const privacyCard = new FakeElement('privacy-blocked-card');
+  privacyBlockedModal.appendChild(privacyCard);
+
+  const elements = new Map([
+    ['right-panel', rightPanel],
+    ['chat-header-info-btn', headerInfoBtn],
+    ['privacy-blocked-modal', privacyBlockedModal],
+  ]);
+
+  const docListeners = new Map();
+  let blockedCloseCount = 0;
+  const noop = () => {};
+
+  const wrappedScript = `
+    document.addEventListener("click", (e) => {
+      ${OVERLAY_AND_MODAL_SOURCE}
+  `;
+  const sandbox = {
+    Element: FakeElement,
+    closeReportModal: noop,
+    closeDeleteConfirmModal: noop,
+    closeLogoutConfirmModal: noop,
+    closeQRCodeModal: noop,
+    closeFingerprintModal: noop,
+    closeBirthdayModal: noop,
+    closeClearAllModal: noop,
+    closeVisibilityPicker: noop,
+    closeAutoDeletePicker: noop,
+    closeBlockedUsersList: () => { blockedCloseCount += 1; },
+    closePrivacyConfirmModal: noop,
+    closeContactsFab: noop,
+    window: { innerWidth: 1100 },
+    document: {
+      getElementById(id) { return elements.get(id) || null; },
+      addEventListener(type, fn) {
+        if (!docListeners.has(type)) docListeners.set(type, []);
+        docListeners.get(type).push(fn);
+      },
+    },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(wrappedScript, sandbox);
+
+  const fireDoc = (type, ev) => {
+    for (const fn of docListeners.get(type) || []) fn(ev);
+  };
+
+  // 1. Detached child inside rightPanel (AI endpoint option after innerHTML re-render) stays open via composedPath
+  fireDoc('click', { target: detachedOption, composedPath: () => [detachedOption, rightPanel] });
+  assert.equal(rightPanel.classList.contains('collapsed'), false);
+
+  // 2. Non-Element Text node inside #chat-header-info-btn stays open via parentElement fallback
+  fireDoc('click', { target: textNode, composedPath: () => [textNode, headerInfoBtn] });
+  assert.equal(rightPanel.classList.contains('collapsed'), false);
+
+  // 3. Click outside in 768..1279 collapses overlay rightPanel
+  fireDoc('click', { target: outsideNode, composedPath: () => [outsideNode] });
+  assert.equal(rightPanel.classList.contains('collapsed'), true);
+
+  // 4. Re-open and press Escape in 768..1279 collapses overlay rightPanel
+  rightPanel.classList.remove('collapsed');
+  fireDoc('keydown', { key: 'Escape' });
+  assert.equal(rightPanel.classList.contains('collapsed'), true);
+
+  // 5. At >= 1280px (docked 3-column), outside click does NOT collapse rightPanel
+  sandbox.window.innerWidth = 1440;
+  rightPanel.classList.remove('collapsed');
+  fireDoc('click', { target: outsideNode, composedPath: () => [outsideNode] });
+  assert.equal(rightPanel.classList.contains('collapsed'), false);
+
+  // 6. #privacy-blocked-modal backdrop click closes it, inner card click does not
+  // (Escape in step 4 already triggered closeBlockedUsersList once)
+  assert.equal(blockedCloseCount, 1);
+  privacyBlockedModal.dispatch('click', { target: privacyCard });
+  assert.equal(blockedCloseCount, 1);
+  privacyBlockedModal.dispatch('click', { target: privacyBlockedModal });
+  assert.equal(blockedCloseCount, 2);
+});

@@ -50,6 +50,7 @@ function normalizeOrigin(raw) {
     return null;
   }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+  if (u.username || u.password) return null;
   if (!u.hostname) return null;
   let port = u.port;
   if ((u.protocol === 'https:' && port === '443') || (u.protocol === 'http:' && port === '80')) {
@@ -143,6 +144,45 @@ function buildWsUrl(origin) {
 }
 
 /**
+ * Derive the entry login URL for a configured origin.
+ * Django's /login/ redirects authenticated users straight to the root workspace (/).
+ */
+function buildLoginUrl(origin) {
+  const normalised = normalizeOrigin(origin);
+  if (!normalised) return null;
+  return normalised + '/login/';
+}
+
+/**
+ * True iff candidateUrl is an http(s) URL with the exact same normalised origin
+ * (scheme + lowercase host + effective port) as allowedOrigin.
+ */
+function isSameOriginUrl(candidateUrl, allowedOrigin) {
+  const allowed = normalizeOrigin(allowedOrigin);
+  if (!allowed) return false;
+  const candidate = normalizeOrigin(candidateUrl);
+  return candidate !== null && candidate === allowed;
+}
+
+/**
+ * Render the JSON runtime metadata file `www/js/mobile-env.json` consumed by
+ * Android's MainActivity to enforce exact-origin WebView navigation boundaries.
+ *
+ * @param {object} resolved  output of resolveMobileConfig()
+ * @returns {string|null}    JSON text or null when unconfigured
+ */
+function buildMobileEnvJson(resolved) {
+  if (!resolved || resolved.mode !== 'configured' || !resolved.origin || !resolved.wsUrl) {
+    return null;
+  }
+  return JSON.stringify({
+    origin: resolved.origin,
+    wsUrl: resolved.wsUrl,
+    loginUrl: buildLoginUrl(resolved.origin),
+  }, null, 2) + '\n';
+}
+
+/**
  * Render the runtime injection file `www/js/mobile-env.js`.
  *
  * `npx cap sync` only copies files: the build environment never reaches the
@@ -216,9 +256,12 @@ const api = {
   normalizeOrigin: normalizeOrigin,
   isLoopback: isLoopback,
   buildWsUrl: buildWsUrl,
+  buildLoginUrl: buildLoginUrl,
+  isSameOriginUrl: isSameOriginUrl,
   resolveMobileConfig: resolveMobileConfig,
   buildCapacitorConfig: buildCapacitorConfig,
   buildMobileEnvScript: buildMobileEnvScript,
+  buildMobileEnvJson: buildMobileEnvJson,
 };
 
 if (typeof module !== 'undefined' && module.exports) {

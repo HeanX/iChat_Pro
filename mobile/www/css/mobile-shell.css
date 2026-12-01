@@ -72,13 +72,75 @@ body {
   white-space: nowrap;
 }
 
-.shell__badge[data-state="ready"] {
+.shell__badge[data-state="ready"],
+.shell__badge[data-state="connecting"] {
   color: var(--shell-accent);
 }
 
 .shell__badge[data-state="unconfigured"],
+.shell__badge[data-state="offline"],
 .shell__badge[data-state="error"] {
   color: var(--shell-error);
+}
+
+.shell__status-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.shell__status-row h2 {
+  margin: 0;
+}
+
+.shell__spinner {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid rgba(148, 163, 184, 0.35);
+  border-top-color: var(--shell-accent);
+  animation: shell-spin 0.85s linear infinite;
+  flex: none;
+}
+
+@keyframes shell-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shell__spinner {
+    animation: none;
+  }
+}
+
+.shell__facts--spaced {
+  margin-top: 12px;
+}
+
+.shell__actions {
+  margin-top: 16px;
+  display: flex;
+  gap: 10px;
+}
+
+.shell__btn {
+  appearance: none;
+  border: 0;
+  border-radius: 10px;
+  padding: 10px 16px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  background: var(--shell-accent);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.shell__btn:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .shell__panel {

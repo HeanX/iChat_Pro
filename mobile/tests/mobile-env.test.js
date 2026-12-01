@@ -27,6 +27,7 @@ const { resolveMobileConfig, buildMobileEnvScript } = configModule;
 
 const SCRIPT_REL = path.join('scripts', 'write-capacitor-config.js');
 const ENV_REL = path.join('www', 'js', 'mobile-env.js');
+const ENV_JSON_REL = path.join('www', 'js', 'mobile-env.json');
 
 /**
  * Copy the sources the generator needs into a scratch directory shaped like
@@ -97,6 +98,14 @@ test('the documented steps inject the origin and derive the WebSocket URL', () =
 
     assert.strictEqual(injected.ICHAT_MOBILE_WS_URL, resolved.wsUrl,
       'recorded ws URL matches the resolver output');
+
+    assert.ok(fs.existsSync(path.join(scratch, ENV_JSON_REL)), 'mobile-env.json is written');
+    const nativeMeta = JSON.parse(fs.readFileSync(path.join(scratch, ENV_JSON_REL), 'utf8'));
+    assert.deepStrictEqual(nativeMeta, {
+      origin: 'https://chat.example.com:8443',
+      wsUrl: 'wss://chat.example.com:8443/ws/chat/',
+      loginUrl: 'https://chat.example.com:8443/login/',
+    });
   } finally {
     removeScratch(scratch);
   }
@@ -129,6 +138,8 @@ test('an unconfigured build writes nothing and leaves the committed config intac
       'stderr names the variable: ' + run.stderr);
     assert.strictEqual(fs.existsSync(path.join(scratch, ENV_REL)), false,
       'no mobile-env.js is written when unconfigured');
+    assert.strictEqual(fs.existsSync(path.join(scratch, ENV_JSON_REL)), false,
+      'no mobile-env.json is written when unconfigured');
     assert.strictEqual(
       fs.readFileSync(path.join(scratch, 'capacitor.config.json'), 'utf8'), before,
       'capacitor.config.json is not rewritten');
@@ -196,6 +207,7 @@ test('a remote plain-HTTP origin is rejected before any file is written', () => 
     assert.strictEqual(run.status, 1);
     assert.ok(run.stderr.indexOf('HTTPS') !== -1, 'stderr explains HTTPS: ' + run.stderr);
     assert.strictEqual(fs.existsSync(path.join(scratch, ENV_REL)), false);
+    assert.strictEqual(fs.existsSync(path.join(scratch, ENV_JSON_REL)), false);
   } finally {
     removeScratch(scratch);
   }
@@ -220,6 +232,8 @@ test('an unconfigured run deletes a stale mobile-env.js from an earlier build', 
     assert.strictEqual(second.status, 1, 'unconfigured run still fails');
     assert.strictEqual(fs.existsSync(stale), false,
       'stale artifact must be deleted, not left to be packaged');
+    assert.strictEqual(fs.existsSync(path.join(scratch, ENV_JSON_REL)), false,
+      'stale mobile-env.json must also be deleted');
     assert.ok(second.stderr.indexOf('已删除') !== -1,
       'stderr says the stale artifact was removed: ' + second.stderr);
     // And the downgrade is real: replaying the tree now renders unconfigured.
@@ -273,8 +287,56 @@ test('a config write failure rolls back the freshly written mobile-env.js', () =
       'stderr reports the rollback: ' + run.stderr);
     assert.strictEqual(fs.existsSync(path.join(scratch, ENV_REL)), false,
       'mobile-env.js must be deleted again, not left paired with a stale config');
+    assert.strictEqual(fs.existsSync(path.join(scratch, ENV_JSON_REL)), false,
+      'mobile-env.json must also be rolled back on config write failure');
     assert.strictEqual(fs.existsSync(path.join(scratch, ENV_REL) + '.tmp'), false,
       'no env .tmp left behind');
+    assert.strictEqual(fs.existsSync(path.join(scratch, ENV_JSON_REL) + '.tmp'), false,
+      'no env json .tmp left behind');
+  } finally {
+    removeScratch(scratch);
+  }
+});
+
+test('a mobile-env.json write failure rolls back the freshly written mobile-env.js', () => {
+  const scratch = makeScratch();
+  try {
+    const jsonPath = path.join(scratch, ENV_JSON_REL);
+    fs.mkdirSync(jsonPath, { recursive: true });
+
+    const run = runGenerator(scratch, {
+      ICHAT_MOBILE_SERVER_URL: 'https://chat.example.com:8443',
+    });
+    assert.strictEqual(run.status, 1, 'a failed mobile-env.json write exits non-zero');
+    assert.ok(run.stderr.indexOf('已回滚') !== -1, 'stderr reports rollback: ' + run.stderr);
+    assert.strictEqual(fs.existsSync(path.join(scratch, ENV_REL)), false,
+      'mobile-env.js is rolled back when mobile-env.json write fails');
+    assert.strictEqual(fs.existsSync(jsonPath + '.tmp'), false,
+      'no mobile-env.json.tmp left behind');
+  } finally {
+    removeScratch(scratch);
+  }
+});
+
+test('a mobile-env.js write failure cleans up a stale mobile-env.json from an earlier build', () => {
+  const scratch = makeScratch();
+  try {
+    const first = runGenerator(scratch, {
+      ICHAT_MOBILE_SERVER_URL: 'https://old.example.com:8443',
+    });
+    assert.strictEqual(first.status, 0, first.stderr);
+    assert.strictEqual(fs.existsSync(path.join(scratch, ENV_JSON_REL)), true);
+
+    const envPath = path.join(scratch, ENV_REL);
+    fs.rmSync(envPath, { force: true });
+    fs.mkdirSync(envPath, { recursive: true });
+
+    const second = runGenerator(scratch, {
+      ICHAT_MOBILE_SERVER_URL: 'https://new.example.com:8443',
+    });
+    assert.strictEqual(second.status, 1);
+    assert.strictEqual(fs.existsSync(path.join(scratch, ENV_JSON_REL)), false,
+      'stale mobile-env.json is removed when mobile-env.js write fails');
   } finally {
     removeScratch(scratch);
   }
@@ -303,6 +365,8 @@ test('an invalid run resets a --live-reload capacitor.config.json to the release
     assert.strictEqual(invalid.status, 1);
     assert.strictEqual(fs.existsSync(path.join(scratch, ENV_REL)), false,
       'stale mobile-env.js is removed');
+    assert.strictEqual(fs.existsSync(path.join(scratch, ENV_JSON_REL)), false,
+      'stale mobile-env.json is removed');
     const afterCfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
     assert.strictEqual(afterCfg.server, undefined,
       'server block must be gone, got: ' + JSON.stringify(afterCfg.server));
@@ -643,7 +707,13 @@ test('the README-style command checks survive CRLF', () => {
   const ignoreLf = fs.readFileSync(path.join(mobileRoot, '.gitignore'), 'utf8')
     .replace(/\r\n/g, '\n');
   const ignoreCrlf = ignoreLf.replace(/\n/g, '\r\n');
-  for (const pattern of ['www/js/mobile-env.js', 'www/js/mobile-env.js.tmp', 'capacitor.config.json.tmp']) {
+  for (const pattern of [
+    'www/js/mobile-env.js',
+    'www/js/mobile-env.js.tmp',
+    'www/js/mobile-env.json',
+    'www/js/mobile-env.json.tmp',
+    'capacitor.config.json.tmp',
+  ]) {
     const line = ignoreCrlf.split('\r\n').find((l) => l === pattern);
     assert.strictEqual(line, pattern, '.gitignore pattern "' + pattern + '" is a whole line');
   }

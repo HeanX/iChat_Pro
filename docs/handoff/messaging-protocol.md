@@ -41,16 +41,16 @@
 ### 私聊 `send_private_message`
 
 ```
-1  结构校验          validate_private_message(61-111)
-2  预处理            normalize_pending_file_keys + incoming_digest (461-464)
-3  事务 + 会话行锁   select_for_update, type=SINGLE, status=ACTIVE (466-475)
-4  成员与拉黑        active 成员恰好 2 人；双向 BlockedUser 检查 (477-497)
-5  接收者存活        is_active=False → receiver_not_found (499-502)
-6  幂等重放          (sender_id, client_message_id) 命中 → 冲突或返回既有 (504-514)
-7  新消息专属校验    validate_attached_file (516-526)
-8  插入              savepoint + IntegrityError 后重查 (528-565)
-9  created 副作用    文件密钥 → sync_sequence+=1 → ConversationEvent
-                    → last_message → 接收者 unread+1 (567-588)
+1  结构校验          validate_private_message
+2  消息摘要          incoming_digest
+3  事务 + 会话行锁   select_for_update, type=SINGLE, status=ACTIVE
+4  成员与拉黑        活跃成员恰好 2 人，双向 BlockedUser 检查
+5  接收者存活        is_active=False → receiver_not_found
+6  幂等重放          (sender_id, client_message_id) 命中 → 冲突或返回既有
+7  新消息专属校验    文件密钥结构、活动公钥版本、附件权限及版本
+8  插入              savepoint + IntegrityError 后重查
+9  created 副作用    新文件密钥槽位 → sync_sequence+=1 → ConversationEvent
+                    → last_message → 接收者 unread+1
 ```
 
 ### 群聊 `send_group_message`

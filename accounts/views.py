@@ -1171,6 +1171,10 @@ def upload_public_key_view(request):
     if forbidden_fields.intersection(payload):
         return JsonResponse({'error': 'private_key_material_not_allowed'}, status=400)
 
+    initial_only = payload.get('initial_only', False)
+    if not isinstance(initial_only, bool):
+        return JsonResponse({'error': 'invalid_initial_only'}, status=400)
+
     identity_public_key = payload.get('identity_public_key', '')
     algorithm = payload.get('algorithm', UserPublicKey.ALGORITHM_ECDH_P256)
     if algorithm != UserPublicKey.ALGORITHM_ECDH_P256:
@@ -1203,7 +1207,7 @@ def upload_public_key_view(request):
         existing = _active_key(request.user.pk)
         if existing and existing.identity_public_key == identity_public_key:
             return JsonResponse({'key': _serialize_key(existing)})
-        if existing and payload.get('initial_only') is True:
+        if existing and initial_only:
             return JsonResponse({'error': 'key_already_registered'}, status=409)
 
         latest = UserPublicKey.objects.filter(user=request.user).first()

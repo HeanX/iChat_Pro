@@ -479,7 +479,7 @@ def conversations_list_view(request):
             last_msg = (
                 _visible_group_recipients_queryset(membership)
                 .select_related('group_message')
-                .order_by('-group_message__created_at')
+                .order_by('-group_message__created_at', '-group_message_id')
                 .first()
             )
             if last_msg:
@@ -746,49 +746,59 @@ def clear_conversation_view(request, conversation_id):
 @require_POST
 def read_conversation_view(request, conversation_id):
     """Reset unread state through the client's latest rendered message."""
-    member = _get_active_member(conversation_id, request.user)
-    if not member:
-        return JsonResponse({'error': 'Conversation not found or not a member.'}, status=404)
+    try:
+        member = _get_active_member(conversation_id, request.user)
+        if not member:
+            return JsonResponse({'error': 'Conversation not found or not a member.'}, status=404)
 
-    payload = {}
-    if request.content_type == 'application/json' and request.body:
+        body = request.body
+        if request.content_type == 'multipart/form-data':
+            boundary = request.content_params.get('boundary')
+            # An empty form is a closing delimiter with no fields.
+            if boundary and body.removesuffix(b'\r\n') == f'--{boundary}--'.encode():
+                body = b''
         try:
-            payload = json.loads(request.body)
+            payload = json.loads(body) if body else {}
         except (json.JSONDecodeError, UnicodeDecodeError):
             return JsonResponse({'error': 'invalid_payload'}, status=400)
         if not isinstance(payload, dict):
             return JsonResponse({'error': 'invalid_payload'}, status=400)
-    through_id = payload.get('through_message_id')
-    if 'through_message_id' in payload and (type(through_id) is not int or through_id <= 0):
-        return JsonResponse({'error': 'invalid_payload'}, status=400)
+        through_id = payload.get('through_message_id')
+        if 'through_message_id' in payload and (type(through_id) is not int or through_id <= 0):
+            return JsonResponse({'error': 'invalid_payload'}, status=400)
 
-    with transaction.atomic():
-        conversation = Conversation.objects.select_for_update().filter(pk=conversation_id).first()
-        member = ConversationMember.objects.select_for_update().filter(
-            pk=member.pk, status=ConversationMember.Status.ACTIVE,
-        ).first()
-        if not conversation or not member:
-            return JsonResponse({'error': 'conversation_not_found'}, status=404)
-        latest_id = conversation.last_message_id
-        if through_id is not None:
-            member.conversation = conversation
-            if conversation.type == Conversation.Type.GROUP:
-                latest_id = (
-                    _visible_group_recipients_queryset(member)
-                    .order_by('-group_message__created_at', '-group_message_id')
-                    .values_list('group_message_id', flat=True).first()
-                )
-            else:
-                latest_id = (
-                    _visible_private_messages_queryset(member)
-                    .order_by('-created_at', '-id').values_list('id', flat=True).first()
-                )
-            if through_id != latest_id:
-                return JsonResponse({'error': 'read_snapshot_stale'}, status=get_error('read_snapshot_stale').http_status)
-        member.unread_count = 0
-        if latest_id:
-            member.last_read_message_id = max(member.last_read_message_id or 0, latest_id)
-        member.save(update_fields=['unread_count', 'last_read_message_id'])
+        with transaction.atomic():
+            conversation = Conversation.objects.select_for_update().filter(pk=conversation_id).first()
+            member = ConversationMember.objects.select_for_update().filter(
+                pk=member.pk, status=ConversationMember.Status.ACTIVE,
+            ).first()
+            if not conversation or not member:
+                return JsonResponse({'error': 'conversation_not_found'}, status=404)
+            latest_id = conversation.last_message_id
+            if through_id is not None:
+                member.conversation = conversation
+                if conversation.type == Conversation.Type.GROUP:
+                    latest_id = (
+                        _visible_group_recipients_queryset(member)
+                        .order_by('-group_message__created_at', '-group_message_id')
+                        .values_list('group_message_id', flat=True).first()
+                    )
+                else:
+                    latest_id = (
+                        _visible_private_messages_queryset(member)
+                        .order_by('-created_at', '-id').values_list('id', flat=True).first()
+                    )
+                if through_id != latest_id:
+                    return JsonResponse({'error': 'read_snapshot_stale'}, status=get_error('read_snapshot_stale').http_status)
+            member.unread_count = 0
+            if latest_id:
+                member.last_read_message_id = max(member.last_read_message_id or 0, latest_id)
+            member.save(update_fields=['unread_count', 'last_read_message_id'])
+    except OperationalError:
+        return JsonResponse(
+            {'error': 'storage_unavailable', 'detail': 'Database is busy. Please retry shortly.'},
+            status=get_error('storage_unavailable').http_status,
+        )
     return JsonResponse({
         'status': 'ok',
         'unread_count': 0,
@@ -817,6 +827,11 @@ def unread_conversation_view(request, conversation_id):
 
 def _client_payload_error_response(error, status=400):
     return JsonResponse({'error': error.code, 'detail': error.message}, status=status)
+
+
+def _should_push_http_group_copy(receiver_id, sender_id, algorithm):
+    # Legacy clients can count their own background echoes as unread.
+    return receiver_id != sender_id or algorithm == messaging.authenticated_message_algorithm
 
 
 @login_required(login_url='login')
@@ -917,7 +932,6 @@ def forward_message_view(request, conversation_id):
             result = messaging.send_private_message(
                 request.user.pk, payload,
                 enforce_file_conversation=False,
-                pending_file_keys=data.get('file_keys'),
             )
         except PayloadError as error:
             return JsonResponse(
@@ -984,7 +998,6 @@ def forward_message_view(request, conversation_id):
             result = messaging.send_group_message(
                 request.user.pk, payload,
                 enforce_file_conversation=False,
-                pending_file_keys=data.get('file_keys'),
             )
         except PayloadError as error:
             return JsonResponse(
@@ -1001,9 +1014,8 @@ def forward_message_view(request, conversation_id):
         if result.created:
             channel_layer = get_channel_layer()
             for recipient_data in ChatConsumer._build_recipients_payload(group_message, conversation):
-                if (
-                    recipient_data['receiver_id'] == request.user.pk
-                    and recipient_data['algorithm'] != messaging.authenticated_message_algorithm
+                if not _should_push_http_group_copy(
+                    recipient_data['receiver_id'], request.user.pk, recipient_data['algorithm'],
                 ):
                     continue
                 if forward_file:
@@ -2303,14 +2315,11 @@ def send_group_message_view(request, conversation_id):
         'created': result.created,
     }
 
-    # Keep HTTP sender echoes for clients that use the authenticated protocol.
-    # Legacy clients can count their own background echoes as unread messages.
     if result.created:
         channel_layer = get_channel_layer()
         for recipient_data in ChatConsumer._build_recipients_payload(result.message, conversation=None):
-            if (
-                recipient_data['receiver_id'] == request.user.pk
-                and recipient_data['algorithm'] != messaging.authenticated_message_algorithm
+            if not _should_push_http_group_copy(
+                recipient_data['receiver_id'], request.user.pk, recipient_data['algorithm'],
             ):
                 continue
             async_to_sync(channel_layer.group_send)(
@@ -3988,7 +3997,6 @@ def send_file_message_view(request, file_id):
             result = messaging.send_private_message(
                 request.user.pk, payload,
                 enforce_file_conversation=False,
-                pending_file_keys=data.get('file_keys'),
             )
         except PayloadError as error:
             return JsonResponse(
@@ -4041,7 +4049,6 @@ def send_file_message_view(request, file_id):
             result = messaging.send_group_message(
                 request.user.pk, payload,
                 enforce_file_conversation=False,
-                pending_file_keys=data.get('file_keys'),
             )
         except PayloadError as error:
             return JsonResponse(
@@ -4058,6 +4065,8 @@ def send_file_message_view(request, file_id):
         if result.created:
             channel_layer = get_channel_layer()
             for recipient in GroupMessageRecipient.objects.filter(group_message=group_msg):
+                if not _should_push_http_group_copy(recipient.receiver_id, request.user.pk, recipient.algorithm):
+                    continue
                 file_obj = _build_file_sub_object(ef, recipient.receiver_id)
                 recipient_data = _serialize_file_group_recipient(group_msg, recipient, file_obj)
                 async_to_sync(channel_layer.group_send)(

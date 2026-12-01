@@ -818,7 +818,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             'created_at': group_msg.created_at.isoformat(),
             'file_id': group_msg.file_id_id,
         }
-        if viewer_id == group_msg.sender_id:
+        if viewer_id is not None and int(viewer_id) == group_msg.sender_id:
             result["client_message_id"] = group_msg.client_message_id
         # Attach file sub-object for file messages
         if group_msg.file_id_id:

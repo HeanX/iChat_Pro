@@ -653,6 +653,24 @@ class StrictFileKeyValidationTests(ReviewFixtures):
         self.assertEqual(response.status_code, 400)
         self.assertFalse(EncryptedFileKey.objects.filter(file=ef).exists())
 
+    def test_duplicate_entries_are_validated_before_rejection(self):
+        ef = self._create_file("strict-keys-duplicate")
+        keys = self._valid_keys()
+        duplicate = keys[1]
+        for candidate, code in (
+            ({**duplicate, "algorithm": ["AES-256-GCM"]}, "unsupported_algorithm"),
+            ({**duplicate, "nonce": None}, "invalid_payload"),
+            ({**duplicate, "encrypted_file_key": _b64("short fixture")}, "invalid_payload"),
+            ({**duplicate, "receiver_key_version": 2}, "invalid_file_metadata"),
+            (duplicate, "invalid_file_metadata"),
+        ):
+            with self.subTest(code=code, candidate=candidate):
+                response = self._post_file(ef, [*keys, candidate])
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["error"], code)
+        self.assertFalse(EncryptedMessage.objects.filter(client_message_id="strict-keys-1").exists())
+        self.assertFalse(EncryptedFileKey.objects.filter(file=ef).exists())
+
     def test_valid_keys_still_pass(self):
         ef = self._create_file("strict-keys-ok")
         response = self._post_file(ef, self._valid_keys())

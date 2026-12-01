@@ -21,12 +21,15 @@ from django.db import connection
 from django.test import Client, TestCase, TransactionTestCase
 
 from accounts.models import UserPublicKey
+from chat.consumers import ChatConsumer
 from chat.models import Conversation, ConversationMember, EncryptedFile, EncryptedFileKey, GroupMessageRecipient
+from chat.tests.fixtures import wrapped_file_key_fixture
 from ichat_pro.asgi import application
 
 B64_12 = "AAAAAAAAAAAAAAAA"  # 12 bytes
 B64_16 = "AAAAAAAAAAAAAAAAAAAAAA=="  # 16 bytes
 CT = "Y2lwaGVydGV4dA=="
+HPKE = "HPKE-Auth-P256-HKDF-SHA256-AES256GCM"
 P256_ENCAPSULATION = base64.b64encode(bytes.fromhex(
     "04a7aeac79fda402674ef247c12d6f5fdfd21498d896b67ff04ec181382d4516b7"
     "662be32b4a2ae817c2d57104ecb6fcaa527438939810612d1b3d0af36ffc66ce"
@@ -35,6 +38,26 @@ P256_ENCAPSULATION = base64.b64encode(bytes.fromhex(
 
 def _b64(text):
     return base64.b64encode(text.encode()).decode()
+
+
+def _with_authenticated_envelopes(payload):
+    payload["algorithm"] = HPKE
+    payload["sender_copy"] = {
+        "ciphertext": CT, "nonce": B64_12, "auth_tag": B64_16,
+        "sender_ephemeral_public_key": P256_ENCAPSULATION,
+    }
+    for envelope in payload.get("recipients", [payload]):
+        envelope["sender_ephemeral_public_key"] = P256_ENCAPSULATION
+    return payload
+
+
+def _authenticated_file_key(holder, label, *, receiver_version=1, membership_version=None):
+    return {
+        "holder_id": holder.pk, "encrypted_file_key": wrapped_file_key_fixture(label),
+        "nonce": B64_12, "auth_tag": B64_16, "algorithm": HPKE,
+        "sender_key_version": 1, "receiver_key_version": receiver_version,
+        "membership_version": membership_version, "sender_ephemeral_public_key": P256_ENCAPSULATION,
+    }
 
 
 class IdempotencyTestBase(TestCase):
@@ -82,6 +105,39 @@ class IdempotencyTestBase(TestCase):
 
 
 class PrivateHttpIdempotencyTests(IdempotencyTestBase):
+    def test_authenticated_attachment_accepts_file_keys_on_private_http_send(self):
+        for user in (self.alice, self.bob):
+            UserPublicKey.objects.create(user=user, key_version=1)
+        file = EncryptedFile.objects.create(
+            owner=self.alice, conversation=self.conv_ab, message_kind="file", status=EncryptedFile.Status.AVAILABLE,
+            client_file_id="standard-private-file", total_size_bytes=32, chunk_count=1,
+        )
+        payload = _with_authenticated_envelopes(self._private_payload(client_message_id="standard-private-file"))
+        payload.update(message_type="file", file_id=file.pk)
+        missing = self._post_private(self.conv_ab.pk, payload)
+        self.assertEqual(missing.status_code, 400, missing.content)
+        self.assertEqual(missing.json()["error"], "invalid_file_metadata")
+
+        payload["file_keys"] = [_authenticated_file_key(user, user.username) for user in (self.alice, self.bob)]
+        created = self._post_private(self.conv_ab.pk, payload)
+        self.assertEqual(created.status_code, 201, created.content)
+        self.assertEqual(EncryptedFileKey.objects.filter(file=file, algorithm=HPKE).count(), 2)
+
+        payload.pop("file_keys")
+        replay = self._post_private(self.conv_ab.pk, payload)
+        self.assertEqual(replay.status_code, 200, replay.content)
+        self.assertEqual(replay.json()["message_id"], created.json()["message_id"])
+
+    def test_authenticated_message_rejects_the_wrong_point_prefix(self):
+        payload = _with_authenticated_envelopes(self._private_payload(client_message_id="bad-point-prefix"))
+        point = base64.b64decode(P256_ENCAPSULATION)
+        payload["sender_ephemeral_public_key"] = base64.b64encode(b"\x00" + point[1:]).decode()
+        response = self._post_private(self.conv_ab.pk, payload)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["error"], "invalid_payload")
+        self.assertIn("uncompressed P-256 point", response.json()["detail"])
+        self.assertEqual(self._message_count(), 0)
+
     def test_replay_returns_same_message_without_double_unread(self):
         first = self._post_private(self.conv_ab.pk, self._private_payload())
         self.assertEqual(first.status_code, 201)
@@ -223,6 +279,44 @@ class PrivateWsReplayTests(TransactionTestCase):
             "auth_tag": B64_16,
         }
 
+    def test_standard_ws_private_send_accepts_authenticated_file_keys(self):
+        for user in (self.alice, self.bob):
+            UserPublicKey.objects.create(user=user, key_version=1)
+        file = EncryptedFile.objects.create(
+            owner=self.alice, conversation=self.conv, message_kind="file", status=EncryptedFile.Status.AVAILABLE,
+            client_file_id="standard-websocket-file", total_size_bytes=32, chunk_count=1,
+        )
+        payload = _with_authenticated_envelopes(self._payload("standard-websocket-file"))
+        payload.update(message_type="file", file_id=file.pk)
+        headers = self._headers(self.alice)
+
+        async def run():
+            socket = WebsocketCommunicator(application, "/ws/chat/", headers=headers)
+            connected, _ = await socket.connect()
+            self.assertTrue(connected)
+            await socket.receive_json_from()
+            try:
+                await socket.send_json_to({
+                    "event": "message.single.send", "request_id": "missing-file-keys", "data": payload,
+                })
+                failure = await socket.receive_json_from()
+                self.assertEqual(failure["event"], "error")
+                self.assertEqual(failure["data"]["code"], "invalid_file_metadata")
+                payload["file_keys"] = [
+                    _authenticated_file_key(user, user.username) for user in (self.alice, self.bob)
+                ]
+                await socket.send_json_to({
+                    "event": "message.single.send", "request_id": "with-file-keys", "data": payload,
+                })
+                accepted = await socket.receive_json_from()
+                self.assertEqual(accepted["event"], "message.single.accepted")
+                self.assertTrue(accepted["data"]["created"])
+            finally:
+                await socket.disconnect()
+
+        async_to_sync(run)()
+        self.assertEqual(EncryptedFileKey.objects.filter(file=file, algorithm=HPKE).count(), 2)
+
     def test_ws_replay_does_not_re_broadcast(self):
         """R-04: the receiver is pushed a new message exactly once."""
         sender_headers = self._headers(self.alice)
@@ -356,13 +450,7 @@ class GroupIdempotencyTests(IdempotencyTestBase):
                     payload.update(source_fields)
                     expected_groups = [f"user_{self.bob.pk}", f"user_{self.carol.pk}"]
                     if authenticated:
-                        payload["algorithm"] = "HPKE-Auth-P256-HKDF-SHA256-AES256GCM"
-                        payload["sender_copy"] = {
-                            "ciphertext": CT, "nonce": B64_12, "auth_tag": B64_16,
-                            "sender_ephemeral_public_key": P256_ENCAPSULATION,
-                        }
-                        for recipient in payload["recipients"]:
-                            recipient["sender_ephemeral_public_key"] = P256_ENCAPSULATION
+                        _with_authenticated_envelopes(payload)
                         expected_groups.append(f"user_{self.alice.pk}")
                     with patch("chat.views.get_channel_layer") as get_channel_layer:
                         broadcast = get_channel_layer.return_value.group_send = AsyncMock()
@@ -457,8 +545,14 @@ class GroupIdempotencyTests(IdempotencyTestBase):
         self.assertEqual(response.json()["error"], "recipient_key_changed")
 
         payload["file_keys"].insert(1, legacy_key)
-        response = client.post(url, payload, content_type="application/json")
+        with patch("chat.views.get_channel_layer") as get_channel_layer:
+            broadcast = get_channel_layer.return_value.group_send = AsyncMock()
+            response = client.post(url, payload, content_type="application/json")
         self.assertEqual(response.status_code, 201, response.content)
+        self.assertCountEqual(
+            [call.args[0] for call in broadcast.await_args_list],
+            [f"user_{self.bob.pk}", f"user_{self.carol.pk}"],
+        )
         stored.receiver_key_version = 3
         stored.save(update_fields=["receiver_key_version"])
         client.force_login(self.bob)
@@ -479,37 +573,34 @@ class GroupIdempotencyTests(IdempotencyTestBase):
             message_kind=EncryptedFile.MessageKind.FILE, status=EncryptedFile.Status.AVAILABLE,
             client_file_id="multiple-file-keys", total_size_bytes=32, chunk_count=1,
         )
-        payload = self._group_payload()
-        algorithm = "HPKE-Auth-P256-HKDF-SHA256-AES256GCM"
+        payload = _with_authenticated_envelopes(self._group_payload())
         payload.update(
-            message_type="file", conversation_id=self.group.pk,
-            conversation_type="group", algorithm=algorithm,
-            sender_copy={
-                "ciphertext": CT, "nonce": B64_12, "auth_tag": B64_16,
-                "sender_ephemeral_public_key": P256_ENCAPSULATION,
-            },
+            message_type="file", conversation_id=self.group.pk, conversation_type="group",
         )
         payload["recipients"][0]["receiver_key_version"] = 2
-        for recipient in payload["recipients"]:
-            recipient["sender_ephemeral_public_key"] = P256_ENCAPSULATION
-
-        def file_key(holder, version):
-            return {
-                "holder_id": holder.pk, "encrypted_file_key": _b64("X" * 32),
-                "nonce": B64_12, "auth_tag": B64_16, "algorithm": algorithm,
-                "sender_key_version": 1, "receiver_key_version": version, "membership_version": 1,
-                "sender_ephemeral_public_key": P256_ENCAPSULATION,
-            }
-
-        payload["file_keys"] = [file_key(user, 1) for user in (self.alice, self.bob, self.carol)]
+        payload["file_keys"] = [
+            _authenticated_file_key(user, user.username, membership_version=1)
+            for user in (self.alice, self.bob, self.carol)
+        ]
         client = Client()
         client.force_login(self.alice)
         url = f"/api/files/{file.pk}/messages/"
         response = client.post(url, payload, content_type="application/json")
         self.assertEqual(response.status_code, 409, response.content)
-        payload["file_keys"].append(file_key(self.alice, 2))
+        payload["file_keys"].append(
+            _authenticated_file_key(self.alice, "alice-device", receiver_version=2, membership_version=1),
+        )
+        duplicate = {**payload, "file_keys": [*payload["file_keys"], payload["file_keys"][0]]}
+        rejected = client.post(url, duplicate, content_type="application/json")
+        self.assertEqual(rejected.status_code, 400, rejected.content)
+        self.assertEqual(rejected.json()["error"], "invalid_file_metadata")
+        self.assertFalse(EncryptedFileKey.objects.filter(file=file).exists())
+
         response = client.post(url, payload, content_type="application/json")
         self.assertEqual(response.status_code, 201, response.content)
+        sender_copy = self._recipients(response.json()["message_id"]).get(receiver=self.alice)
+        projected = ChatConsumer.serialize_group_recipient(sender_copy, viewer_id=str(self.alice.pk))
+        self.assertEqual(projected["client_message_id"], payload["client_message_id"])
         metadata = client.get(f"/api/files/{file.pk}/").json()["encrypted_file_key"]
         self.assertEqual(metadata["receiver_key_version"], 2)
         self.assertEqual(metadata["recipient_copies"][0]["receiver_key_version"], 1)
@@ -534,6 +625,59 @@ class GroupIdempotencyTests(IdempotencyTestBase):
         metadata = client.get(f"/api/files/{file.pk}/").json()["encrypted_file_key"]
         self.assertEqual(metadata["receiver_key_version"], 1)
         self.assertNotIn("recipient_copies", metadata)
+
+    def test_forward_keeps_the_original_authenticated_wrap_and_adds_new_versions(self):
+        for user in (self.alice, self.bob, self.carol):
+            UserPublicKey.objects.create(user=user, key_version=1)
+        file = EncryptedFile.objects.create(
+            owner=self.alice, conversation=self.group, message_kind="file", status=EncryptedFile.Status.AVAILABLE,
+            client_file_id="shared-file", total_size_bytes=32, chunk_count=1,
+        )
+        original = _with_authenticated_envelopes(self._group_payload("shared-group-file"))
+        original.update(message_type="file", file_id=file.pk)
+        original["file_keys"] = [
+            _authenticated_file_key(user, f"group:{user.username}", membership_version=1)
+            for user in (self.alice, self.bob, self.carol)
+        ]
+        sent = self._post_group(original)
+        self.assertEqual(sent.status_code, 201, sent.content)
+        target = Conversation.objects.create(type=Conversation.Type.SINGLE, created_by=self.carol)
+        for user in (self.carol, self.bob):
+            ConversationMember.objects.create(conversation=target, user=user)
+        forwarder = Client()
+        forwarder.force_login(self.carol)
+        reader = Client()
+        reader.force_login(self.bob)
+        url = f"/api/files/{file.pk}/"
+        first = reader.get(url).json()["encrypted_file_key"]
+
+        def forward_to_bob(version):
+            payload = _with_authenticated_envelopes(self._private_payload(
+                conversation_id=target.pk, receiver_id=self.bob.pk, client_message_id=f"forward-version-{version}",
+            ))
+            payload.update(
+                message_type="file", file_id=file.pk, peer_id=self.bob.pk, receiver_key_version=version,
+                original_conversation_id=self.group.pk, original_message_id=sent.json()["message_id"],
+                file_keys=[
+                    _authenticated_file_key(self.carol, "forwarder"),
+                    _authenticated_file_key(self.bob, f"private:{version}", receiver_version=version),
+                ],
+            )
+            return forwarder.post(f"/api/conversations/{target.pk}/messages/forward/", payload, content_type="application/json")
+
+        forwarded = forward_to_bob(1)
+        self.assertEqual(forwarded.status_code, 201, forwarded.content)
+        self.assertEqual(reader.get(url).json()["encrypted_file_key"], first)
+        UserPublicKey.objects.filter(user=self.bob).update(is_active=False)
+        UserPublicKey.objects.create(user=self.bob, key_version=2)
+
+        forwarded = forward_to_bob(2)
+        self.assertEqual(forwarded.status_code, 201, forwarded.content)
+        envelope = reader.get(url).json()["encrypted_file_key"]
+        copies = envelope.pop("recipient_copies")
+        self.assertEqual(envelope, first)
+        self.assertEqual((copies[0]["sender_id"], copies[0]["receiver_key_version"]), (self.carol.pk, 2))
+        self.assertEqual(EncryptedFileKey.objects.filter(file=file, holder=self.bob, algorithm=HPKE).count(), 2)
 
     def test_group_replay_after_membership_change(self):
         """R-02: an ACK-lost retry replays even after the membership changed."""

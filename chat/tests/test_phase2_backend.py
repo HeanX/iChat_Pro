@@ -3,6 +3,7 @@ Phase 2 backend tests: T19 (conversation management), T20 (message operations),
 T21 (message status model), T22 (online presence).
 """
 import json
+from unittest.mock import patch
 
 from asgiref.sync import async_to_sync
 from channels.db import database_sync_to_async
@@ -11,6 +12,7 @@ from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.db import OperationalError
 from django.test.client import Client
 
 from chat.tests.fixtures import wrapped_file_key_fixture
@@ -213,17 +215,58 @@ class ConversationManagementAPITests(TestCase):
         self.member.save(update_fields=['unread_count'])
         url = f'/api/conversations/{self.conv.id}/read/'
 
-        response = self.client.post(url, {'through_message_id': previous.pk}, content_type='application/json')
-        self.assertEqual(response.status_code, 409)
-        self.assertEqual(response.json()['error'], 'read_snapshot_stale')
-        self.member.refresh_from_db()
-        self.assertEqual(self.member.unread_count, 2)
-        self.assertIsNone(self.member.last_read_message_id)
+        stale_body = json.dumps({'through_message_id': previous.pk})
+        for content_type in ('application/json', 'text/plain', ''):
+            with self.subTest(content_type=content_type):
+                response = self.client.generic('POST', url, stale_body, content_type=content_type)
+                self.assertEqual(response.status_code, 409)
+                self.assertEqual(response.json()['error'], 'read_snapshot_stale')
+                self.member.refresh_from_db()
+                self.assertEqual(self.member.unread_count, 2)
+                self.assertIsNone(self.member.last_read_message_id)
 
         response = self.client.post(url, {'through_message_id': latest.pk}, content_type='application/json')
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()['last_read_message_id'], latest.pk)
         self.assertEqual(response.json()['unread_count'], 0)
+
+    def test_read_conversation_rejects_nonempty_invalid_body(self):
+        self.member.unread_count = 2
+        self.member.save(update_fields=['unread_count'])
+        response = self.client.post(f'/api/conversations/{self.conv.id}/read/', 'invalid', content_type='text/plain')
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()['error'], 'invalid_payload')
+        self.member.refresh_from_db()
+        self.assertEqual(self.member.unread_count, 2)
+
+    def test_read_conversation_maps_storage_failure_to_503(self):
+        self.member.unread_count = 2
+        self.member.save(update_fields=['unread_count'])
+        with patch('chat.views.Conversation.objects.select_for_update', side_effect=OperationalError):
+            response = self.client.post(f'/api/conversations/{self.conv.id}/read/')
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()['error'], 'storage_unavailable')
+        self.member.refresh_from_db()
+        self.assertEqual(self.member.unread_count, 2)
+
+    def test_group_sidebar_and_read_choose_the_same_latest_message_on_a_timestamp_tie(self):
+        group = _create_group(self.u1)
+        ConversationMember.objects.create(conversation=group, user=self.u2)
+        earlier = GroupMessage.objects.create(conversation=group, sender=self.u2)
+        later = GroupMessage.objects.create(conversation=group, sender=self.u2)
+        GroupMessage.objects.filter(pk__in=(earlier.pk, later.pk)).update(created_at=later.created_at)
+        for message in (earlier, later):
+            GroupMessageRecipient.objects.create(group_message=message, receiver=self.u1)
+
+        conversations = self.client.get('/api/conversations/').json()['conversations']
+        item = next(conversation for conversation in conversations if conversation['id'] == group.pk)
+        self.assertEqual(item['last_message_id'], later.pk)
+
+        response = self.client.post(
+            f'/api/conversations/{group.pk}/read/', {'through_message_id': later.pk}, content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['last_read_message_id'], later.pk)
 
     def test_read_snapshot_uses_the_latest_message_visible_to_the_viewer(self):
         previous = EncryptedMessage.objects.create(conversation=self.conv, sender=self.u2, receiver=self.u1)

@@ -27,7 +27,7 @@ from dataclasses import dataclass
 
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
-from django.db.models import F
+from django.db.models import Case, F, When
 from django.utils import timezone
 
 from accounts.models import UserPublicKey
@@ -64,7 +64,9 @@ max_group_active_members = 50
 
 def _validate_ephemeral_key(envelope, algorithm, *, required=False):
     if algorithm == authenticated_message_algorithm:
-        require_base64(envelope, "sender_ephemeral_public_key", decoded_length=65)
+        point = require_base64(envelope, "sender_ephemeral_public_key", decoded_length=65)
+        if point[0] != 4:
+            raise PayloadError("invalid_payload", "sender_ephemeral_public_key must be an uncompressed P-256 point.")
     elif required or envelope.get("sender_ephemeral_public_key") is not None:
         require_base64(envelope, "sender_ephemeral_public_key", max_decoded_length=256)
 
@@ -219,6 +221,7 @@ def require_base64(data, field, *, decoded_length=None, max_decoded_length=None)
         raise PayloadError("invalid_payload", f"{field} has invalid length.")
     if max_decoded_length is not None and len(decoded) > max_decoded_length:
         raise PayloadError("invalid_payload", f"{field} exceeds maximum length.")
+    return decoded
 
 
 def validate_attached_file(*, file_id, sender_id, conversation, message_type,
@@ -387,15 +390,8 @@ def _positive_int_or_none(value, field):
 
 
 def normalize_pending_file_keys(raw):
-    """Validate client-supplied wrapped keys strictly.
-
-    Missing or malformed key material is rejected (review round 3: the
-    lenient rewrite used to accept holder-only entries and then OVERWRITE
-    existing wrapped keys via update_or_create). Member targeting and
-    coverage are enforced on the CREATED path only, so an ACK-lost retry
-    after a membership change can still replay.
-    """
-    if not raw:
+    """Validate every client-supplied wrap and reject duplicate slots."""
+    if raw is None:
         return []
     if not isinstance(raw, list):
         raise PayloadError("invalid_file_metadata", "file_keys must be a list.")
@@ -407,24 +403,28 @@ def normalize_pending_file_keys(raw):
         if isinstance(holder_id, bool) or not isinstance(holder_id, int) or holder_id <= 0:
             raise PayloadError("invalid_file_metadata", "Each file_key must have a valid holder_id.")
         algorithm = fk.get("algorithm", private_message_algorithm)
-        receiver_version = _positive_int_or_none(fk.get("receiver_key_version"), "receiver_key_version")
-        slot = (holder_id, receiver_version) if algorithm == authenticated_message_algorithm else (holder_id, None)
-        if slot in seen:
-            continue
-        seen.add(slot)
+        if not isinstance(algorithm, str) or algorithm not in supported_algorithms:
+            raise PayloadError("unsupported_algorithm", "Unsupported file key algorithm.")
 
         encrypted_file_key = fk.get("encrypted_file_key")
         if not isinstance(encrypted_file_key, str) or not encrypted_file_key:
             raise PayloadError("invalid_file_metadata", "encrypted_file_key is required.")
+        require_base64(fk, "encrypted_file_key", decoded_length=32)
         require_base64(fk, "nonce", decoded_length=12)
         require_base64(fk, "auth_tag", decoded_length=16)
-        if algorithm not in supported_algorithms:
-            raise PayloadError("unsupported_algorithm", "Unsupported file key algorithm.")
-        sender_ephemeral_public_key = fk.get("sender_ephemeral_public_key")
         _validate_ephemeral_key(fk, algorithm)
+        sender_version = _positive_int_or_none(fk.get("sender_key_version"), "sender_key_version")
+        receiver_version = _positive_int_or_none(fk.get("receiver_key_version"), "receiver_key_version")
+        membership_version = _positive_int_or_none(fk.get("membership_version"), "membership_version")
         if algorithm == authenticated_message_algorithm:
-            require_positive_integer(fk, "sender_key_version")
-            require_positive_integer(fk, "receiver_key_version")
+            if sender_version is None or receiver_version is None:
+                raise PayloadError("invalid_file_metadata", "Authenticated file keys require both key versions.")
+            slot = (holder_id, receiver_version, algorithm)
+        else:
+            slot = (holder_id, None, algorithm)
+        if slot in seen:
+            raise PayloadError("invalid_file_metadata", "Duplicate file key slot.")
+        seen.add(slot)
 
         out.append({
             "holder_id": holder_id,
@@ -432,12 +432,21 @@ def normalize_pending_file_keys(raw):
             "nonce": fk["nonce"],
             "auth_tag": fk["auth_tag"],
             "algorithm": algorithm,
-            "sender_key_version": _positive_int_or_none(fk.get("sender_key_version"), "sender_key_version"),
+            "sender_key_version": sender_version,
             "receiver_key_version": receiver_version,
-            "membership_version": _positive_int_or_none(fk.get("membership_version"), "membership_version"),
-            "sender_ephemeral_public_key": sender_ephemeral_public_key,
+            "membership_version": membership_version,
+            "sender_ephemeral_public_key": fk.get("sender_ephemeral_public_key"),
         })
     return out
+
+
+def _new_message_file_keys(data, raw_file_keys):
+    keys = normalize_pending_file_keys(raw_file_keys)
+    if not data.get("file_id") and keys:
+        raise PayloadError("invalid_file_metadata", "file_keys require an attached file.")
+    if data.get("file_id") and data["algorithm"] == authenticated_message_algorithm and not keys:
+        raise PayloadError("invalid_file_metadata", "Authenticated attachments require file_keys.")
+    return keys
 
 
 def group_recipient_envelope(recipient, viewer_id):
@@ -534,10 +543,17 @@ def _validate_file_key_versions(file_id, pending, sender_id, data, receiver_vers
 
 
 def file_key_envelope(file, holder_id):
-    """Keep the newest AES wrap first when present for legacy clients."""
+    """Project a holder's wraps, keeping the legacy AES entry point."""
     keys = EncryptedFileKey.objects.filter(file=file, holder_id=holder_id).order_by(
-        "algorithm", "-receiver_key_version",
+        Case(When(algorithm=private_message_algorithm, then=0), default=1), "pk",
     )
+    by_issuer = {}
+    for key in keys:
+        # A later authenticated issuer can add a version without displacing
+        # the earlier issuer's copies on devices that can still use them.
+        issuer = (key.sender_id or file.owner_id) if key.algorithm == authenticated_message_algorithm else None
+        by_issuer.setdefault((key.algorithm, issuer), []).append(key)
+
     envelopes = [
         {
             "encrypted_file_key": key.encrypted_file_key,
@@ -550,7 +566,8 @@ def file_key_envelope(file, holder_id):
             "membership_version": key.membership_version,
             "sender_ephemeral_public_key": key.sender_ephemeral_public_key,
         }
-        for key in keys
+        for issuer_keys in by_issuer.values()
+        for key in sorted(issuer_keys, key=lambda copy: copy.receiver_key_version, reverse=True)
     ]
     if not envelopes:
         return None
@@ -561,11 +578,10 @@ def file_key_envelope(file, holder_id):
 
 
 def _write_pending_file_keys(file, pending, sender_id):
-    # AES-GCM's tag is a separate field. Validate new envelopes here so a
-    # recorded replay still returns its original message and wrapped keys.
+    # An existing wrap belongs to its original issuer. A forward can grant
+    # access to a new holder or receiver version without changing that wrap.
     for fk in pending:
-        require_base64(fk, "encrypted_file_key", decoded_length=32)
-        EncryptedFileKey.objects.update_or_create(
+        EncryptedFileKey.objects.get_or_create(
             file=file,
             holder_id=fk["holder_id"],
             receiver_key_version=fk["receiver_key_version"] or 0,
@@ -595,12 +611,11 @@ def _replay_or_conflict(existing, incoming_digest, stored_payload):
 # ── private send ──────────────────────────────────────────────────────────
 
 
-def send_private_message(sender_id, data, *, enforce_file_conversation=True,
-                         pending_file_keys=None):
+def send_private_message(sender_id, data, *, enforce_file_conversation=True, pending_file_keys=None):
     """Persist one private encrypted message. Returns SendResult."""
-    data = validate_private_message(data)
+    payload = data
+    data = validate_private_message(payload)
     client_message_id = data["client_message_id"]
-    pending_keys = normalize_pending_file_keys(pending_file_keys)
     incoming_digest = _canonical_digest(_private_digest_payload(data))
 
     with transaction.atomic():
@@ -656,6 +671,9 @@ def send_private_message(sender_id, data, *, enforce_file_conversation=True,
         # 4. new-message-only checks and insert
         if data["message_type"] == EncryptedMessage.MessageType.SYSTEM:
             raise PayloadError("invalid_payload", "System messages are reserved for the server.")
+        pending_keys = _new_message_file_keys(
+            data, payload.get("file_keys") if pending_file_keys is None else pending_file_keys,
+        )
         receiver_versions = {data["receiver_id"]: data["receiver_key_version"]}
         _validate_message_key_versions(sender_id, data, receiver_versions)
         if data.get("file_id"):
@@ -738,12 +756,11 @@ def send_private_message(sender_id, data, *, enforce_file_conversation=True,
 # ── group send ────────────────────────────────────────────────────────────
 
 
-def send_group_message(sender_id, data, *, enforce_file_conversation=True,
-                       pending_file_keys=None):
+def send_group_message(sender_id, data, *, enforce_file_conversation=True, pending_file_keys=None):
     """Persist one group encrypted message with per-recipient copies."""
-    data = validate_group_message(data)
+    payload = data
+    data = validate_group_message(payload)
     client_message_id = data["client_message_id"]
-    pending_keys = normalize_pending_file_keys(pending_file_keys)
     incoming_digest = _canonical_digest(_group_digest_payload(data))
 
     with transaction.atomic():
@@ -802,6 +819,9 @@ def send_group_message(sender_id, data, *, enforce_file_conversation=True,
 
         if data["message_type"] == GroupMessage.MessageType.SYSTEM:
             raise PayloadError("invalid_payload", "System messages are reserved for the server.")
+        pending_keys = _new_message_file_keys(
+            data, payload.get("file_keys") if pending_file_keys is None else pending_file_keys,
+        )
         receiver_versions = {r["receiver_id"]: r["receiver_key_version"] for r in data["recipients"]}
         _validate_message_key_versions(sender_id, data, receiver_versions)
         if data.get("file_id"):

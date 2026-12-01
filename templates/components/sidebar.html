@@ -1,5 +1,5 @@
 <!-- sidebar.html - Sidebar Container for search, chat list, and settings panel -->
-<div id="sidebar-container" class="w-full md:w-[420px] border-r border-borderColor flex flex-col h-full bg-bgSidebar relative flex-shrink-0">
+<div id="sidebar-container" class="w-full md:w-[420px] border-r border-borderColor flex flex-col h-full bg-bgSidebar relative flex-shrink-0{% if open_contacts %} max-md:invisible{% endif %}">
   
   <!-- View 1: Chats (Default view) -->
   <div id="sidebar-chat-view" class="h-full flex flex-col">

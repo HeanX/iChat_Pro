@@ -26,7 +26,7 @@ if (!process.versions.electron) {
   process.exit(result.status === 0 && !result.error ? 0 : 1);
 }
 
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, nativeTheme } = require('electron');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const between = (source, start, end) => {
   const a = source.indexOf(start), b = source.indexOf(end, a);
@@ -37,6 +37,8 @@ const sidebar = read('templates/components/sidebar.html');
 const chatHeader = between(sidebar, '<div id="sidebar-chat-header"', '<!-- Scrollable Conversations List -->');
 const notificationView = between(sidebar, '<div id="sidebar-view-notifications"', '<div id="sidebar-view-data-storage"')
   .replace("{% include 'pages/notifications.html' %}", read('templates/pages/notifications.html'));
+const contactsForm = between(read('templates/components/standalone_contacts.html'),
+  '<!-- Add Contact -->', '<!-- Incoming Requests -->');
 const navigation = between(read('static/js/chat.js'), 'function navigateSidebar(viewName) {', '// Backward-compatible wrappers');
 const apiStub = `
   window.iChatDesktop = { notifications: {} };
@@ -62,6 +64,7 @@ let fixture = `<!doctype html><html><head><meta charset="utf-8">
   <div id="sidebar-chat-view" class="h-full flex flex-col">${chatHeader}
   <div id="sidebar-chat-list" class="flex-1 overflow-y-auto">Test conversation</div></div>
   ${notificationView}</div><div id="chat-window-container" class="flex-1">Chat</div></div>
+  <div hidden>${read('templates/components/empty_state.html')}${contactsForm}</div>
   <script>var lastSidebarView = 'chat';${navigation}</script>
   <script>${read('static/js/event-dispatcher.js')}</script></body></html>`;
 fixture = fixture.replace(/\{%[\s\S]*?%\}/g, '').replace(/\{\{[\s\S]*?\}\}/g, '')
@@ -116,6 +119,30 @@ function assertChatHeader(state) {
     'menu and search centers must align');
 }
 
+async function assertWorkspaceStyles(theme) {
+  const styles = await evaluate(() => {
+    const card = getComputedStyle(document.querySelector('.empty-state-card'));
+    const input = getComputedStyle(document.getElementById('contact-search-input-sp'));
+    const add = getComputedStyle(document.querySelector('#contact-search-input-sp').form.querySelector('button'));
+    return {
+      cardPadding: card.paddingTop,
+      cardRadius: card.borderTopLeftRadius,
+      inputPadding: input.paddingInlineStart,
+      inputBorderWidth: Number.parseFloat(input.borderTopWidth),
+      inputBorderColor: input.borderTopColor,
+      inputBackground: input.backgroundColor,
+      addBackground: add.backgroundColor,
+    };
+  });
+  assert.equal(styles.cardPadding, '32px', 'empty state spacing');
+  assert.equal(styles.cardRadius, '20px', 'empty state radius from the theme');
+  assert.equal(styles.inputPadding, '16px', 'contact search spacing');
+  assert.ok(styles.inputBorderWidth > 0, 'contact search border is visible');
+  assert.equal(styles.inputBorderColor, theme === 'dark' ? 'rgb(51, 51, 51)' : 'rgb(230, 232, 235)', 'contact search border color');
+  assert.equal(styles.inputBackground, theme === 'dark' ? 'rgb(43, 43, 43)' : 'rgb(241, 243, 246)', 'contact search surface');
+  assert.equal(styles.addBackground, theme === 'dark' ? 'rgb(135, 116, 225)' : 'rgb(51, 144, 236)', 'contact add button color');
+}
+
 (async () => {
   await app.whenReady();
   server = createServer((request, response) => {
@@ -128,6 +155,7 @@ function assertChatHeader(state) {
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const fixtureUrl = `http://127.0.0.1:${server.address().port}/`;
+  nativeTheme.themeSource = 'light';
   window = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false, offscreen: true } });
   window.webContents.on('console-message', event => {
     if (event.level >= 2) console.error('Renderer:', event.message);
@@ -180,7 +208,9 @@ function assertChatHeader(state) {
       await evaluate(() => navigateSidebar('chat'));
       assertChatHeader(await evaluate(snapshot));
       checks++;
-      console.log(`PASS ${width}x${height} ${theme}: preview off/on, keyboard focus, chat header`);
+      await assertWorkspaceStyles(theme);
+      checks++;
+      console.log(`PASS ${width}x${height} ${theme}: preview off/on, keyboard focus, chat header, workspace styles`);
     }
   }
   console.log(`Sidebar layout: ${checks}/${checks} browser checks passed`);

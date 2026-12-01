@@ -17,8 +17,8 @@
 </header>
 
 <!-- Scrollable Content Area -->
-<div class="flex-1 overflow-y-auto custom-scrollbar px-6 pb-6 pt-2">
-  <div class="max-w-2xl mx-auto p-6 standalone-content-card backdrop-blur-md rounded-custom-lg shadow-lg text-textMain space-y-8">
+<div class="flex-1 overflow-y-auto custom-scrollbar px-4 sm:px-6 pb-6 pt-2">
+  <div class="max-w-2xl mx-auto p-4 sm:p-6 standalone-content-card backdrop-blur-md rounded-custom-lg shadow-lg text-textMain space-y-8">
 
     {% if messages %}
     <div class="space-y-2">
@@ -35,22 +35,22 @@
 
     <!-- Add Contact -->
     <section>
-      <h2 class="text-sm font-semibold text-textSecondary uppercase tracking-wide mb-3" data-i18n="add_contact">Add Contact</h2>
-      <form method="POST" action="{% url 'friend_request_send' %}" class="flex space-x-3" autocomplete="off">
+      <h2 id="contact-search-heading-sp" class="text-sm font-semibold text-textSecondary uppercase tracking-wide mb-3" data-i18n="add_contact">Add Contact</h2>
+      <form method="POST" action="{% url 'friend_request_send' %}" class="flex gap-3" autocomplete="off">
         {% csrf_token %}
         <input type="hidden" id="contact-search-user-id-sp" name="user_id">
-        <div class="flex-1 relative">
+        <div class="flex-1 min-w-0 relative">
           <input type="text" id="contact-search-input-sp" name="username"
             placeholder="Search by username, nickname, or user ID..."
             data-i18n-placeholder="search_by_username_id_placeholder"
-            class="w-full px-4 py-2.5 rounded-custom-md border border-borderColor bg-bgSearch text-textMain placeholder-textSecondary/60 text-sm focus:outline-none focus:ring-2 focus:ring-brand-light dark:focus:ring-brand-dark transition-all"
-            data-ichat-oninput="spClearSelectedUserId(); spLiveSearchContacts(this.value)"
-            onfocus="spLiveSearchContacts(this.value)">
+            aria-labelledby="contact-search-heading-sp"
+            data-search-url="{% url 'search_users' %}"
+            class="w-full px-4 py-2.5 rounded-custom-md border border-borderColor bg-bgSearch text-textMain placeholder-textSecondary/60 text-sm focus:outline-none focus:ring-2 focus:ring-brand-light dark:focus:ring-brand-dark transition-all">
           <div id="sp-search-results-dropdown"
             class="hidden absolute top-full left-0 right-0 mt-1 bg-bgSidebar border border-borderColor rounded-custom-md shadow-lg z-20 max-h-60 overflow-y-auto">
           </div>
         </div>
-        <button type="submit" class="px-5 py-2.5 bg-brand-light dark:bg-brand-dark text-white text-sm font-semibold rounded-custom-md hover:opacity-90 transition-opacity flex items-center space-x-2">
+        <button type="submit" class="flex-none px-5 py-2.5 bg-brand-light dark:bg-brand-dark text-white text-sm font-semibold rounded-custom-md hover:opacity-90 transition-opacity flex items-center space-x-2">
           <i data-lucide="user-plus" class="w-4 h-4"></i>
           <span data-i18n="add_btn">Add</span>
         </button>
@@ -65,16 +65,16 @@
       </h2>
       <div class="space-y-2">
         {% for req in incoming_requests %}
-        <div class="flex items-center justify-between p-4 bg-bgSidebar border border-borderColor rounded-custom-md">
-          <div class="flex items-center space-x-3">
-            <div class="w-10 h-10 rounded-full bg-brand-light dark:bg-brand-dark text-white flex items-center justify-center font-bold text-sm overflow-hidden">
+        <div class="flex flex-wrap items-center justify-between gap-3 p-4 bg-bgSidebar border border-borderColor rounded-custom-md">
+          <div class="flex min-w-0 items-center gap-3">
+            <div class="w-10 h-10 shrink-0 rounded-full bg-brand-light dark:bg-brand-dark text-white flex items-center justify-center font-bold text-sm overflow-hidden">
               {% if req.sender.profile.avatar %}
                 <img src="{{ req.sender.profile.avatar.url }}?t={{ req.sender.profile.updated_at.timestamp|floatformat:0 }}" alt="{{ req.sender.username }}" class="w-full h-full object-cover">
               {% else %}
                 {{ req.sender.username|slice:":1"|upper }}
               {% endif %}
             </div>
-            <div>
+            <div class="min-w-0 break-words">
               <p class="text-sm font-semibold">{{ req.sender.username }}</p>
               <p class="text-xs text-textSecondary" data-i18n="wants_to_be_contact">Wants to be your contact</p>
             </div>
@@ -103,15 +103,15 @@
       </h2>
       <div class="space-y-2">
         {% for req in outgoing_requests %}
-        <div class="flex items-center space-x-3 p-4 bg-bgSidebar border border-borderColor rounded-custom-md opacity-70">
-          <div class="w-10 h-10 rounded-full bg-zinc-400 dark:bg-zinc-500 text-white flex items-center justify-center font-bold text-sm overflow-hidden">
+        <div class="flex items-center gap-3 p-4 bg-bgSidebar border border-borderColor rounded-custom-md opacity-70">
+          <div class="w-10 h-10 shrink-0 rounded-full bg-zinc-400 dark:bg-zinc-500 text-white flex items-center justify-center font-bold text-sm overflow-hidden">
             {% if req.receiver.profile.avatar %}
               <img src="{{ req.receiver.profile.avatar.url }}?t={{ req.receiver.profile.updated_at.timestamp|floatformat:0 }}" alt="{{ req.receiver.username }}" class="w-full h-full object-cover">
             {% else %}
               {{ req.receiver.username|slice:":1"|upper }}
             {% endif %}
           </div>
-          <div>
+          <div class="min-w-0 break-words">
             <p class="text-sm font-semibold">{{ req.receiver.username }}</p>
             <p class="text-xs text-textSecondary" data-i18n="request_pending">Request pending...</p>
           </div>
@@ -129,23 +129,23 @@
       {% if contacts %}
       <div class="space-y-2">
         {% for entry in contacts %}
-        <div class="flex items-center justify-between p-4 bg-bgSidebar border border-borderColor rounded-custom-md">
+        <div class="flex flex-wrap items-center justify-between gap-3 p-4 bg-bgSidebar border border-borderColor rounded-custom-md">
           {% if entry.user == request.user %}{% with other=entry.contact %}
-          <div class="flex items-center space-x-3">
-            <div class="w-10 h-10 rounded-full bg-brand-light dark:bg-brand-dark text-white flex items-center justify-center font-bold text-sm overflow-hidden">
+          <div class="flex min-w-0 items-center gap-3">
+            <div class="w-10 h-10 shrink-0 rounded-full bg-brand-light dark:bg-brand-dark text-white flex items-center justify-center font-bold text-sm overflow-hidden">
               {% if other.profile.avatar %}<img src="{{ other.profile.avatar.url }}?t={{ other.profile.updated_at.timestamp|floatformat:0 }}" alt="{{ other.username }}" class="w-full h-full object-cover">{% else %}{{ other.username|slice:":1"|upper }}{% endif %}
             </div>
-            <div>
+            <div class="min-w-0 break-words">
               <p class="text-sm font-semibold">{{ other.username }}</p>
               <p class="text-xs text-textSecondary"><span data-i18n="contact_since">Contact since</span> {{ entry.created_at|date:"M d, Y" }}</p>
             </div>
           </div>
           {% endwith %}{% else %}{% with other=entry.user %}
-          <div class="flex items-center space-x-3">
-            <div class="w-10 h-10 rounded-full bg-brand-light dark:bg-brand-dark text-white flex items-center justify-center font-bold text-sm overflow-hidden">
+          <div class="flex min-w-0 items-center gap-3">
+            <div class="w-10 h-10 shrink-0 rounded-full bg-brand-light dark:bg-brand-dark text-white flex items-center justify-center font-bold text-sm overflow-hidden">
               {% if other.profile.avatar %}<img src="{{ other.profile.avatar.url }}?t={{ other.profile.updated_at.timestamp|floatformat:0 }}" alt="{{ other.username }}" class="w-full h-full object-cover">{% else %}{{ other.username|slice:":1"|upper }}{% endif %}
             </div>
-            <div>
+            <div class="min-w-0 break-words">
               <p class="text-sm font-semibold">{{ other.username }}</p>
               <p class="text-xs text-textSecondary"><span data-i18n="contact_since">Contact since</span> {{ entry.created_at|date:"M d, Y" }}</p>
             </div>
@@ -173,66 +173,94 @@
 </div>
 
 <script nonce="{{ request.csp_nonce }}">
-  // Scoped search functions for standalone contacts panel (avoid conflict with main chat.js)
-  let _spSearchTimer = null;
-  function spClearSelectedUserId() {
-    const el = document.getElementById('contact-search-user-id-sp');
-    if (el) el.value = '';
-  }
-  async function spLiveSearchContacts(query) {
-    clearTimeout(_spSearchTimer);
+  (() => {
+    const input = document.getElementById('contact-search-input-sp');
+    const selectedUserId = document.getElementById('contact-search-user-id-sp');
     const dropdown = document.getElementById('sp-search-results-dropdown');
-    if (!query || query.trim().length < 2) { if (dropdown) dropdown.classList.add('hidden'); return; }
-    _spSearchTimer = setTimeout(async () => {
+    const field = input.parentElement;
+    let searchTimer;
+    let searchController;
+
+    function getLabels() {
       const lang = localStorage.getItem('ichat_lang') || 'en';
-      const t = (window.translations && window.translations[lang]) ? window.translations[lang] : (window.translations && window.translations['en']) || {};
-      try {
-        const resp = await fetch(`/contacts/search/?q=${encodeURIComponent(query.trim())}`);
-        if (!resp.ok) throw new Error();
-        const data = await resp.json();
-        spRenderSearchResults(data.results);
-      } catch {
-        if (dropdown) { dropdown.innerHTML = `<div class="p-3 text-xs text-red-500 text-center">${t.search_failed || 'Search failed'}</div>`; dropdown.classList.remove('hidden'); }
-      }
-    }, 250);
-  }
-  function spRenderSearchResults(results) {
-    const dropdown = document.getElementById('sp-search-results-dropdown');
-    if (!dropdown) return;
-    const lang = localStorage.getItem('ichat_lang') || 'en';
-    const t = (window.translations && window.translations[lang]) ? window.translations[lang] : (window.translations && window.translations['en']) || {};
-    const esc = v => String(v ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-    if (!results || !results.length) {
-      dropdown.innerHTML = `<div class="p-3 text-xs text-textSecondary text-center">${t.no_users_found || 'No users found'}</div>`;
-      dropdown.classList.remove('hidden'); return;
+      return window.translations?.[lang] || window.translations?.en || {};
     }
-    dropdown.innerHTML = results.map(r => {
-      let badge = '';
-      if (r.is_contact) badge = `<span class="text-[10px] px-2 py-0.5 rounded-full bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 font-medium">${t.badge_contact||'Contact'}</span>`;
-      else if (r.has_pending_out) badge = `<span class="text-[10px] px-2 py-0.5 rounded-full bg-yellow-100 dark:bg-yellow-900/30 text-yellow-700 dark:text-yellow-400 font-medium">${t.badge_requested||'Requested'}</span>`;
-      else if (r.has_pending_in) badge = `<span class="text-[10px] px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 font-medium">${t.badge_wants_to_add||'Wants to add you'}</span>`;
-      const uname = esc(r.username), nick = esc(r.nickname), uid = esc(r.id);
-      const displayName = nick ? `${nick} (@${uname})` : uname;
-      const inner = r.avatar_url ? `<img src="${esc(r.avatar_url)}" class="w-full h-full object-cover rounded-full">` : uname.charAt(0).toUpperCase();
-      const bgStyle = r.avatar_url ? 'style="background-color:transparent;overflow:hidden"' : '';
-      return `<button type="button" class="w-full flex items-center justify-between px-4 py-3 hover:bg-bgSearch transition-colors text-left" data-user-id="${uid}" data-username="${uname}" data-ichat-onclick="spSelectResult(this)">
-        <div class="flex items-center space-x-3"><div class="w-8 h-8 rounded-full bg-brand-light dark:bg-brand-dark text-white flex items-center justify-center font-bold text-xs" ${bgStyle}>${inner}</div>
-        <div class="flex flex-col"><span class="text-sm font-medium text-textMain">${displayName}</span><span class="text-[10px] text-textSecondary">ID: ${uid}</span></div></div>${badge}</button>`;
-    }).join('');
-    dropdown.classList.remove('hidden');
-    if (window.lucide) window.lucide.createIcons();
-  }
-  function spSelectResult(el) {
-    const inp = document.getElementById('contact-search-input-sp');
-    const hid = document.getElementById('contact-search-user-id-sp');
-    if (inp) inp.value = el.dataset.username || '';
-    if (hid) hid.value = el.dataset.userId || '';
-    const dropdown = document.getElementById('sp-search-results-dropdown');
-    if (dropdown) dropdown.classList.add('hidden');
-  }
-  document.addEventListener('click', e => {
-    const dd = document.getElementById('sp-search-results-dropdown');
-    const inp = document.getElementById('contact-search-input-sp');
-    if (dd && inp && !inp.contains(e.target) && !dd.contains(e.target)) dd.classList.add('hidden');
-  });
+
+    function closeResults() {
+      clearTimeout(searchTimer);
+      searchController?.abort();
+      dropdown.classList.add('hidden');
+    }
+
+    function searchContacts() {
+      closeResults();
+      const query = input.value.trim();
+      if (!query || selectedUserId.value) return;
+
+      searchTimer = setTimeout(async () => {
+        const controller = new AbortController();
+        searchController = controller;
+        try {
+          const url = `${input.dataset.searchUrl}?q=${encodeURIComponent(query)}`;
+          const response = await fetch(url, { signal: controller.signal });
+          if (!response.ok) throw new Error('Contact search failed');
+          const data = await response.json();
+          if (!controller.signal.aborted) renderResults(data.results);
+        } catch {
+          if (controller.signal.aborted) return;
+          const { search_failed } = getLabels();
+          dropdown.innerHTML = `<div class="p-3 text-xs text-red-500 text-center">${search_failed || 'Search failed'}</div>`;
+          dropdown.classList.remove('hidden');
+        }
+      }, 250);
+    }
+
+    function renderResults(results) {
+      const t = getLabels();
+      if (!results?.length) {
+        dropdown.innerHTML = `<div class="p-3 text-xs text-textSecondary text-center">${t.no_users_found || 'No users found'}</div>`;
+        dropdown.classList.remove('hidden');
+        return;
+      }
+
+      const esc = v => String(v ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+      dropdown.innerHTML = results.map(r => {
+        let badge = '';
+        if (r.is_contact) badge = `<span class="text-[10px] px-2 py-0.5 rounded-full bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 font-medium">${t.badge_contact || 'Contact'}</span>`;
+        else if (r.has_pending_out) badge = `<span class="text-[10px] px-2 py-0.5 rounded-full bg-yellow-100 dark:bg-yellow-900/30 text-yellow-700 dark:text-yellow-400 font-medium">${t.badge_requested || 'Requested'}</span>`;
+        else if (r.has_pending_in) badge = `<span class="text-[10px] px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 font-medium">${t.badge_wants_to_add || 'Wants to add you'}</span>`;
+        const uname = esc(r.username), nick = esc(r.nickname), uid = esc(r.id);
+        const displayName = nick ? `${nick} (@${uname})` : uname;
+        const inner = r.avatar_url ? `<img src="${esc(r.avatar_url)}" alt="" class="w-full h-full object-cover rounded-full">` : uname.charAt(0).toUpperCase();
+        const bgStyle = r.avatar_url ? 'style="background-color:transparent;overflow:hidden"' : '';
+        return `<button type="button" class="w-full flex flex-wrap items-center justify-between gap-2 px-4 py-3 hover:bg-bgSearch transition-colors text-left" data-user-id="${uid}" data-username="${uname}">
+          <div class="flex min-w-0 items-center gap-3"><div class="w-8 h-8 shrink-0 rounded-full bg-brand-light dark:bg-brand-dark text-white flex items-center justify-center font-bold text-xs" ${bgStyle}>${inner}</div>
+          <div class="flex min-w-0 flex-col break-words"><span class="text-sm font-medium text-textMain">${displayName}</span><span class="text-[10px] text-textSecondary">ID: ${uid}</span></div></div>${badge}</button>`;
+      }).join('');
+      dropdown.classList.remove('hidden');
+    }
+
+    input.addEventListener('focus', searchContacts);
+    input.addEventListener('input', () => {
+      selectedUserId.value = '';
+      searchContacts();
+    });
+    dropdown.addEventListener('click', event => {
+      const result = event.target.closest('button[data-user-id]');
+      if (!result) return;
+      input.value = result.dataset.username;
+      selectedUserId.value = result.dataset.userId;
+      closeResults();
+      input.focus();
+    });
+    field.addEventListener('keydown', event => {
+      if (event.key === 'Escape') {
+        input.focus();
+        closeResults();
+      }
+    });
+    document.addEventListener('click', event => {
+      if (!field.contains(event.target)) closeResults();
+    });
+  })();
 </script>

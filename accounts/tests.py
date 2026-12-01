@@ -602,6 +602,7 @@ class ContactViewTests(TestCase):
         response = self.client.get(self.CONTACTS_URL)
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, 'pages/chat.html')
+        self.assertContains(response, 'chat-layout chat-window-active')
         self.assertContains(response, 'action="/contacts/request/send/"')
         self.assertContains(response, 'id="contact-search-user-id-sp"')
         self.assertContains(response, 'My Contacts')

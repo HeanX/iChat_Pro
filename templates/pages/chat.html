@@ -61,7 +61,7 @@
   })();
 </script>
 <!-- Main Application Workspace Viewport -->
-<div class="chat-layout flex h-screen w-screen overflow-hidden bg-bgMain text-textMain relative select-none">
+<div class="chat-layout{% if open_contacts %} chat-window-active{% endif %} flex h-screen w-screen overflow-hidden bg-bgMain text-textMain relative select-none">
 
   <!-- Left Side: Collapsible Search, Contacts & Settings Sidebar -->
   {% include 'components/sidebar.html' %}
@@ -220,7 +220,7 @@
 </div>
 
 <!-- Toast Container -->
-<div id="toast-container" class="fixed top-5 left-1/2 -translate-x-1/2 z-[100] pointer-events-none flex flex-col items-center space-y-2"></div>
+<div id="toast-container" class="fixed top-5 left-1/2 -translate-x-1/2 z-[100] w-max max-w-[calc(100%-2rem)] pointer-events-none flex flex-col items-center space-y-2 [&_svg]:shrink-0"></div>
 <div id="group-invite-notification-tray" class="group-invite-notification-tray hidden"></div>
 <input id="key-backup-import-input" type="file" accept="application/json" class="hidden">
 

@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}iChat Pro{% endblock %}</title>
-    <link rel="stylesheet" href="{% static 'css/tailwind.css' %}">
+    <link rel="stylesheet" href="{% static 'css/tailwind.css' %}?v=20261201-workspace-css">
     {% if use_tailwind_cdn %}
     <!-- Tailwind CSS Play CDN (development) -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -40,7 +40,7 @@
     <!-- Local Lucide bundle with subresource integrity -->
     {% include 'components/lucide.html' %}
     <!-- Custom Base Stylesheet -->
-    <link rel="stylesheet" href="{% static 'css/base.css' %}">
+    <link rel="stylesheet" href="{% static 'css/base.css' %}?v=20261201-workspace-css">
     {% block extra_css %}{% endblock %}
 </head>
 <body class="preload">

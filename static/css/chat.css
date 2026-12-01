@@ -282,11 +282,11 @@ body.sidebar-resizing .sidebar-resize-handle::after {
 }
 
 #right-panel-title.chat-details-title {
-  font-weight: 600 !important;
+  font-weight: 600;
 }
 
 #details-name {
-  font-weight: 500 !important;
+  font-weight: 600;
 }
 
 .chat-details-heading span {
@@ -1732,12 +1732,19 @@ body.sidebar-resizing .sidebar-resize-handle::after {
   pointer-events: none;
 }
 
-#chat-header-name,
-#ai-header-title {
+#chat-header-name {
   font-weight: 700;
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+#ai-header-title {
+  font-weight: 700;
+  display: block;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -7298,7 +7305,11 @@ input:checked + .slider:before {
   #sidebar-chat-view,
   #sidebar-container > .sidebar-view,
   #sidebar-container > .sidebar-view.settings-template-view > .flex-1,
-  .sidebar-telegram-card {
+  .sidebar-telegram-card,
+  [data-theme="dark"] #sidebar-chat-view,
+  [data-theme="dark"] #sidebar-container > .sidebar-view,
+  [data-theme="dark"] #sidebar-container > .sidebar-view.settings-template-view > .flex-1,
+  [data-theme="dark"] .sidebar-telegram-card {
     background: var(--workspace-card-surface) !important;
     border: 1px solid var(--workspace-card-border) !important;
     border-radius: var(--workspace-card-radius) !important;

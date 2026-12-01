@@ -2520,7 +2520,12 @@ function handleProfileUpdatedEvent(data) {
         }
         var headerName = document.getElementById("chat-header-name");
         if (headerName && displayName) {
-          headerName.textContent = displayName;
+          var headerNameSpan = headerName.querySelector("span:first-child");
+          if (headerNameSpan) {
+            headerNameSpan.textContent = displayName;
+          } else {
+            headerName.textContent = displayName;
+          }
         }
 
         var detailsAvatar = document.getElementById("right-panel-avatar");
@@ -6795,11 +6800,18 @@ function setupEventListeners() {
     if (window.innerWidth >= 768 && window.innerWidth < 1280) {
       const rightPanel = document.getElementById("right-panel");
       if (rightPanel && !rightPanel.classList.contains("collapsed")) {
-        const clickedInsidePanel = rightPanel.contains(e.target);
-        const clickedHeaderTrigger =
-          e.target.closest("#chat-header-details") ||
-          e.target.closest("#chat-header-info-btn") ||
-          e.target.closest("[data-ichat-onclick*='toggleAiRightPanel']");
+        const path = typeof e.composedPath === "function" ? e.composedPath() : null;
+        const targetEl = e.target instanceof Element ? e.target : null;
+        const clickedInsidePanel = path
+          ? path.includes(rightPanel)
+          : Boolean(targetEl && rightPanel.contains(targetEl));
+        const clickedHeaderTrigger = Boolean(
+          targetEl && (
+            targetEl.closest("#chat-header-details") ||
+            targetEl.closest("#chat-header-info-btn") ||
+            targetEl.closest("[data-ichat-onclick*='toggleAiRightPanel']")
+          )
+        );
         if (!clickedInsidePanel && !clickedHeaderTrigger) {
           rightPanel.classList.add("collapsed");
         }
@@ -7980,9 +7992,26 @@ function setupSidebarResizer() {
   let latestWidth = 0;
   let animationFrame = null;
 
+  const readSavedSidebarWidth = () => {
+    try {
+      const saved = Number(localStorage.getItem("ichat-sidebar-width"));
+      return Number.isFinite(saved) && saved >= 260 ? saved : null;
+    } catch (_err) {
+      return null;
+    }
+  };
+
+  const writeSavedSidebarWidth = (width) => {
+    try {
+      localStorage.setItem("ichat-sidebar-width", String(width));
+    } catch (_err) {
+      // Ignore storage errors in restricted WebViews / private mode.
+    }
+  };
+
   const getPreferredWidth = () => {
-    const saved = Number(localStorage.getItem("ichat-sidebar-width"));
-    if (Number.isFinite(saved) && saved >= 260) return saved;
+    const saved = readSavedSidebarWidth();
+    if (saved !== null) return saved;
     if (window.innerWidth >= 1600) return 368;
     if (window.innerWidth >= 1280) return 344;
     if (window.innerWidth >= 1024) return 336;
@@ -7993,11 +8022,11 @@ function setupSidebarResizer() {
     const vw = window.innerWidth;
     if (vw < 768) return Math.min(Math.max(width, 280), 420);
     if (vw < 1024) {
-      const maxNarrow = Math.max(260, Math.min(308, Math.floor(vw * 0.34)));
+      const maxNarrow = Math.max(260, Math.min(308, Math.floor(vw * 0.32)));
       return Math.min(Math.max(width, 260), maxNarrow);
     }
     if (vw < 1280) {
-      const maxMedium = Math.max(280, Math.min(348, Math.floor(vw * 0.32)));
+      const maxMedium = Math.max(280, Math.min(348, Math.floor(vw * 0.30)));
       return Math.min(Math.max(width, 280), maxMedium);
     }
     const rightPanel = document.getElementById("right-panel");
@@ -8021,8 +8050,8 @@ function setupSidebarResizer() {
     applyWidth(getPreferredWidth());
   };
 
-  const savedWidth = Number(localStorage.getItem("ichat-sidebar-width"));
-  if (Number.isFinite(savedWidth) && savedWidth >= 260) {
+  const savedWidth = readSavedSidebarWidth();
+  if (savedWidth !== null) {
     applyWidth(savedWidth);
   }
 
@@ -8041,7 +8070,7 @@ function setupSidebarResizer() {
       animationFrame = null;
     }
     const nextWidth = applyWidth(latestWidth || sidebar.getBoundingClientRect().width);
-    localStorage.setItem("ichat-sidebar-width", String(nextWidth));
+    writeSavedSidebarWidth(nextWidth);
     if (event?.pointerId && handle.hasPointerCapture?.(event.pointerId)) {
       handle.releasePointerCapture(event.pointerId);
     }

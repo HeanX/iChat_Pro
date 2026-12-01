@@ -155,7 +155,7 @@ class StorageSchemaBoundaryTests(TestCase):
         self.assertIn("ciphertext", _field_names(GroupMessageRecipient))
 
     def test_encrypted_file_key_is_wrapped_per_holder_not_shared(self):
-        """The key column holds one wrapped key per holder, never a shared raw key.
+        """Wrapped keys are scoped to a holder and the envelope's version and algorithm.
 
         Asserted structurally -- the unique constraint and the per-holder
         foreign key -- rather than by reading the model's docstring, which
@@ -172,11 +172,9 @@ class StorageSchemaBoundaryTests(TestCase):
         constraints = {
             c.name: c for c in EncryptedFileKey._meta.constraints
         }
-        self.assertIn("unique_file_key_per_holder", constraints)
-        unique = constraints["unique_file_key_per_holder"]
+        unique = constraints["unique_file_key_holder_suite"]
         self.assertEqual(
-            [f for f in unique.fields], ["file", "holder"],
-            "a shared raw key would not need one row per (file, holder)",
+            list(unique.fields), ["file", "holder", "receiver_key_version", "algorithm"],
         )
 
     def test_user_public_key_stores_no_private_material(self):

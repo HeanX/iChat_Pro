@@ -333,11 +333,6 @@
 
     <!-- Results area (floating rounded card matching Telegram Web) -->
     <div class="sidebar-search-results flex-1 min-h-0 overflow-y-auto custom-scrollbar" id="search-results-container">
-      <div id="search-empty-state" class="sidebar-search-empty flex flex-col items-center justify-center h-full">
-        <i data-lucide="search" class="w-10 h-10"></i>
-        <p>搜索聊天、联系人和消息</p>
-      </div>
-
       <div id="search-results-card" class="sidebar-search-results-card hidden">
         <div id="search-scope-bar" class="sidebar-search-card-header">
           <span id="search-results-header-label" class="sidebar-search-card-title">聊天</span>
@@ -351,6 +346,11 @@
           </div>
         </div>
         <div id="search-results-content" class="hidden"></div>
+      </div>
+
+      <div id="search-empty-state" class="sidebar-search-empty flex flex-col items-center justify-center">
+        <i data-lucide="search" class="w-10 h-10"></i>
+        <p>搜索聊天、联系人和消息</p>
       </div>
 
       <div id="search-loading" class="hidden flex items-center justify-center py-10">

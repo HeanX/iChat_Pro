@@ -317,3 +317,119 @@ test('overlay right panel outside click respects composedPath, Text nodes, Escap
   privacyBlockedModal.dispatch('click', { target: privacyBlockedModal });
   assert.equal(blockedCloseCount, 2);
 });
+
+test('search sidebar private_chats matches single conversations and empty scopes keep #search-results-card visible', () => {
+  const searchSlice = extractSlice(
+    CHAT_JS_SOURCE,
+    'function renderSearchResults(',
+    'function showSearchPlaceholder('
+  );
+
+  function makeNode(id, initialClasses = []) {
+    const cls = new Set(initialClasses);
+    const children = [];
+    const node = {
+      id,
+      value: 'all',
+      textContent: '',
+      _innerHTML: '',
+      get innerHTML() { return this._innerHTML; },
+      set innerHTML(v) { this._innerHTML = v; if (v === '') children.length = 0; },
+      children,
+      appendChild(child) { children.push(child); return child; },
+      querySelector(sel) {
+        if (sel === 'p') return children.find((c) => c.tagName === 'P') || null;
+        return null;
+      },
+      classList: {
+        add(c) { cls.add(c); },
+        remove(c) { cls.delete(c); },
+        contains(c) { return cls.has(c); },
+        toggle(c, force) {
+          if (force === undefined) {
+            if (cls.has(c)) cls.delete(c); else cls.add(c);
+          } else if (force) cls.add(c);
+          else cls.delete(c);
+        },
+      },
+    };
+    return node;
+  }
+
+  const emptyP = { tagName: 'P', textContent: '' };
+  const emptyState = makeNode('search-empty-state');
+  emptyState.appendChild(emptyP);
+  const resultsCard = makeNode('search-results-card', ['hidden']);
+  const headerLabel = makeNode('search-results-header-label');
+  const resultsContent = makeNode('search-results-content', ['hidden']);
+  const loading = makeNode('search-loading', ['hidden']);
+  const scopeSelect = makeNode('search-scope-select');
+  scopeSelect.value = 'all';
+
+  const elements = new Map([
+    ['search-empty-state', emptyState],
+    ['search-results-card', resultsCard],
+    ['search-results-header-label', headerLabel],
+    ['search-results-content', resultsContent],
+    ['search-loading', loading],
+    ['search-scope-select', scopeSelect],
+  ]);
+
+  const sandbox = {
+    currentSearchTab: 'chats',
+    conversations: [
+      { id: 1, type: 'single', name: 'Carol', peer_username: 'carol', last_message_preview: 'hi' },
+      { id: 2, type: 'group', name: 'Dev Team', last_message_preview: 'ship it' },
+      { id: 3, type: 'single', name: 'AI Assistant', is_ai_assistant: true },
+    ],
+    _t4: (en) => en,
+    escapeHtml: (s) => String(s || ''),
+    navigateSidebar: () => {},
+    selectChat: () => {},
+    document: {
+      getElementById(id) { return elements.get(id) || null; },
+      createElement(tag) { return makeNode(tag); },
+    },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(searchSlice, sandbox);
+
+  // 1. Default 'all' scope shows both single & group (excluding AI assistant)
+  sandbox.showSearchEmpty();
+  assert.equal(resultsCard.classList.contains('hidden'), false);
+  assert.equal(resultsContent.classList.contains('hidden'), false);
+  assert.equal(emptyState.classList.contains('hidden'), true);
+  assert.equal(resultsContent.children.filter((c) => c.className === 'search-result-item').length, 2);
+
+  // 2. 'private_chats' scope matches backend type 'single'
+  scopeSelect.value = 'private_chats';
+  sandbox.showSearchEmpty();
+  const privateItems = resultsContent.children.filter((c) => c.className === 'search-result-item');
+  assert.equal(privateItems.length, 1);
+  assert.match(privateItems[0].innerHTML, /Carol/);
+  assert.equal(resultsCard.classList.contains('hidden'), false);
+
+  // 3. Switching to an empty scope ('channels') keeps #search-results-card visible so scope selector is never deadlocked
+  scopeSelect.value = 'channels';
+  sandbox.showSearchEmpty();
+  assert.equal(resultsCard.classList.contains('hidden'), false);
+  assert.equal(resultsContent.classList.contains('hidden'), true);
+  assert.equal(emptyState.classList.contains('hidden'), false);
+  assert.equal(emptyP.textContent, 'No chats in this filter');
+
+  // 4. Switching back to 'all' recovers recent chats immediately
+  scopeSelect.value = 'all';
+  sandbox.showSearchEmpty();
+  assert.equal(resultsContent.classList.contains('hidden'), false);
+  assert.equal(resultsContent.children.filter((c) => c.className === 'search-result-item').length, 2);
+
+  // 5. Empty search results on 'chats' tab keep #search-results-card visible; non-chats tabs hide it
+  sandbox.renderSearchResults({ results: { contacts: [], groups: [], conversations: [] } }, 'nonexistent');
+  assert.equal(resultsCard.classList.contains('hidden'), false);
+  assert.equal(resultsContent.classList.contains('hidden'), true);
+  assert.equal(emptyState.classList.contains('hidden'), false);
+
+  sandbox.currentSearchTab = 'channels';
+  sandbox.renderSearchResults({ results: { contacts: [], groups: [], conversations: [] } }, 'nonexistent');
+  assert.equal(resultsCard.classList.contains('hidden'), true);
+});

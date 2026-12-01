@@ -7694,7 +7694,14 @@ function renderSearchResults(data, query) {
 
   if (!hasContent) {
     if (emptyState) emptyState.classList.remove('hidden');
-    if (resultsCard) resultsCard.classList.add('hidden');
+    if (resultsCard) {
+      if (currentSearchTab === 'chats') {
+        if (headerLabel) headerLabel.textContent = _t4('Chats', '聊天', '聊天', 'チャット');
+        resultsCard.classList.remove('hidden');
+      } else {
+        resultsCard.classList.add('hidden');
+      }
+    }
     resultsContent.classList.add('hidden');
     var emptyP = emptyState ? emptyState.querySelector('p') : null;
     if (emptyP) emptyP.textContent = _t4(
@@ -7754,16 +7761,16 @@ function showSearchEmpty() {
   var recentList = (typeof conversations !== 'undefined' && Array.isArray(conversations))
     ? conversations.filter(function(c) {
         if (!c || c.is_ai_assistant) return false;
-        if (scopeValue === 'private_chats') return c.type === 'private';
+        if (scopeValue === 'private_chats') return c.type === 'single' || c.type === 'private';
         if (scopeValue === 'group_chats') return c.type === 'group';
         if (scopeValue === 'channels') return c.type === 'channel';
         return true;
       })
     : [];
 
+  var recentTitle = _t4('Recent Chats', '最近聊天', '最近聊天', '最近のチャット');
   if (currentSearchTab === 'chats' && resultsCard && resultsContent && recentList.length > 0) {
     resultsContent.innerHTML = '';
-    var recentTitle = _t4('Recent Chats', '最近聊天', '最近聊天', '最近のチャット');
     if (headerLabel) headerLabel.textContent = recentTitle;
     resultsContent.appendChild(createResultGroupLabel(recentTitle));
     recentList.slice(0, 12).forEach(function(conv) {
@@ -7801,14 +7808,30 @@ function showSearchEmpty() {
   if (emptyState) {
     emptyState.classList.remove('hidden');
     var p = emptyState.querySelector('p');
-    if (p) p.textContent = _t4(
-      'Search for chats, contacts, and messages',
-      '搜索聊天、联系人和消息',
-      '搜尋聊天、聯絡人與訊息',
-      'チャット、連絡先、メッセージを検索'
-    );
+    if (p) {
+      p.textContent = (currentSearchTab === 'chats' && scopeValue !== 'all')
+        ? _t4(
+            'No chats in this filter',
+            '当前筛选范围内暂无会话',
+            '目前篩選範圍內暫無對話',
+            'このフィルターに一致するチャットはありません'
+          )
+        : _t4(
+            'Search for chats, contacts, and messages',
+            '搜索聊天、联系人和消息',
+            '搜尋聊天、聯絡人與訊息',
+            'チャット、連絡先、メッセージを検索'
+          );
+    }
   }
-  if (resultsCard) resultsCard.classList.add('hidden');
+  if (resultsCard) {
+    if (currentSearchTab === 'chats') {
+      if (headerLabel) headerLabel.textContent = recentTitle;
+      resultsCard.classList.remove('hidden');
+    } else {
+      resultsCard.classList.add('hidden');
+    }
+  }
   if (resultsContent) resultsContent.classList.add('hidden');
 }
 

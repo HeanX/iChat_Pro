@@ -1462,7 +1462,7 @@ body.sidebar-resizing .sidebar-resize-handle::after {
 .search-input {
   width: 100%;
   height: 100%;
-  font-size: 0.95rem;
+  font-size: 15px;
   background: transparent;
   border: none;
   outline: none;
@@ -1548,7 +1548,7 @@ body.sidebar-resizing .sidebar-resize-handle::after {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.1rem;
+  font-size: 18px;
   text-transform: uppercase;
 }
 
@@ -1585,7 +1585,7 @@ body.sidebar-resizing .sidebar-resize-handle::after {
 
 .chat-item-name {
   font-weight: 600;
-  font-size: 0.95rem;
+  font-size: 15px;
   color: var(--color-text-main);
   white-space: nowrap;
   overflow: hidden;
@@ -1712,7 +1712,7 @@ body.sidebar-resizing .sidebar-resize-handle::after {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.86rem;
+  font-size: 14px;
   font-weight: 700;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
 }
@@ -2211,7 +2211,7 @@ body.sidebar-resizing .sidebar-resize-handle::after {
 
 .key-verification-fingerprint {
   font-family: monospace;
-  font-size: 1.1rem;
+  font-size: 18px;
   font-weight: 600;
   background-color: var(--color-search-bg);
   padding: 8px 12px;
@@ -2281,7 +2281,7 @@ body.sidebar-resizing .sidebar-resize-handle::after {
   border: none;
   outline: none;
   background: transparent;
-  font-size: 0.95rem;
+  font-size: 15px;
   max-height: 100px;
   line-height: 1.4;
   overflow-y: auto;
@@ -2349,11 +2349,11 @@ body.sidebar-resizing .sidebar-resize-handle::after {
 
 .drawer-user-name {
   font-weight: 600;
-  font-size: 1.05rem;
+  font-size: 17px;
 }
 
 .drawer-user-phone {
-  font-size: 0.8rem;
+  font-size: 13px;
   opacity: 0.85;
 }
 
@@ -2371,7 +2371,7 @@ body.sidebar-resizing .sidebar-resize-handle::after {
   cursor: pointer;
   color: var(--color-text-main);
   transition: background-color 0.15s ease;
-  font-size: 0.95rem;
+  font-size: 15px;
 }
 
 .drawer-item:hover {
@@ -2415,7 +2415,7 @@ body.sidebar-resizing .sidebar-resize-handle::after {
 
 .settings-title {
   font-weight: 600;
-  font-size: 1.1rem;
+  font-size: 18px;
   color: var(--color-text-main);
 }
 
@@ -2437,11 +2437,11 @@ body.sidebar-resizing .sidebar-resize-handle::after {
   width: 90px;
   height: 90px;
   margin-bottom: 12px;
-  font-size: 2.2rem;
+  font-size: 36px;
 }
 
 .settings-profile-name {
-  font-size: 1.2rem;
+  font-size: 19px;
   font-weight: 600;
   color: var(--color-text-main);
 }
@@ -2486,7 +2486,7 @@ body.sidebar-resizing .sidebar-resize-handle::after {
 }
 
 .settings-item-title {
-  font-size: 0.95rem;
+  font-size: 15px;
   color: var(--color-text-main);
   white-space: nowrap;
   overflow: hidden;
@@ -2494,7 +2494,7 @@ body.sidebar-resizing .sidebar-resize-handle::after {
 }
 
 .settings-item-value {
-  font-size: 0.8rem;
+  font-size: 13px;
   color: var(--color-text-secondary);
   white-space: nowrap;
   overflow: hidden;
@@ -5134,6 +5134,7 @@ input:checked + .slider:before {
 }
 
 .sidebar-search-empty {
+  min-height: 220px;
   gap: 10px;
   padding: 36px 16px;
   color: #707579 !important;

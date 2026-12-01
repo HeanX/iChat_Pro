@@ -1,7 +1,8 @@
 # 前端字体清晰度与渲染防糊规范（所有前端 Agent 必读）
 
 > 编写日期：2026-12-01（北京时间）
-> 适用范围：全站所有 Web 前端与混合壳页面——主聊天工作区（`chat.css` / `templates/components/*`）、登录认证页（`auth.css` / `templates/base_auth.html`）、公共基础样式（`base.css`）、以及独立开发的竖屏/移动端界面（`<= 767px`）。
+> 适用范围：全站所有 Web 前端与混合壳页面——主聊天工作区（`chat.css` / `templates/components/*`）、登录认证页（`auth.css` / `templates/base_auth.html`）、公共基础样式（`base.css`），以及独立开发的竖屏/移动端界面（`<= 767px`）的新增/重构代码。
+> 现状边界说明：当前 `base.css`、`auth.css`、`chat.css` 已完成全局字体栈、非整数 `px`/`rem`、非原生字重及桌面端（`>= 768px`）不透明卡片 `backdrop-filter` 清理；为保持 `< 768px` 竖屏隔离，旧版 `< 768px` 顶栏/下拉毛玻璃及全屏暗底图片缩放滑块（`.image-preview-zoom-panel`）暂保持原样，由后续竖屏改造分支统一收口。
 > 适用对象：任何修改 `static/css/*`、`templates/**/*.html` 或动态生成 DOM 样式的开发者与 AI Agent。
 
 ---
@@ -105,6 +106,9 @@ for path in [p for p in sorted(glob.glob('static/css/*.css')) if not p.endswith(
         s = line.strip()
         if re.search(r'font-smoothing|YaHei UI', s, re.I): issues.append(f'L{i} font/smoothing: {s}')
         if re.search(r'font-size\s*:\s*\d+\.\d+px', s, re.I): issues.append(f'L{i} frac-px: {s}')
+        m_rem = re.search(r'font-size\s*:\s*(\d+\.\d+)rem', s, re.I)
+        if m_rem and abs(float(m_rem.group(1)) * 16 - round(float(m_rem.group(1)) * 16)) > 0.01:
+            issues.append(f'L{i} frac-rem: {s}')
         if re.search(r'font-weight\s*:\s*(450|500|550|650|750|800)\b', s, re.I): issues.append(f'L{i} non-native-weight: {s}')
     print(path, 'OK' if not issues else f'{len(issues)} issue(s)')
     for item in issues: print('  ', item)

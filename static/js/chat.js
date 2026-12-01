@@ -1179,10 +1179,11 @@ async function fetchConversations() {
           const isFileMsg = msg.file_id || (msg.file && msg.file.file_id);
           if (msg.message_type === 'system') {
             plaintext = msg.ciphertext;
-          } else if (isFileMsg && !canDecryptMessagePayload(msg, conv.type)) {
+          } else if (isFileMsg && msg.algorithm !== window.iChatAuthenticatedE2EE?.algorithm &&
+                     !canDecryptMessagePayload(msg, conv.type)) {
             plaintext = '[' + (msg.message_type || 'file') + ']';
           } else if (!canDecryptMessagePayload(msg, conv.type)) {
-            plaintext = 'Encrypted message';
+            throw Object.assign(new Error('Invalid encrypted message.'), { code: 'invalid_metadata' });
           } else if (conv.type === 'group') {
             plaintext = await window.iChatGroupE2EE.decryptGroupMessage({ ...msg, group_id: conv.id });
           } else {
@@ -1195,6 +1196,7 @@ async function fetchConversations() {
         } catch (decryptErr) {
           console.warn(`Failed to decrypt last message preview for conversation ${conv.id}:`, decryptErr);
           conv.last_message_preview = decryptFailureLabel(decryptErr);
+          conv.last_message_sender_id = null;
         }
       }
     }
@@ -1243,7 +1245,7 @@ async function fetchMessages(conversationId, page = 1) {
                    !canDecryptMessagePayload(msg, conv.type)) {
           plaintext = '[' + (msg.message_type || 'file') + ']';
         } else if (!canDecryptMessagePayload(msg, conv.type)) {
-          throw new window.iChatPrivateE2EE.PrivateChatCryptoError('invalid_metadata', 'Invalid encrypted message.');
+          throw Object.assign(new Error('Invalid encrypted message.'), { code: 'invalid_metadata' });
         } else if (conv.type === 'group') {
           plaintext = await window.iChatGroupE2EE.decryptGroupMessage({ ...msg, group_id: conv.id });
         } else {
@@ -1838,7 +1840,14 @@ function tagLastMessageRow(messageId) {
 
 async function handlePrivateMessageReceived(data, meta) {
   const payload = data.data || data;
-  const convId = parseInt(payload.conversation_id);
+  const convId = Number(payload.conversation_id);
+  const isActive = convId === Number(activeChatId);
+  if (isActive) {
+    const existing = messages.find(msg => msg.id === payload.message_id);
+    if (existing) return existing.decryptError ? retryFailedDecrypt(existing, payload) : true;
+  } else if (backgroundSeen(convId, payload.message_id)) {
+    return true;
+  }
   const conv = conversationsById[convId];
   const isFileMsg = payload.file_id || (payload.file && payload.file.file_id);
   const fileData = payload.file || null;
@@ -1884,15 +1893,6 @@ async function handlePrivateMessageReceived(data, meta) {
     file_id: payload.file_id || (fileData ? fileData.file_id : null),
   };
 
-  // `messages` holds the ACTIVE conversation only; a global id check
-  // would collide across conversations (review round 2).
-  if (parseInt(payload.conversation_id) === Number(activeChatId) &&
-      messages.some(msg => msg.id === payload.message_id)) return true;
-  if (parseInt(payload.conversation_id) !== Number(activeChatId) &&
-      backgroundSeen(parseInt(payload.conversation_id), payload.message_id)) {
-    return true; // already applied via the other channel
-  }
-
   if (conv) {
     updateSidebarPreview(
       conv,
@@ -1906,7 +1906,7 @@ async function handlePrivateMessageReceived(data, meta) {
     ensureNotificationConversation(convId).catch(() => {});
   }
 
-  if (activeChatId === convId) {
+  if (isActive) {
     // T33 review: a resumed sync walk can deliver older messages after
     // newer realtime ones - insert by timeline position instead of
     // appending, and move the rendered node to the right spot.
@@ -1920,8 +1920,7 @@ async function handlePrivateMessageReceived(data, meta) {
     }
     patchMessageRowInPlace(newMsg);
     scrollToBottom();
-    // Send delivery receipt (only for messages from others)
-    if (!newMsg.isSelf && wsClient) {
+    if (!decryptError && !newMsg.isSelf && wsClient) {
       wsClient.sendPayload({
         event: 'message.receipt.update',
         data: {
@@ -1932,9 +1931,8 @@ async function handlePrivateMessageReceived(data, meta) {
       });
     }
   } else {
-    // Increment unread badge
-    if (conv) {
-      backgroundMark(parseInt(payload.conversation_id), payload.message_id);
+    if (conv && !decryptError) {
+      backgroundMark(convId, payload.message_id);
       conv.unread = (conv.unread || 0) + 1;
       const badge = document.getElementById(`unread-badge-${convId}`);
       if (badge) {

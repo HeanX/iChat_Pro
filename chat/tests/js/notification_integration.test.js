@@ -177,6 +177,42 @@ test('a private authenticated attachment that fails authentication cannot advanc
   assert.equal(h.shown.length, 0);
 });
 
+test('a failed background authentication remains eligible for sync retries', async () => {
+  let canDecrypt = false;
+  const h = fixture({ decrypt: async () => {
+    if (!canDecrypt) throw new Error('sender_auth_failed');
+    return 'authenticated file';
+  } });
+  const seen = new Set();
+  h.state.backgroundMark = (_conversationId, messageId) => seen.add(messageId);
+  h.state.backgroundSeen = (_conversationId, messageId) => seen.has(messageId);
+  const algorithm = 'HPKE-Auth-P256-HKDF-SHA256-AES256GCM';
+  h.state.iChatAuthenticatedE2EE = { algorithm, senderAuthWarning: () => null };
+  const message = { algorithm, conversation_id: 7, message_id: 104, sender_id: 2, file_id: 43 };
+  assert.equal(await h.context.handlePrivateMessageReceived(message), false);
+  assert.equal(await h.context.handlePrivateMessageReceived(message, { source: 'sync' }), false);
+  assert.equal(seen.size, 0);
+  canDecrypt = true;
+  assert.equal(await h.context.handlePrivateMessageReceived(message, { source: 'sync' }), true);
+  assert.equal(seen.has(message.message_id), true);
+});
+
+test('a malformed authenticated attachment is not presented as a normal sidebar preview', async () => {
+  const algorithm = 'HPKE-Auth-P256-HKDF-SHA256-AES256GCM';
+  const conversation = {
+    id: 7, type: 'single',
+    last_message_data: { algorithm, sender_id: 1, message_type: 'file', file_id: 44 },
+  };
+  const h = fixture({ apiFetch: async () => ({ conversations: [conversation] }) });
+  h.state.iChatAuthenticatedE2EE = { algorithm, senderAuthWarning: () => null };
+  h.state.canDecryptMessagePayload = () => false;
+  h.state.renderChatList = () => {};
+  vm.runInContext(functionSource('fetchConversations'), h.context);
+  await h.context.fetchConversations();
+  assert.equal(conversation.last_message_preview, 'Encrypted message');
+  assert.equal(conversation.last_message_sender_id, null);
+});
+
 test('missing E2EE modules also use a generic body and cannot advance sync as decrypted messages', async () => {
   for (const channel of ['private', 'group']) {
     const h = fixture();

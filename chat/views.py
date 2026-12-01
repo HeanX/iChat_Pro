@@ -1001,6 +1001,11 @@ def forward_message_view(request, conversation_id):
         if result.created:
             channel_layer = get_channel_layer()
             for recipient_data in ChatConsumer._build_recipients_payload(group_message, conversation):
+                if (
+                    recipient_data['receiver_id'] == request.user.pk
+                    and recipient_data['algorithm'] != messaging.authenticated_message_algorithm
+                ):
+                    continue
                 if forward_file:
                     recipient_data = _serialize_file_group_recipient(
                         group_message,
@@ -2298,11 +2303,16 @@ def send_group_message_view(request, conversation_id):
         'created': result.created,
     }
 
-    # T36/R-04: push viewer-projected copies to recipients for NEW messages
-    # only; replays just re-confirm to the sender.
+    # Keep HTTP sender echoes for clients that use the authenticated protocol.
+    # Legacy clients can count their own background echoes as unread messages.
     if result.created:
         channel_layer = get_channel_layer()
         for recipient_data in ChatConsumer._build_recipients_payload(result.message, conversation=None):
+            if (
+                recipient_data['receiver_id'] == request.user.pk
+                and recipient_data['algorithm'] != messaging.authenticated_message_algorithm
+            ):
+                continue
             async_to_sync(channel_layer.group_send)(
                 ChatConsumer.user_group(recipient_data['receiver_id']),
                 {'type': 'message.group.new', 'data': recipient_data},

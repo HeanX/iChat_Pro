@@ -10,6 +10,7 @@ inserts (PostgreSQL-only, exercised by the CI integration job).
 import base64
 import json
 from unittest import skipUnless
+from unittest.mock import AsyncMock, patch
 
 from asgiref.sync import async_to_sync
 from channels.db import database_sync_to_async
@@ -26,6 +27,10 @@ from ichat_pro.asgi import application
 B64_12 = "AAAAAAAAAAAAAAAA"  # 12 bytes
 B64_16 = "AAAAAAAAAAAAAAAAAAAAAA=="  # 16 bytes
 CT = "Y2lwaGVydGV4dA=="
+P256_ENCAPSULATION = base64.b64encode(bytes.fromhex(
+    "04a7aeac79fda402674ef247c12d6f5fdfd21498d896b67ff04ec181382d4516b7"
+    "662be32b4a2ae817c2d57104ecb6fcaa527438939810612d1b3d0af36ffc66ce"
+)).decode()
 
 
 def _b64(text):
@@ -329,6 +334,47 @@ class GroupIdempotencyTests(IdempotencyTestBase):
     def _recipients(self, message_id):
         return GroupMessageRecipient.objects.filter(group_message_id=message_id)
 
+    def test_group_http_sender_echo_requires_authenticated_protocol(self):
+        for user in (self.alice, self.bob, self.carol):
+            UserPublicKey.objects.create(user=user, key_version=1)
+        source = self._post_group(self._group_payload("broadcast-source"))
+        self.assertEqual(source.status_code, 201, source.content)
+        endpoints = {
+            "send-group": {},
+            "forward": {
+                "original_conversation_id": self.group.pk,
+                "original_message_id": source.json()["message_id"],
+            },
+        }
+        client = Client()
+        client.force_login(self.alice)
+
+        for endpoint, source_fields in endpoints.items():
+            for authenticated in (False, True):
+                with self.subTest(endpoint=endpoint, authenticated=authenticated):
+                    payload = self._group_payload(f"{endpoint}-broadcast-{authenticated}")
+                    payload.update(source_fields)
+                    expected_groups = [f"user_{self.bob.pk}", f"user_{self.carol.pk}"]
+                    if authenticated:
+                        payload["algorithm"] = "HPKE-Auth-P256-HKDF-SHA256-AES256GCM"
+                        payload["sender_copy"] = {
+                            "ciphertext": CT, "nonce": B64_12, "auth_tag": B64_16,
+                            "sender_ephemeral_public_key": P256_ENCAPSULATION,
+                        }
+                        for recipient in payload["recipients"]:
+                            recipient["sender_ephemeral_public_key"] = P256_ENCAPSULATION
+                        expected_groups.append(f"user_{self.alice.pk}")
+                    with patch("chat.views.get_channel_layer") as get_channel_layer:
+                        broadcast = get_channel_layer.return_value.group_send = AsyncMock()
+                        response = client.post(
+                            f"/api/conversations/{self.group.pk}/messages/{endpoint}/",
+                            payload, content_type="application/json",
+                        )
+                    self.assertEqual(response.status_code, 201, response.content)
+                    self.assertCountEqual(
+                        [call.args[0] for call in broadcast.await_args_list], expected_groups,
+                    )
+
     def test_client_cannot_create_a_group_system_message(self):
         payload = self._group_payload()
         payload["message_type"] = "system"
@@ -407,29 +453,25 @@ class GroupIdempotencyTests(IdempotencyTestBase):
             client_file_id="multiple-file-keys", total_size_bytes=32, chunk_count=1,
         )
         payload = self._group_payload()
-        encapsulation = base64.b64encode(bytes.fromhex(
-            "04a7aeac79fda402674ef247c12d6f5fdfd21498d896b67ff04ec181382d4516b7"
-            "662be32b4a2ae817c2d57104ecb6fcaa527438939810612d1b3d0af36ffc66ce"
-        )).decode()
         algorithm = "HPKE-Auth-P256-HKDF-SHA256-AES256GCM"
         payload.update(
             message_type="file", conversation_id=self.group.pk,
             conversation_type="group", algorithm=algorithm,
             sender_copy={
                 "ciphertext": CT, "nonce": B64_12, "auth_tag": B64_16,
-                "sender_ephemeral_public_key": encapsulation,
+                "sender_ephemeral_public_key": P256_ENCAPSULATION,
             },
         )
         payload["recipients"][0]["receiver_key_version"] = 2
         for recipient in payload["recipients"]:
-            recipient["sender_ephemeral_public_key"] = encapsulation
+            recipient["sender_ephemeral_public_key"] = P256_ENCAPSULATION
 
         def file_key(holder, version):
             return {
                 "holder_id": holder.pk, "encrypted_file_key": _b64("X" * 32),
                 "nonce": B64_12, "auth_tag": B64_16, "algorithm": algorithm,
                 "sender_key_version": 1, "receiver_key_version": version, "membership_version": 1,
-                "sender_ephemeral_public_key": encapsulation,
+                "sender_ephemeral_public_key": P256_ENCAPSULATION,
             }
 
         payload["file_keys"] = [file_key(user, 1) for user in (self.alice, self.bob, self.carol)]

@@ -61,18 +61,20 @@
   </div>
 
   <div class="login-qr-meta">
-    <p class="login-qr-code-badge" id="qr-login-code" hidden>
-      <span>核对码</span>
-      <strong></strong>
-    </p>
+    <div class="login-qr-action-row">
+      <p class="login-qr-code-badge" id="qr-login-code" hidden>
+        <span>核对码</span>
+        <strong></strong>
+      </p>
+      <button type="button" class="auth-ghost-btn auth-ghost-btn-accent" id="qr-login-refresh">
+        <i data-lucide="refresh-cw"></i>
+        <span>刷新二维码</span>
+      </button>
+    </div>
     <p class="login-qr-status" id="qr-login-status" role="status" aria-atomic="true"></p>
-    <button type="button" class="auth-ghost-btn auth-ghost-btn-accent" id="qr-login-refresh">
-      <i data-lucide="refresh-cw"></i>
-      <span>刷新二维码</span>
-    </button>
   </div>
 
-  <div class="login-scan-options">
+  <div class="login-scan-keep">
     <label class="auth-check-label">
       <input type="checkbox" id="qr-remember-me" checked>
       <span>在此浏览器上保持登录状态</span>
@@ -181,7 +183,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/qr-login.js' %}"></script>
+<script src="{% static 'js/qr-login.js' %}?v=20261201-auth-v5"></script>
 {% if messages or errors %}
 <script id="login-server-messages" type="application/json">
 [

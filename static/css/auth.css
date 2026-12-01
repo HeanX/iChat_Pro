@@ -6,10 +6,6 @@
    ========================================================================== */
 
 :root {
-  --auth-bg: #f3f6fb;
-  --auth-bg-glow-1: rgba(51, 144, 236, 0.1);
-  --auth-bg-glow-2: rgba(99, 102, 241, 0.06);
-
   --auth-surface: #ffffff;
   --auth-surface-subtle: #f7f9fc;
   --auth-surface-hover: #eef2f7;
@@ -58,10 +54,6 @@
 }
 
 [data-theme="dark"] {
-  --auth-bg: #101319;
-  --auth-bg-glow-1: rgba(124, 106, 230, 0.14);
-  --auth-bg-glow-2: rgba(56, 189, 248, 0.07);
-
   --auth-surface: #181c24;
   --auth-surface-subtle: #13161d;
   --auth-surface-hover: #222733;
@@ -121,14 +113,21 @@
   box-sizing: border-box;
   position: relative;
   overflow-y: auto;
-  background-color: var(--auth-bg);
+  background-color: #e7eef5;
   background-image:
-    radial-gradient(640px circle at 14% 12%, var(--auth-bg-glow-1), transparent 62%),
-    radial-gradient(560px circle at 88% 86%, var(--auth-bg-glow-2), transparent 60%);
+    linear-gradient(rgba(231, 238, 245, 0.28), rgba(231, 238, 245, 0.28)),
+    var(--chat-bg-image);
+  background-repeat: repeat;
+  background-position: 0 0;
+  background-size: 120px 120px;
 }
 
 [data-theme="dark"] .auth-page {
   color-scheme: dark;
+  background-color: #0f1720;
+  background-image:
+    linear-gradient(rgba(15, 23, 32, 0.18), rgba(15, 23, 32, 0.18)),
+    var(--chat-bg-image);
 }
 
 .auth-wrapper {
@@ -841,6 +840,15 @@
   cursor: not-allowed;
 }
 
+.auth-ghost-btn.is-loading:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+.auth-ghost-btn.is-loading svg {
+  animation: authSpin 0.75s linear infinite;
+}
+
 .auth-ghost-btn svg {
   width: 14px;
   height: 14px;
@@ -898,6 +906,45 @@
 }
 
 /* --------------------------------------------------------------------------
+   Login Tab Panels (Matched Compact Height — Zero Jump, Zero Filler)
+   -------------------------------------------------------------------------- */
+.auth-card-login:has(.auth-tabs) .login-scan-panel,
+.auth-card-login:has(.auth-tabs) .login-form-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 418px;
+}
+
+.auth-card-login:has(.auth-tabs) .auth-card-footer {
+  margin-top: auto;
+}
+
+.login-form-panel {
+  display: flex;
+  flex-direction: column;
+}
+
+.login-form-panel .auth-section-sub {
+  margin-bottom: 20px;
+}
+
+.login-form-panel .auth-field {
+  margin-bottom: 16px;
+}
+
+.login-form-panel .auth-input {
+  height: 46px;
+}
+
+.login-form-panel .auth-options-row {
+  margin: 4px 0 22px;
+}
+
+.login-form-panel .auth-submit {
+  height: 46px;
+}
+
+/* --------------------------------------------------------------------------
    QR Login View (Compact Vertical Flow inside 448px Card)
    -------------------------------------------------------------------------- */
 .login-scan-panel {
@@ -917,7 +964,7 @@
 
 .login-qr-frame {
   padding: 5px;
-  border-radius: 17px;
+  border-radius: 16px;
   background: var(--auth-surface-subtle);
   border: 1px solid var(--auth-border);
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
@@ -930,9 +977,9 @@
 }
 
 .login-qr-card {
-  width: 180px;
-  height: 180px;
-  padding: 9px;
+  width: 168px;
+  height: 168px;
+  padding: 8px;
   border-radius: 12px;
   background: #ffffff;
   box-sizing: border-box;
@@ -958,6 +1005,12 @@
   height: 100%;
   object-fit: contain;
   display: block;
+  transition: opacity 0.18s ease, filter 0.18s ease;
+}
+
+.login-qr-frame.is-stale .login-qr-code img {
+  opacity: 0.25;
+  filter: blur(1.5px);
 }
 
 .login-qr-code img[hidden] {
@@ -985,25 +1038,37 @@
 }
 
 .login-qr-meta {
-  margin-top: 14px;
+  margin-top: 12px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
+}
+
+.login-qr-action-row {
+  height: 32px;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 .login-qr-code-badge {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
+  height: 30px;
   margin: 0;
-  padding: 5px 14px;
+  padding: 0 12px;
   border-radius: 999px;
   background: var(--auth-accent-soft);
   border: 1px solid var(--auth-accent-border);
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   color: var(--auth-text-muted);
+  box-sizing: border-box;
 }
 
 .login-qr-code-badge[hidden] {
@@ -1012,40 +1077,36 @@
 
 .login-qr-code-badge strong {
   color: var(--auth-text);
-  font-size: 0.98rem;
+  font-size: 0.92rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.14em;
 }
 
 .login-qr-status {
   margin: 0;
-  font-size: 0.81rem;
+  font-size: 0.8rem;
   color: var(--auth-text-muted);
-  line-height: 1.45;
+  line-height: 20px;
   min-height: 20px;
 }
 
-.login-scan-options {
+.login-scan-keep {
   width: 100%;
-  margin-top: 14px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: var(--auth-surface-subtle);
-  border: 1px solid var(--auth-border);
+  margin-top: 10px;
+  margin-bottom: 12px;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  text-align: left;
-  box-sizing: border-box;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
 }
 
 .login-key-hint {
   margin: 0;
-  font-size: 0.75rem;
+  font-size: 0.73rem;
   color: var(--auth-text-muted);
-  line-height: 1.45;
+  line-height: 1.4;
 }
 
 /* --------------------------------------------------------------------------
@@ -1308,6 +1369,7 @@
   .auth-error,
   .auth-toast,
   .auth-btn-spinner,
+  .auth-ghost-btn.is-loading svg,
   .auth-keygen-spinner::after {
     animation: none;
   }

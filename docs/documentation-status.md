@@ -113,6 +113,7 @@
 | [docs/handoff/issue-backlog.md](handoff/issue-backlog.md) | 现行说明/专题；开放 Issue 派工索引，Issue 状态变化时同步 |
 | [docs/handoff/prompt-template.md](handoff/prompt-template.md) | 现行说明/专题；派工 Prompt 模板（最短版/完整版/审查者） |
 | [docs/handoff/frontend-chat-workspace.md](handoff/frontend-chat-workspace.md) | 现行说明/专题；主聊天界面（Chat Workspace）前端专项交接文档（2026-12-01 新增，含代码地图、P0–P2 改造顺序、T19/CSP 契约与接手 Prompt） |
+| [docs/handoff/android-and-portrait-frontend.md](handoff/android-and-portrait-frontend.md) | 现行说明/专题；Android 客户端与竖屏前端适配交接文档（2026-12-01 新增，含 Capacitor 8 / 扫码桥与返回键硬契约、已确认竖屏 P0 缺陷、APK 构建与验证命令） |
 
 
 ## 维护约束

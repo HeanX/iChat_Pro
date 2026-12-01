@@ -6551,6 +6551,10 @@ function setupEventListeners() {
     });
     searchInput.addEventListener("focus", () => {
       navigateSidebar("search");
+      if (typeof showSearchEmpty === "function") {
+        const si0 = document.getElementById("search-sidebar-input");
+        if (!si0 || !si0.value.trim()) showSearchEmpty();
+      }
       setTimeout(() => {
         const si = document.getElementById("search-sidebar-input");
         if (si) si.focus();
@@ -7446,6 +7450,8 @@ function onSearchScopeChange() {
   const input = document.getElementById('search-sidebar-input');
   if (input && input.value.trim()) {
     performSearch();
+  } else {
+    showSearchEmpty();
   }
 }
 
@@ -7669,11 +7675,12 @@ function createSearchResultItem(opts) {
   var avatarBgStyle = opts.avatar_url
     ? 'background-color: transparent; overflow: hidden;'
     : 'background-color:' + safeColor;
+  var timeHtml = opts.time ? '<span class="result-time">' + escapeHtml(opts.time) + '</span>' : '';
   btn.innerHTML = '<div class="result-avatar" style="' + avatarBgStyle + '">'
     + avatarInner
     + '</div>'
     + '<div class="result-info">'
-    + '<div class="result-name">' + escapeHtml(opts.name || '') + '</div>'
+    + '<div class="result-topline"><div class="result-name">' + escapeHtml(opts.name || '') + '</div>' + timeHtml + '</div>'
     + '<div class="result-subtitle">' + escapeHtml(opts.subtitle || '') + '</div>'
     + '</div>';
   return btn;
@@ -7682,8 +7689,61 @@ function createSearchResultItem(opts) {
 function showSearchEmpty() {
   var emptyState = document.getElementById('search-empty-state');
   var resultsCard = document.getElementById('search-results-card');
+  var headerLabel = document.getElementById('search-results-header-label');
   var resultsContent = document.getElementById('search-results-content');
   var loading = document.getElementById('search-loading');
+  if (loading) loading.classList.add('hidden');
+
+  // Mirror Telegram Web: when on the Chats tab with an empty query, show recent chats/groups immediately inside floating cards
+  var scopeEl = document.getElementById('search-scope-select');
+  var scopeValue = scopeEl ? scopeEl.value : 'all';
+  var recentList = (typeof conversations !== 'undefined' && Array.isArray(conversations))
+    ? conversations.filter(function(c) {
+        if (!c || c.is_ai_assistant) return false;
+        if (scopeValue === 'private_chats') return c.type === 'private';
+        if (scopeValue === 'group_chats') return c.type === 'group';
+        if (scopeValue === 'channels') return c.type === 'channel';
+        return true;
+      })
+    : [];
+
+  if (currentSearchTab === 'chats' && resultsCard && resultsContent && recentList.length > 0) {
+    resultsContent.innerHTML = '';
+    var recentTitle = _t4('Recent Chats', '最近聊天', '最近聊天', '最近のチャット');
+    if (headerLabel) headerLabel.textContent = recentTitle;
+    resultsContent.appendChild(createResultGroupLabel(recentTitle));
+    recentList.slice(0, 12).forEach(function(conv) {
+      var timeStr = '';
+      if (conv.last_message_at) {
+        try {
+          var d = new Date(conv.last_message_at);
+          if (!isNaN(d.getTime())) {
+            timeStr = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+          }
+        } catch (_e) {}
+      }
+      var previewText = conv.last_message_preview || (conv.type === 'group'
+        ? _t4('Group chat', '群聊', '群聊', 'グループ')
+        : (conv.peer_username ? '@' + conv.peer_username : _t4('Contact', '联系人', '聯絡人', '連絡先')));
+      resultsContent.appendChild(createSearchResultItem({
+        initials: conv.initials || (conv.name || '?')[0].toUpperCase(),
+        name: conv.name || 'Unknown',
+        subtitle: previewText,
+        time: timeStr,
+        color: conv.avatar_color || '#3390ec',
+        avatar_url: conv.avatar_url,
+        onclick: function() {
+          navigateSidebar('chat');
+          if (conv.id != null) selectChat(conv.id.toString());
+        }
+      }));
+    });
+    if (emptyState) emptyState.classList.add('hidden');
+    resultsCard.classList.remove('hidden');
+    resultsContent.classList.remove('hidden');
+    return;
+  }
+
   if (emptyState) {
     emptyState.classList.remove('hidden');
     var p = emptyState.querySelector('p');
@@ -7696,7 +7756,6 @@ function showSearchEmpty() {
   }
   if (resultsCard) resultsCard.classList.add('hidden');
   if (resultsContent) resultsContent.classList.add('hidden');
-  if (loading) loading.classList.add('hidden');
 }
 
 function showSearchPlaceholder(tab) {

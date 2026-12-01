@@ -3,7 +3,7 @@
 > 更新日期：2026-12-01（北京时间）
 > 代码基线：`main` @ `c990782`（与 `origin/main` 同步）
 > 交接范围：**Android Capacitor 8 混合外壳（`mobile/`）** 与 **手机竖屏 / 窄视口 Web 前端适配（`<= 767px`、`360×800`、`390×844`、`400×720`）**，覆盖 Issue #150（响应式适配）、#151–#156（Android 端能力完善）及 Android WebView 与 Web 前端的双向契约。
-> 动代码前请同时阅读：[conventions.md](conventions.md)、[frontend-chat-workspace.md](frontend-chat-workspace.md)、[web-frontend-e2ee.md](web-frontend-e2ee.md) 及历史立项文档 [android-mobile.md](android-mobile.md)。
+> 动代码前请同时阅读：[conventions.md](conventions.md)、[frontend-chat-workspace.md](frontend-chat-workspace.md)、[frontend-typography-rendering.md](frontend-typography-rendering.md)、[web-frontend-e2ee.md](web-frontend-e2ee.md) 及历史立项文档 [android-mobile.md](android-mobile.md)。
 
 ---
 

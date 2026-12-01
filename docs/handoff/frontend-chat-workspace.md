@@ -2,7 +2,7 @@
 
 > 更新日期：2026-12-01（北京时间）
 > 交接范围：登录/注册/找回密码/扫码登录认证链路已验收完成，下一阶段进入**主聊天工作区（`/` 主界面、侧栏、聊天窗、右侧详情栏、AI 助手、设置与弹窗体系）**的视觉与交互优化。
-> 适用对象：接手主聊天前端改造的开发者或 AI Agent。**动代码前请同时阅读 [conventions.md](conventions.md) 与 [web-frontend-e2ee.md](web-frontend-e2ee.md)。**
+> 适用对象：接手主聊天前端改造的开发者或 AI Agent。**动代码前请同时阅读 [conventions.md](conventions.md)、[web-frontend-e2ee.md](web-frontend-e2ee.md) 与 [frontend-typography-rendering.md](frontend-typography-rendering.md)。**
 
 ---
 

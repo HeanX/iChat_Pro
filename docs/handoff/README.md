@@ -48,6 +48,7 @@
 跨模块共用的内容单独放在：
 
 - [conventions.md](conventions.md)：分支/提交/PR/评审/证据格式、文档维护规则、禁止事项（**每份模块文档都假设你已读过这一份**）。
+- [frontend-typography-rendering.md](frontend-typography-rendering.md)：全站前端字体清晰度与 Windows/Chromium 渲染防糊规范（**所有修改 CSS/模板的前端 Agent 必读**）。
 - [issue-backlog.md](issue-backlog.md)：49 个开放 Issue 的完整清单、依赖关系、建议推进顺序（可直接当派工单用）。
 - **[prompt-template.md](prompt-template.md)**：派工用的 Prompt 模板（最短版 / 完整版 / 审查者专用），含模块参数表和常见误用。**不想自己写提示词就直接用这个。**
 

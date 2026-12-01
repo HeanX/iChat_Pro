@@ -673,6 +673,11 @@ class GroupIdempotencyTests(IdempotencyTestBase):
             owner=self.alice, conversation=self.group, message_kind="file", status=EncryptedFile.Status.AVAILABLE,
             client_file_id="shared-file", total_size_bytes=32, chunk_count=1,
         )
+        # Seed a historical slot from a deleted issuer with a lower row id
+        # than the usable grant. Reclaiming it must order it as a new grant.
+        orphan = EncryptedFileKey.objects.create(
+            file=file, **_authenticated_file_key(self.bob, "deleted-issuer", receiver_version=2),
+        )
         original = _with_authenticated_envelopes(self._group_payload("shared-group-file"))
         original.update(message_type="file", file_id=file.pk)
         original["file_keys"] = [
@@ -701,7 +706,7 @@ class GroupIdempotencyTests(IdempotencyTestBase):
                 original_conversation_id=self.group.pk, original_message_id=sent.json()["message_id"],
                 file_keys=[
                     _authenticated_file_key(author, "forwarder"),
-                    _authenticated_file_key(self.bob, f"private:{version}", receiver_version=version),
+                    _authenticated_file_key(self.bob, f"private:{author.pk}:{version}", receiver_version=version),
                 ],
             )
             return forwarder.post(
@@ -720,7 +725,10 @@ class GroupIdempotencyTests(IdempotencyTestBase):
         copies = envelope.pop("recipient_copies")
         self.assertEqual(envelope, first)
         self.assertEqual((copies[0]["sender_id"], copies[0]["receiver_key_version"]), (self.carol.pk, 2))
+        self.assertEqual(copies[0]["encrypted_file_key"], wrapped_file_key_fixture(f"private:{self.carol.pk}:2"))
         self.assertEqual(EncryptedFileKey.objects.filter(file=file, holder=self.bob, algorithm=HPKE).count(), 2)
+        reclaimed = EncryptedFileKey.objects.get(pk=orphan.pk)
+        self.assertGreater(reclaimed.created_at, orphan.created_at)
 
         self.carol.delete()
         self.assertEqual(reader.get(url).json()["encrypted_file_key"], first)
@@ -729,6 +737,7 @@ class GroupIdempotencyTests(IdempotencyTestBase):
         self.assertEqual(repaired.status_code, 201, repaired.content)
         envelope = reader.get(url).json()["encrypted_file_key"]
         self.assertEqual((envelope["sender_id"], envelope["receiver_key_version"]), (self.alice.pk, 2))
+        self.assertEqual(envelope["encrypted_file_key"], wrapped_file_key_fixture(f"private:{self.alice.pk}:2"))
         self.assertEqual(envelope["recipient_copies"], [first])
 
     def test_group_replay_after_membership_change(self):

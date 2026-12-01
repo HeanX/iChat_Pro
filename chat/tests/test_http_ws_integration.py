@@ -1281,6 +1281,33 @@ class WsReceiptTests(MessagingWsBase):
 
         async_to_sync(run)()
 
+    def test_per_message_read_receipt_keeps_conversation_unread_state(self):
+        async def run():
+            sender = await self.connect(self.alice)
+            receiver = await self.connect(self.bob)
+            message_id = await self.send_message(sender)
+            await receiver.receive_json_from()
+
+            await receiver.send_json_to({
+                "event": "message.receipt.update", "request_id": "rcp-message-only",
+                "data": {
+                    "conversation_type": "single", "message_id": message_id,
+                    "status": "read", "message_only": True,
+                },
+            })
+            update = await sender.receive_json_from()
+            self.assertEqual(update["event"], "message.receipt.updated")
+            self.assertEqual(update["data"]["status"], "read")
+            ack = await receiver.receive_json_from()
+            self.assertEqual(ack["request_id"], "rcp-message-only")
+            member = await ConversationMember.objects.aget(conversation=self.conv, user=self.bob)
+            self.assertEqual(member.unread_count, 1)
+            self.assertIsNone(member.last_read_message_id)
+            await sender.disconnect()
+            await receiver.disconnect()
+
+        async_to_sync(run)()
+
     def test_rcp_03_read_receipt_clears_unread_and_notifies_once(self):
         """WS-RCP-03: one `read` receipt zeroes unread and notifies the sender once.
 

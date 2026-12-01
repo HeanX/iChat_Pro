@@ -37,6 +37,7 @@
 | `not_implemented` | 501 | 否 | 未实现事件 |
 | `storage_unavailable` | 503 | **是** | 存储层暂时不可用（原内部码 `database_busy` 更名；旧码保留注册至 1.0 兼容窗口结束） |
 | `recipient_key_changed` | 409 | 否 | 收件密钥版本已过期，或附件封装和卡片的收件版本不一致 |
+| `read_snapshot_stale` | 409 | 否 | 客户端已读取的历史快照落后于会话当前消息，保留未读状态 |
 | `idempotency_conflict` | 409 | 否 | 同 client_message_id 携带不同内容（已实现，文本/文件/转发统一） |
 | `sync_cursor_invalid` / `sync_cursor_expired` | 400/410 | 否 | 补取游标非法/过期（已注册并实现） |
 
@@ -68,6 +69,10 @@ WS `error` 事件 data 形状：`{code, message, retryable}`；`retryable` 自�
 - `database_busy` 更名为 `storage_unavailable`：旧码保留注册，服务端代码已全部使用新码。
 - T31 交付物：本 ADR、`chat/errors.py`、WS 版本门禁、API 401 中间件、R-05 计数器、Web 客户端处置逻辑、测试（`chat/tests/test_protocol.py`）。
 
+
+### 已读回执
+
+自动回执通过 `message.receipt.update` 提交 `message_only: true`，只更新已解密的单条消息。打开会话时，客户端用 `POST /api/conversations/{id}/read/` 的 `through_message_id` 标明已读取的历史快照。服务端在持有会话行锁时核对最新消息，快照落后时返回 409 并保留未读状态。
 
 ## 5.1 消息与附件密钥加密信封
 

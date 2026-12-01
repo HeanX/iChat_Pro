@@ -745,16 +745,33 @@ def clear_conversation_view(request, conversation_id):
 @login_required(login_url='login')
 @require_POST
 def read_conversation_view(request, conversation_id):
-    """Mark a conversation as read (reset unread_count, update last_read_message_id)."""
+    """Reset unread state through the client's latest rendered message."""
     member = _get_active_member(conversation_id, request.user)
     if not member:
         return JsonResponse({'error': 'Conversation not found or not a member.'}, status=404)
 
-    conversation = member.conversation
-    member.unread_count = 0
-    if conversation.last_message_id:
-        member.last_read_message_id = conversation.last_message_id
-    member.save(update_fields=['unread_count', 'last_read_message_id'])
+    payload = {}
+    if request.content_type == 'application/json' and request.body:
+        try:
+            payload = json.loads(request.body)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return JsonResponse({'error': 'invalid_payload'}, status=400)
+        if not isinstance(payload, dict):
+            return JsonResponse({'error': 'invalid_payload'}, status=400)
+    through_id = payload.get('through_message_id')
+    if 'through_message_id' in payload and (type(through_id) is not int or through_id <= 0):
+        return JsonResponse({'error': 'invalid_payload'}, status=400)
+
+    with transaction.atomic():
+        conversation = Conversation.objects.select_for_update().filter(pk=conversation_id).first()
+        if not conversation:
+            return JsonResponse({'error': 'conversation_not_found'}, status=404)
+        if through_id is not None and through_id != conversation.last_message_id:
+            return JsonResponse({'error': 'read_snapshot_stale'}, status=get_error('read_snapshot_stale').http_status)
+        member.unread_count = 0
+        if conversation.last_message_id:
+            member.last_read_message_id = conversation.last_message_id
+        member.save(update_fields=['unread_count', 'last_read_message_id'])
     return JsonResponse({
         'status': 'ok',
         'unread_count': 0,

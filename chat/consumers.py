@@ -503,6 +503,9 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         status = data.get('status')
         if status not in {EncryptedMessage.Status.DELIVERED, EncryptedMessage.Status.READ}:
             raise ClientPayloadError('invalid_payload', 'status 必须为 delivered 或 read')
+        message_only = data.get('message_only', False)
+        if not isinstance(message_only, bool):
+            raise ClientPayloadError('invalid_payload', 'message_only 必须为布尔值')
         message_id = messaging.require_positive_integer(data, 'message_id')
         with transaction.atomic():
             try:
@@ -522,7 +525,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             if status_changed:
                 message.status = status
                 message.save(update_fields=['status', 'updated_at'])
-            if status == EncryptedMessage.Status.READ:
+            if status == EncryptedMessage.Status.READ and not message_only:
                 member = ConversationMember.objects.filter(
                     conversation=message.conversation,
                     user_id=receiver_id,
@@ -556,6 +559,9 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         if status not in {GroupMessageRecipient.Status.DELIVERED,
                           GroupMessageRecipient.Status.READ}:
             raise ClientPayloadError('invalid_payload', 'status 必须为 delivered 或 read')
+        message_only = data.get('message_only', False)
+        if not isinstance(message_only, bool):
+            raise ClientPayloadError('invalid_payload', 'message_only 必须为布尔值')
         message_id = messaging.require_positive_integer(data, 'message_id')
         with transaction.atomic():
             try:
@@ -576,7 +582,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
                 recipient.status = status
                 recipient.save(update_fields=['status'])
 
-            if status == GroupMessageRecipient.Status.READ:
+            if status == GroupMessageRecipient.Status.READ and not message_only:
                 member = ConversationMember.objects.filter(
                     conversation_id=recipient.group_message.conversation_id,
                     user_id=receiver_id,

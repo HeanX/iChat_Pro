@@ -260,17 +260,59 @@ test('stale message history cannot change another conversation’s decrypted mes
   assert.deepEqual(h.state.messages, [{ id: 200 }]);
 });
 
+test('switching conversations clears the old message DOM before asynchronous history work', async () => {
+  const keyReady = deferred();
+  const h = fixture({ activeChatId: 6 });
+  const timeline = ['previous conversation'];
+  h.state.document.getElementById = id => id === 'message-history-container'
+    ? { replaceChildren: () => timeline.splice(0) } : null;
+  h.state.chatSelectionVersion = 1;
+  h.state.saveActiveConversationDraftFromInput = () => {};
+  h.state.closeChatSearch = () => {};
+  h.state.deriveActiveSessionKey = () => keyReady.promise;
+  vm.runInContext(functionSource('selectChat'), h.context);
+
+  const loading = h.context.selectChat('7');
+  assert.equal(h.state.activeChatId, 7);
+  assert.deepEqual(timeline, []);
+  h.state.activeChatId = 8;
+  keyReady.resolve();
+  await loading;
+});
+
+test('history coming back after realtime delivery preserves applied and recovered messages', async () => {
+  const historyReady = deferred();
+  const h = fixture({
+    activeChatId: 7,
+    apiFetch: () => historyReady.promise,
+    decrypt: async () => { throw new Error('missing_key_material'); },
+  });
+  vm.runInContext(functionSource('fetchMessages'), h.context);
+  const loading = h.context.fetchMessages(7);
+  h.state.messages = [
+    { id: 101, text: 'recovered card', created_at: '2026-12-01T00:00:00Z' },
+    { id: 102, text: 'realtime message', created_at: '2026-12-01T00:01:00Z' },
+  ];
+  historyReady.resolve({
+    page: 1, has_next: false, messages: [{ id: 101, created_at: '2026-12-01T00:00:00Z' }],
+  });
+  assert.equal((await loading).newestId, 101);
+  assert.deepEqual(Array.from(h.state.messages, message => message.text), [
+    'recovered card', 'realtime message',
+  ]);
+});
+
 test('undecryptable messages do not send read receipts', () => {
   const h = fixture();
   vm.runInContext(functionSource('sendReadReceipts'), h.context);
   const seen = [];
-  h.state.wsClient = { sendPayload: event => seen.push(event.data.message_id) };
+  h.state.wsClient = { sendPayload: event => seen.push([event.data.message_id, event.data.message_only]) };
   h.state.messages = [
     { id: 10, status: 'sent', decryptError: true },
     { id: 11, status: 'sent', decryptError: false },
   ];
   h.context.sendReadReceipts({ type: 'single' });
-  assert.deepEqual(seen, [11]);
+  assert.deepEqual(seen, [[11, true]]);
 });
 
 test('an authenticated attachment without the authentication script does not enter legacy compatibility', async () => {
@@ -298,7 +340,7 @@ test('the system-message type does not skip authentication of an encrypted histo
   });
   h.state.iChatAuthenticatedE2EE = { algorithm };
   vm.runInContext(functionSource('fetchMessages'), h.context);
-  assert.equal(await h.context.fetchMessages(7), true);
+  assert.equal((await h.context.fetchMessages(7)).newestId, 106);
   assert.equal(h.state.messages[0].text, 'Encrypted message');
   assert.equal(h.state.messages[0].decryptError, true);
   assert.equal(h.state.messages[0].isSystem, undefined);

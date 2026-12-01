@@ -1310,14 +1310,17 @@ async function fetchMessages(conversationId, page = 1) {
     if (selectionVersion !== chatSelectionVersion || Number(activeChatId) !== Number(conversationId)) return false;
     hasMoreMessages = data.has_next;
     messagePage = data.page;
-    // For page 1, replace; for higher pages, prepend (older messages)
-    if (page === 1) {
-      messages = decrypted.reverse(); // API returns newest-first
-    } else {
-      // Prepend older messages
-      messages = [...decrypted.reverse(), ...messages];
+    const applied = new Map(messages.map(message => [message.id, message]));
+    const timeline = decrypted.reverse().map(message => {
+      const existing = applied.get(message.id);
+      applied.delete(message.id);
+      return existing && !existing.decryptError ? existing : message;
+    });
+    for (const message of applied.values()) {
+      timeline.splice(ChatConnection.timelineInsertIndex(timeline, message), 0, message);
     }
-    return true;
+    messages = timeline;
+    return { newestId: data.messages[0]?.id };
   } catch (err) {
     console.error('Failed to fetch messages:', err);
     logToCryptoConsole(`[API] Failed to load messages: ${err.message}`);
@@ -2236,7 +2239,8 @@ function sendReadReceipts(conv) {
         data: {
           conversation_type: conv.type === 'group' ? 'group' : 'single',
           message_id: msg.id,
-          status: 'read'
+          status: 'read',
+          message_only: true
         }
       });
     }
@@ -2559,6 +2563,7 @@ async function selectChat(chatId) {
   messages = [];
   messagePage = 1;
   hasMoreMessages = false;
+  document.getElementById('message-history-container')?.replaceChildren();
 
   // Highlight active chat
   document.querySelectorAll(".chat-item-btn").forEach(item => item.classList.remove("active"));
@@ -2641,7 +2646,7 @@ async function selectChat(chatId) {
     window.location.hash = 'chat-open';
   }
 
-  const historyLoaded = await fetchMessages(conversationId);
+  const history = await fetchMessages(conversationId);
   if (selectionVersion !== chatSelectionVersion || activeChatId !== conversationId) return;
   renderMessages();
   scrollToBottom();
@@ -2651,17 +2656,21 @@ async function selectChat(chatId) {
   if (selectionVersion !== chatSelectionVersion || activeChatId !== conversationId) return;
 
   sendReadReceipts(conv);
-  if (historyLoaded && !messages.some(msg => msg.decryptError)) {
-    const badge = document.getElementById(`unread-badge-${chatId}`);
-    if (badge) { badge.classList.add("hidden"); badge.textContent = "0"; }
-    conv.unread = 0;
+  if (history?.newestId && !messages.some(msg => msg.decryptError)) {
     fetch('/api/conversations/' + conversationId + '/read/', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'X-CSRFToken': getCookie('csrftoken') || ''
-      }
-    }).catch(function() {});
+      },
+      body: JSON.stringify({ through_message_id: history.newestId })
+    }).then(response => {
+      if (!response.ok || selectionVersion !== chatSelectionVersion || activeChatId !== conversationId ||
+          messages.at(-1)?.id !== history.newestId) return;
+      const badge = document.getElementById(`unread-badge-${chatId}`);
+      if (badge) { badge.classList.add('hidden'); badge.textContent = '0'; }
+      conv.unread = 0;
+    }).catch(() => {});
   }
 
   // Update header with presence data
@@ -5732,9 +5741,12 @@ function setupInfiniteScroll() {
       const prevScrollHeight = container.scrollHeight;
       const selectionVersion = chatSelectionVersion;
       fetchMessages(activeChatId, messagePage + 1).then(loaded => {
-        if (loaded) requestAnimationFrame(() => {
-          if (selectionVersion === chatSelectionVersion) container.scrollTop = container.scrollHeight - prevScrollHeight;
-        });
+        if (loaded && selectionVersion === chatSelectionVersion) {
+          renderMessages();
+          requestAnimationFrame(() => {
+            if (selectionVersion === chatSelectionVersion) container.scrollTop = container.scrollHeight - prevScrollHeight;
+          });
+        }
         isLoadingMessages = false;
       });
     }

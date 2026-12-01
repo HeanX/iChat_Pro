@@ -80,6 +80,7 @@ function fixture(options = {}) {
   vm.runInContext(source.slice(start, end), context, { filename: 'chat.js:notifications' });
   for (const name of [
     'isLegacyMessageEnvelope', 'isPlainSystemMessage', 'messageSenderAuthWarning',
+    'isPositiveIntegerValue', 'isVisibleChatSelection',
     'applyDecryptedPlaceholder', 'handlePrivateMessageReceived', 'handleGroupMessageReceived',
   ]) {
     vm.runInContext(functionSource(name), context, { filename: 'chat.js:' + name });
@@ -305,7 +306,7 @@ test('history coming back after realtime delivery preserves applied and recovere
 test('a stale read request refreshes the visible history once before acknowledging the new snapshot', async () => {
   const h = fixture({ activeChatId: 7 });
   const conv = { id: 7, unread: 2 };
-  h.state.messages = [{ id: 101 }, { id: 102 }];
+  h.state.messages = [{ id: 101 }, { id: 102 }, { id: 103, isDeleted: true, decryptError: true }];
   const ids = [];
   h.state.fetch = async (_url, options) => {
     ids.push(JSON.parse(options.body).through_message_id);
@@ -318,6 +319,32 @@ test('a stale read request refreshes the visible history once before acknowledgi
   await h.context.markRenderedConversationRead(conv, h.state.chatSelectionVersion, { newestId: 101 });
   assert.deepEqual(ids, [101, 102]);
   assert.equal(conv.unread, 0);
+});
+
+test('closing the mobile chat while a read request is pending cancels its refresh', async () => {
+  for (const departure of ['hash change', 'hidden pane']) {
+    const h = fixture({ activeChatId: 7 });
+    const conv = { id: 7, unread: 2 };
+    const response = deferred();
+    h.state.messages = [{ id: 101 }];
+    h.state.innerWidth = 390;
+    h.state.location = { hash: '#chat-open' };
+    h.state.fetch = () => response.promise;
+    h.state.getCookie = () => '';
+    let hidden = false;
+    let refreshed = false;
+    h.state.document.getElementById = id => id === 'chat-window-container'
+      ? { classList: { contains: () => hidden } } : null;
+    h.state.fetchMessages = async () => { refreshed = true; };
+    vm.runInContext(functionSource('markRenderedConversationRead'), h.context);
+    const reading = h.context.markRenderedConversationRead(conv, h.state.chatSelectionVersion, { newestId: 101 });
+    if (departure === 'hash change') h.state.location.hash = '';
+    else hidden = true;
+    response.resolve({ status: 409, ok: false });
+    await reading;
+    assert.equal(refreshed, false, departure);
+    assert.equal(conv.unread, 2, departure);
+  }
 });
 
 test('a receipt from another conversation cannot update a bubble with the same message ID', () => {

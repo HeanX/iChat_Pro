@@ -2233,7 +2233,7 @@ async function deriveActiveSessionKey(convId) {
 function sendReadReceipts(conv) {
   if (!wsClient || !wsClient.sendPayload) return;
   messages.forEach(function(msg) {
-    if (msg.isSelf || msg.decryptError) return;
+    if (msg.isSelf || msg.isDeleted || msg.decryptError) return;
     if (msg.status === 'delivered' || msg.status === 'sent' || msg.status === 'received') {
       wsClient.sendPayload({
         event: 'message.receipt.update',
@@ -2552,9 +2552,16 @@ function handleProfileUpdatedEvent(data) {
 }
 
 // 6. Chat Selection & Rendering
+function isVisibleChatSelection(conversationId, selectionVersion) {
+  if (selectionVersion !== chatSelectionVersion || Number(activeChatId) !== Number(conversationId)) return false;
+  if (document.getElementById('active-chat-window')?.classList.contains('hidden')) return false;
+  return !(window.innerWidth < 768 &&
+    (window.location.hash !== '#chat-open' || document.getElementById('chat-window-container')?.classList.contains('hidden')));
+}
+
 async function markRenderedConversationRead(conv, selectionVersion, history, retryIfStale = true) {
-  const isCurrent = () => selectionVersion === chatSelectionVersion && Number(activeChatId) === Number(conv.id);
-  if (!isCurrent() || !history?.newestId || messages.some(msg => msg.decryptError)) return;
+  if (!isVisibleChatSelection(conv.id, selectionVersion) || !history?.newestId ||
+      messages.some(msg => !msg.isDeleted && msg.decryptError)) return;
 
   const response = await fetch('/api/conversations/' + conv.id + '/read/', {
     method: 'POST',
@@ -2564,17 +2571,18 @@ async function markRenderedConversationRead(conv, selectionVersion, history, ret
     },
     body: JSON.stringify({ through_message_id: history.newestId })
   });
-  if (!isCurrent()) return;
+  if (!isVisibleChatSelection(conv.id, selectionVersion)) return;
 
   if (response.status === 409 && retryIfStale) {
     const refreshed = await fetchMessages(conv.id);
-    if (refreshed && isCurrent()) {
+    if (refreshed && isVisibleChatSelection(conv.id, selectionVersion)) {
       renderMessages();
       await markRenderedConversationRead(conv, selectionVersion, refreshed, false);
     }
     return;
   }
-  if (!response.ok || messages.at(-1)?.id !== history.newestId) return;
+  const latestVisible = messages.findLast(msg => !msg.isDeleted && isPositiveIntegerValue(msg.id));
+  if (!response.ok || latestVisible?.id !== history.newestId) return;
   const badge = document.getElementById(`unread-badge-${conv.id}`);
   if (badge) { badge.classList.add('hidden'); badge.textContent = '0'; }
   conv.unread = 0;
@@ -2676,13 +2684,13 @@ async function selectChat(chatId) {
   }
 
   const history = await fetchMessages(conversationId);
-  if (selectionVersion !== chatSelectionVersion || activeChatId !== conversationId) return;
+  if (!isVisibleChatSelection(conversationId, selectionVersion)) return;
   renderMessages();
   scrollToBottom();
   restoreDraftForActiveConversation();
   showRightPanelMainView();
   await updateDetailsPanelRich(conv);
-  if (selectionVersion !== chatSelectionVersion || activeChatId !== conversationId) return;
+  if (!isVisibleChatSelection(conversationId, selectionVersion)) return;
 
   sendReadReceipts(conv);
   markRenderedConversationRead(conv, selectionVersion, history).catch(() => {});

@@ -61,10 +61,13 @@ class FakeElement {
     return this.children.some(c => (typeof c.contains === 'function' ? c.contains(node) : c === node));
   }
   matches(selector) {
-    if (selector.startsWith('#')) return this.id === selector.slice(1);
-    const attrMatch = selector.match(/^\[data-ichat-onclick\*='([^']+)'\]$/);
-    if (attrMatch) return String(this.attrs['data-ichat-onclick'] || '').includes(attrMatch[1]);
-    return false;
+    return selector.split(',').some((part) => {
+      const s = part.trim();
+      if (s.startsWith('#')) return this.id === s.slice(1);
+      const attrMatch = s.match(/^\[data-ichat-onclick\*='([^']+)'\]$/);
+      if (attrMatch) return String(this.attrs['data-ichat-onclick'] || '').includes(attrMatch[1]);
+      return false;
+    });
   }
   closest(selector) {
     let cur = this;
@@ -277,8 +280,18 @@ test('overlay right panel outside click respects composedPath, Text nodes, Escap
   fireDoc('click', { target: detachedOption, composedPath: () => [detachedOption, rightPanel] });
   assert.equal(rightPanel.classList.contains('collapsed'), false);
 
-  // 2. Non-Element Text node inside #chat-header-info-btn stays open via parentElement fallback
+  // 2. Non-Element Text node inside #chat-header-info-btn stays open via parentElement / composedPath
   fireDoc('click', { target: textNode, composedPath: () => [textNode, headerInfoBtn] });
+  assert.equal(rightPanel.classList.contains('collapsed'), false);
+
+  // 2b. Detached SVG inside AI header trigger (after lucide.createIcons() replaces <svg>) stays open via composedPath
+  const aiTriggerBtn = new FakeElement('ai-info-btn', [], { 'data-ichat-onclick': 'toggleAiRightPanel()' });
+  const detachedLucideSvg = new FakeElement('detached-svg'); // parentElement === null (detached by lucide)
+  fireDoc('click', { target: detachedLucideSvg, composedPath: () => [detachedLucideSvg, aiTriggerBtn] });
+  assert.equal(rightPanel.classList.contains('collapsed'), false);
+
+  // 2c. Fallback without composedPath still honors Text node inside #chat-header-info-btn
+  fireDoc('click', { target: textNode });
   assert.equal(rightPanel.classList.contains('collapsed'), false);
 
   // 3. Click outside in 768..1279 collapses overlay rightPanel

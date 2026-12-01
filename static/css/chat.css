@@ -100,8 +100,8 @@ body.sidebar-resizing #sidebar-container {
 .sidebar-resize-handle {
   position: absolute;
   top: 0;
-  right: -5px;
-  width: 11px;
+  right: 0;
+  width: 10px;
   height: 100%;
   cursor: col-resize;
   z-index: 40;
@@ -113,7 +113,7 @@ body.sidebar-resizing #sidebar-container {
   content: "";
   position: absolute;
   top: 0;
-  right: 2px;
+  right: 4px;
   width: 1px;
   height: 100%;
   background-color: transparent;
@@ -7288,7 +7288,8 @@ input:checked + .slider:before {
     --workspace-gutter: 14px;
     --workspace-card-radius: 24px;
     --workspace-card-surface: #ffffff;
-    --workspace-card-elevated: #f4f6f9;
+    --workspace-card-elevated: #ffffff;
+    --workspace-card-inner: #f6f8fb;
     --workspace-card-border: rgba(15, 23, 42, 0.08);
     --workspace-card-shadow: 0 10px 28px rgba(15, 23, 42, 0.12), 0 1px 3px rgba(15, 23, 42, 0.06);
     --right-panel-width: 336px;
@@ -7298,9 +7299,49 @@ input:checked + .slider:before {
 
   [data-theme="dark"] .chat-layout {
     --workspace-card-surface: #17212b;
-    --workspace-card-elevated: #141d26;
+    --workspace-card-elevated: #17212b;
+    --workspace-card-inner: #1e2b38;
     --workspace-card-border: rgba(255, 255, 255, 0.075);
     --workspace-card-shadow: 0 12px 32px rgba(0, 0, 0, 0.36), 0 1px 2px rgba(0, 0, 0, 0.24);
+  }
+
+  /* Allow sidebar main-menu dropdown and resize handle to float unclipped while keeping card corners crisp */
+  #sidebar-container {
+    overflow: visible !important;
+  }
+
+  #sidebar-chat-view {
+    overflow: visible !important;
+  }
+
+  #sidebar-chat-header {
+    border-top-left-radius: var(--workspace-card-radius);
+    border-top-right-radius: var(--workspace-card-radius);
+  }
+
+  #sidebar-chat-list {
+    min-height: 0;
+    border-bottom-left-radius: var(--workspace-card-radius);
+    border-bottom-right-radius: var(--workspace-card-radius);
+  }
+
+  #main-menu-dropdown.main-menu-dropdown {
+    width: min(276px, calc(100vw - 48px)) !important;
+  }
+
+  #chat-header-more-dropdown,
+  #ai-header-more-dropdown,
+  #main-menu-dropdown,
+  #main-menu-more-submenu {
+    border-color: var(--workspace-card-border) !important;
+  }
+
+  [data-theme="dark"] #chat-header-more-dropdown,
+  [data-theme="dark"] #ai-header-more-dropdown,
+  [data-theme="dark"] #main-menu-dropdown,
+  [data-theme="dark"] #main-menu-more-submenu {
+    background: rgba(23, 33, 43, 0.96) !important;
+    border-color: var(--workspace-card-border) !important;
   }
 
   /* Unified Telegram-style floating card surfaces across left, center, and right columns */
@@ -7320,7 +7361,7 @@ input:checked + .slider:before {
 
   #right-panel.chat-details-panel,
   [data-theme="dark"] #right-panel.chat-details-panel {
-    background: var(--workspace-card-elevated) !important;
+    background: var(--workspace-card-surface) !important;
     border: 1px solid var(--workspace-card-border) !important;
     box-shadow: var(--workspace-card-shadow) !important;
   }
@@ -7341,11 +7382,19 @@ input:checked + .slider:before {
     border-color: var(--workspace-card-border);
   }
 
+  .chat-details-card,
+  .chat-details-actions,
+  .chat-details-tabs {
+    background: var(--workspace-card-inner);
+    border-color: var(--workspace-card-border);
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+  }
+
   [data-theme="dark"] .chat-details-card,
   [data-theme="dark"] .chat-details-actions,
   [data-theme="dark"] .chat-details-tabs {
-    background: #1c2733;
-    border-color: rgba(255, 255, 255, 0.075);
+    background: var(--workspace-card-inner);
+    border-color: var(--workspace-card-border);
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
   }
 

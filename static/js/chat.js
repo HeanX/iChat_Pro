@@ -6807,13 +6807,10 @@ function setupEventListeners() {
         const clickedInsidePanel = path
           ? path.includes(rightPanel)
           : Boolean(targetEl && rightPanel.contains(targetEl));
-        const clickedHeaderTrigger = Boolean(
-          targetEl && (
-            targetEl.closest("#chat-header-details") ||
-            targetEl.closest("#chat-header-info-btn") ||
-            targetEl.closest("[data-ichat-onclick*='toggleAiRightPanel']")
-          )
-        );
+        const triggerSelector = "#chat-header-details, #chat-header-info-btn, [data-ichat-onclick*='toggleAiRightPanel']";
+        const clickedHeaderTrigger = path
+          ? path.some((node) => node instanceof Element && node.matches(triggerSelector))
+          : Boolean(targetEl && targetEl.closest(triggerSelector));
         if (!clickedInsidePanel && !clickedHeaderTrigger) {
           rightPanel.classList.add("collapsed");
         }

@@ -168,6 +168,14 @@ async function assertLandscapeResponsive(width, height, theme) {
     const headerStyle = getComputedStyle(headerBubble);
     const composerStyle = getComputedStyle(composer);
     const detailsCardStyle = getComputedStyle(detailsCard);
+    const dropdown = document.getElementById('main-menu-dropdown');
+    let dropdownClipped = false;
+    if (dropdown) {
+      dropdown.classList.remove('hidden');
+      const dRect = dropdown.getBoundingClientRect();
+      dropdownClipped = sidebarStyle.overflowX === 'hidden' || sidebarStyle.overflowY === 'hidden' || dRect.right > window.innerWidth;
+      dropdown.classList.add('hidden');
+    }
     const res = {
       sidebarWidth: Math.round(sidebar.getBoundingClientRect().width),
       activeChatWidth: Math.round(activeChat.getBoundingClientRect().width),
@@ -179,6 +187,7 @@ async function assertLandscapeResponsive(width, height, theme) {
       composerBg: composerStyle.backgroundColor,
       detailsCardBg: detailsCardStyle.backgroundColor,
       detailsNameWeight: getComputedStyle(detailsName).fontWeight,
+      dropdownClipped,
       overflowX: document.documentElement.scrollWidth > window.innerWidth,
     };
     rightPanel.classList.add('collapsed');
@@ -195,11 +204,16 @@ async function assertLandscapeResponsive(width, height, theme) {
     return;
   }
   assert.equal(m.detailsNameWeight, '600', 'right panel details name weight restored');
+  assert.equal(m.dropdownClipped, false, `main menu dropdown is not clipped by sidebar at ${width}px`);
+  assert.equal(m.sidebarBg, m.rightBg, `left sidebar and right panel share identical background color at ${width}px ${theme}`);
   if (theme === 'dark') {
     assert.equal(m.sidebarBg, 'rgb(23, 33, 43)', 'landscape dark sidebar unified surface');
     assert.equal(m.composerBg, 'rgb(23, 33, 43)', 'landscape dark composer unified surface');
-    assert.equal(m.rightBg, 'rgb(20, 29, 38)', 'landscape dark right panel unified surface');
-    assert.equal(m.detailsCardBg, 'rgb(28, 39, 51)', 'landscape dark details card unified surface');
+    assert.equal(m.rightBg, 'rgb(23, 33, 43)', 'landscape dark right panel unified surface');
+    assert.equal(m.detailsCardBg, 'rgb(30, 43, 56)', 'landscape dark details card unified surface');
+  } else {
+    assert.equal(m.sidebarBg, 'rgb(255, 255, 255)', 'landscape light sidebar surface');
+    assert.equal(m.rightBg, 'rgb(255, 255, 255)', 'landscape light right panel surface');
   }
   if (width < 1280) {
     assert.equal(m.rightPos, 'absolute', `right panel is overlay drawer at ${width}px`);
@@ -288,7 +302,7 @@ async function assertLandscapeResponsive(width, height, theme) {
       console.log(`PASS ${width}x${height} ${theme}: preview off/on, keyboard focus, chat header, workspace styles, responsive`);
     }
   }
-  for (const [width, height] of [[1440, 900], [1720, 960]]) {
+  for (const [width, height] of [[1280, 800], [1440, 900], [1720, 960]]) {
     for (const theme of ['light', 'dark']) {
       window.setContentSize(width, height);
       await window.loadURL(fixtureUrl);

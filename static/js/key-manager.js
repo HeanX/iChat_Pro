@@ -105,15 +105,19 @@
     });
   }
 
-  async function savePrivateKey(userId, privateKey, keyVersion = null) {
+  async function savePrivateKey(userId, privateKey, versions = [], makeCurrent = true) {
     const db = await openKeyDb();
-    const tx = db.transaction(KEY_STORE, 'readwrite');
-    tx.objectStore(KEY_STORE).put(privateKey, privateKeyStoreKey(userId));
-    if (keyVersion) {
-      tx.objectStore(KEY_STORE).put(privateKey, privateKeyStoreKey(userId, keyVersion));
+    try {
+      const tx = db.transaction(KEY_STORE, 'readwrite');
+      const store = tx.objectStore(KEY_STORE);
+      if (makeCurrent) store.put(privateKey, privateKeyStoreKey(userId));
+      for (const version of versions) {
+        store.put(privateKey, privateKeyStoreKey(userId, version));
+      }
+      await idbTransaction(tx);
+    } finally {
+      db.close();
     }
-    await idbTransaction(tx);
-    db.close();
   }
 
   async function loadPrivateKey(userId, keyVersion = null) {
@@ -225,7 +229,7 @@
     return record;
   }
 
-  async function uploadPublicKey(record) {
+  async function requestPublicKeyRegistration(record, initialOnly) {
     const response = await fetch('/api/keys/upload/', {
       method: 'POST',
       headers: {
@@ -235,17 +239,26 @@
       body: JSON.stringify({
         identity_public_key: record.identity_public_key,
         key_fingerprint: record.key_fingerprint,
-        algorithm: record.algorithm
+        algorithm: record.algorithm,
+        initial_only: initialOnly
       })
     });
+    if (initialOnly && response.status === 409) {
+      throw new Error('This account already has an encryption key. Import its matching backup.');
+    }
     if (!response.ok) {
       throw new Error(`Public-key registration failed (${response.status}).`);
     }
     const payload = await response.json();
-    record.key_version = payload.key.key_version;
+    return payload.key;
+  }
+
+  async function uploadPublicKey(record, initialOnly = false) {
     const privateKey = await loadPrivateKey(record.user_id);
+    const key = await requestPublicKeyRegistration(record, initialOnly);
+    record.key_version = key.key_version;
     if (privateKey) {
-      await savePrivateKey(record.user_id, privateKey, record.key_version);
+      await savePrivateKey(record.user_id, privateKey, [record.key_version]);
     }
     saveRecord(record);
     return record;
@@ -280,7 +293,7 @@
       }
       record = await generateRecord(userId);
       saveRecord(record);
-      return uploadPublicKey(record);
+      return uploadPublicKey(record, true);
     }
     record = await migrateLegacyPrivateKey(record);
     const privateKey = await loadPrivateKey(userId);
@@ -291,12 +304,12 @@
 
     const activeKey = await fetchServerKey(userId);
     if (!activeKey) {
-      return uploadPublicKey(record);
+      return uploadPublicKey(record, true);
     }
 
     if (activeKey.identity_public_key === record.identity_public_key) {
       record.key_version = activeKey.key_version;
-      await savePrivateKey(userId, privateKey, record.key_version);
+      await savePrivateKey(userId, privateKey, [record.key_version]);
       saveRecord(record);
       return record;
     }
@@ -304,7 +317,7 @@
     if (record.key_version) {
       const historicalKey = await fetchServerKey(userId, record.key_version);
       if (historicalKey && historicalKey.identity_public_key === record.identity_public_key) {
-        await savePrivateKey(userId, privateKey, record.key_version);
+        await savePrivateKey(userId, privateKey, [record.key_version]);
         return record;
       }
     }
@@ -363,14 +376,37 @@
     ) {
       throw new Error('This backup contains mismatched key material.');
     }
-    await savePrivateKey(userId, privateKey);
-    // T21 review: the pending backup must reflect the IMPORTED key, keyed
-    // by the current account - otherwise a later export returns the
-    // previously created key (identity mismatch).
+    const response = await fetch('/api/keys/fingerprints/', { cache: 'no-store' });
+    if (!response.ok) throw new Error('Unable to check this account’s key history.');
+    const history = await response.json();
+    if (String(history.user_id) !== String(userId) || !Array.isArray(history.keys)) {
+      throw new Error('Invalid encryption key history.');
+    }
+    let matches = history.keys.filter(key =>
+      String(key.user_id) === String(userId)
+      && key.algorithm === ALGORITHM
+      && Number.isSafeInteger(key.key_version) && key.key_version > 0
+      && key.identity_public_key === record.identity_public_key
+      && key.key_fingerprint === calculatedFingerprint
+    );
+    if (!matches.length) {
+      if (history.keys.length) throw new Error('This backup does not match a registered key for this account.');
+      matches = [await requestPublicKeyRegistration(record, true)];
+    }
+    const restoredKey = matches.find(key => key.is_active) ||
+      matches.reduce((latest, key) => key.key_version > latest.key_version ? key : latest);
+    record.key_version = restoredKey.key_version;
+    const current = loadRecord(userId);
+    const preserveCurrent = !restoredKey.is_active && current && current.key_version
+      && current.identity_public_key !== record.identity_public_key
+      && await loadPrivateKey(userId, current.key_version);
+    await savePrivateKey(userId, privateKey, matches.map(key => key.key_version), !preserveCurrent);
+    if (preserveCurrent) return current;
+
     await rememberPendingBackup(record);
     delete record.private_key;
     saveRecord(record);
-    return uploadPublicKey(record);
+    return record;
   }
 
   window.iChatKeyManager = {

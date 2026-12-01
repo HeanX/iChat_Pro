@@ -20,6 +20,7 @@ async function identityRecord(userId, keyVersion = 1) {
     local: {
       user_id: String(userId),
       key_version: keyVersion,
+      identity_public_key: bytesToBase64(publicSpki),
       private_key: await webcrypto.subtle.exportKey('jwk', pair.privateKey)
     },
     server: {
@@ -75,14 +76,17 @@ function loadModule(localRecord, serverKeys, privateKeys = null) {
       if (privateKeys && keyVersion && privateKeys.has(Number(keyVersion))) {
         return importPrivateKey(privateKeys.get(Number(keyVersion)));
       }
-      if (privateKeys && localRecord.value && privateKeys.has(Number(localRecord.value.key_version))) {
+      if (!keyVersion && privateKeys && localRecord.value && privateKeys.has(Number(localRecord.value.key_version))) {
         return importPrivateKey(privateKeys.get(Number(localRecord.value.key_version)));
       }
       return null;
     }
   };
   const source = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'static', 'js', 'private-chat-e2ee.js'), 'utf8');
-  vm.runInNewContext(source, context);
+  vm.runInNewContext(fs.readFileSync(
+    path.join(__dirname, '..', '..', '..', 'static', 'js', 'authenticated-e2ee.js'), 'utf8'
+  ), context);
+  vm.runInContext(source, context);
   return context;
 }
 
@@ -103,12 +107,12 @@ async function run() {
     conversationId: 42,
     receiverId: 2
   });
-  assert.equal(encrypted.algorithm, 'AES-256-GCM');
+  assert.equal(encrypted.algorithm, aliceBrowser.iChatAuthenticatedE2EE.algorithm);
   assert.equal(encrypted.sender_id, 1);
   assert.equal(encrypted.receiver_id, 2);
   assert.equal(JSON.stringify(encrypted).includes('secret hello'), false);
   assert.equal(await bobBrowser.iChatPrivateE2EE.decryptPrivateMessage(encrypted), 'secret hello');
-  assert.equal(await aliceBrowser.iChatPrivateE2EE.decryptPrivateMessage(encrypted), 'secret hello');
+  assert.equal(await aliceBrowser.iChatPrivateE2EE.decryptPrivateMessage({ ...encrypted, ...encrypted.sender_copy }), 'secret hello');
 
   // Bob sends a message to Alice (v1)
   const encryptedFromBob = await bobBrowser.iChatPrivateE2EE.encryptPrivateMessage({
@@ -117,12 +121,12 @@ async function run() {
     receiverId: 1
   });
   assert.equal(await aliceBrowser.iChatPrivateE2EE.decryptPrivateMessage(encryptedFromBob), 'hello from bob v1');
-  assert.equal(await bobBrowser.iChatPrivateE2EE.decryptPrivateMessage(encryptedFromBob), 'hello from bob v1');
+  assert.equal(await bobBrowser.iChatPrivateE2EE.decryptPrivateMessage({ ...encryptedFromBob, ...encryptedFromBob.sender_copy }), 'hello from bob v1');
 
   const tampered = { ...encrypted, ciphertext: bytesToBase64(Buffer.from('tampered')) };
   await assert.rejects(
     () => bobBrowser.iChatPrivateE2EE.decryptPrivateMessage(tampered),
-    error => error.code === 'damaged_ciphertext'
+    error => error.code === 'sender_auth_failed'
   );
 
   const rotatedBob = await identityRecord(2, 2);
@@ -137,7 +141,10 @@ async function run() {
     receiverId: 1
   });
   assert.equal(encryptedFromRotatedBob.sender_key_version, 2);
-  assert.equal(await aliceBrowser.iChatPrivateE2EE.decryptPrivateMessage(encryptedFromRotatedBob), 'hello from bob v2');
+  await assert.rejects(
+    () => aliceBrowser.iChatPrivateE2EE.decryptPrivateMessage(encryptedFromRotatedBob),
+    error => error.code === 'peer_key_changed'
+  );
   bobRecord.value = originalBobRecord;
 
   await assert.rejects(
@@ -151,6 +158,7 @@ async function run() {
 
   // Alice explicitly trusts Bob's new rotated key version 2
   aliceBrowser.iChatPrivateE2EE.trustPeerKey(rotatedBob.server);
+  assert.equal(await aliceBrowser.iChatPrivateE2EE.decryptPrivateMessage(encryptedFromRotatedBob), 'hello from bob v2');
 
   // Alice can now encrypt message under version 2
   const encrypted2 = await aliceBrowser.iChatPrivateE2EE.encryptPrivateMessage({
@@ -174,7 +182,15 @@ async function run() {
   aliceRecord.value = rotatedAlice.local;
 
   // Historical messages still decrypt with Alice's old v1 private key.
-  assert.equal(await aliceBrowser.iChatPrivateE2EE.decryptPrivateMessage(encrypted), 'secret hello');
+  assert.equal(await aliceBrowser.iChatPrivateE2EE.decryptPrivateMessage({ ...encrypted, ...encrypted.sender_copy }), 'secret hello');
+
+  const legacySessionKey = await aliceBrowser.iChatPrivateE2EE.derivePrivateSessionKey(
+    await aliceBrowser.iChatKeyManager.getCurrentPrivateKey(1), bob.server.identity_public_key, encrypted
+  );
+  const legacy = await aliceBrowser.iChatPrivateE2EE.encryptText('compatible history', legacySessionKey);
+  assert.equal(await bobBrowser.iChatPrivateE2EE.decryptPrivateMessage({
+    ...encrypted, ...legacy, sender_ephemeral_public_key: null,
+  }), 'compatible history');
   assert.equal(await aliceBrowser.iChatPrivateE2EE.decryptPrivateMessage(encryptedFromBob), 'hello from bob v1');
 
   // Bob trusts Alice's new key and both sides can continue with new messages.

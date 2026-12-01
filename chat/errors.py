@@ -68,6 +68,9 @@ REGISTRY = {
     "recipients_mismatch": ProtocolError(
         "recipients_mismatch", 409, False, "接收者列表与当前成员不一致"
     ),
+    "recipient_key_changed": ProtocolError(
+        "recipient_key_changed", 409, False, "接收方加密密钥已更新，请验证新指纹后重新发送"
+    ),
     "group_muted": ProtocolError("group_muted", 403, False, "群已禁言，仅群主和管理员可发送"),
     "group_too_large": ProtocolError("group_too_large", 400, False, "群成员数超出上限"),
     # ── messages ──────────────────────────────────────────────────────

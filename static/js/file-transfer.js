@@ -858,90 +858,50 @@
     /**
      * Send the file message via REST API after upload is complete.
      */
+    async function wrapMessageFileKeys(fileKeyBytes, fileId, conversationType, card) {
+        const group = conversationType === 'group';
+        const e2ee = group ? window.iChatGroupE2EE : window.iChatPrivateE2EE;
+        const senderId = Number(window.myUserId);
+        const recipients = group ? card.recipients : [card];
+        const targets = [
+            { receiver_id: senderId, receiver_key_version: card.sender_key_version },
+            ...recipients.filter(recipient => Number(recipient.receiver_id) !== senderId),
+        ];
+        return Promise.all(targets.map(recipient => e2ee.wrapFileKey(
+            fileKeyBytes, fileId, Number(recipient.receiver_id), {
+                membership_version: card.membership_version,
+                sender_key_version: card.sender_key_version,
+                receiver_key_version: recipient.receiver_key_version,
+            }
+        )));
+    }
+
     async function sendFileMessage(session, conversationType) {
-        const e2eeModule = conversationType === 'group'
-            ? window.iChatGroupE2EE : window.iChatPrivateE2EE;
+        const group = conversationType === 'group';
+        const e2ee = group ? window.iChatGroupE2EE : window.iChatPrivateE2EE;
         const conv = window.conversationsById && window.conversationsById[session.conversationId];
-        const captionText = session.caption || '';
-        const cardPlaintext = captionText || ('[' + (session.messageKind || 'file') + ']');
-
-        // Build file keys for recipients
-        const fileKeys = [];
-
-        // Wrap file key for the sender themself (multi-device)
-        if (typeof e2eeModule.wrapFileKeyForSelf === 'function') {
-            const senderWrapped = await e2eeModule.wrapFileKeyForSelf(
-                session.fileKeyBytes, session.fileId, window.myUserId
-            );
-            if (senderWrapped) fileKeys.push(senderWrapped);
-        }
-
-        // Wrap file key for each recipient
-        if (conversationType === 'single') {
-            const conv = window.conversationsById && window.conversationsById[session.conversationId];
-            const receiverId = conv ? conv.peer_id : null;
-            if (receiverId && typeof e2eeModule.wrapFileKey === 'function') {
-                const wrapped = await e2eeModule.wrapFileKey(
-                    session.fileKeyBytes, session.fileId, receiverId
-                );
-                fileKeys.push(wrapped);
-            }
-        }
-        let cardEncryption = null;
-        if (conversationType === 'single') {
-            const receiverId = conv ? conv.peer_id : null;
-            if (!receiverId || typeof e2eeModule.encryptPrivateMessage !== 'function') {
-                throw new Error('Private E2EE module or peer information is missing.');
-            }
-            cardEncryption = await e2eeModule.encryptPrivateMessage({
-                plaintext: cardPlaintext,
-                conversationId: session.conversationId,
-                receiverId: receiverId,
-            });
-        } else {
-            if (!conv) throw new Error('Group conversation information is missing.');
-            if (typeof window.fetchGroupMemberIds !== 'function') {
-                throw new Error('Group member loader is not available.');
-            }
-            if (typeof e2eeModule.encryptGroupMessage !== 'function') {
-                throw new Error('Group E2EE module is not loaded.');
-            }
-            const memberIds = await window.fetchGroupMemberIds(session.conversationId);
+        const messageType = session.messageKind || 'file';
+        const plaintext = session.caption || ('[' + messageType + ']');
+        const fileId = session.fileId;
+        if (!conv || !e2ee) throw new Error('Conversation encryption is unavailable.');
+        let cardEncryption;
+        if (group) {
+            const options = {
+                plaintext, conv, groupId: session.conversationId, messageType, fileId,
+                membershipVersion: conv.membership_version || window.activeMembershipVersion || 1,
+                memberIds: await window.fetchGroupMemberIds(session.conversationId),
+            };
             cardEncryption = window.encryptGroupMessageWithTrustRetry
-                ? await window.encryptGroupMessageWithTrustRetry({
-                    plaintext: cardPlaintext,
-                    conv: conv,
-                    groupId: session.conversationId,
-                    membershipVersion: conv.membership_version || window.activeMembershipVersion || 1,
-                    memberIds: memberIds,
-                })
-                : await e2eeModule.encryptGroupMessage({
-                    plaintext: cardPlaintext,
-                    groupId: session.conversationId,
-                    membershipVersion: conv.membership_version || window.activeMembershipVersion || 1,
-                    memberIds: memberIds,
+                ? await window.encryptGroupMessageWithTrustRetry(options)
+                : await e2ee.encryptGroupMessage(options);
+        } else {
+            cardEncryption = window.encryptPrivateMessageWithTrustRetry
+                ? await window.encryptPrivateMessageWithTrustRetry({ text: plaintext, conv, messageType, fileId })
+                : await e2ee.encryptPrivateMessage({
+                    plaintext, conversationId: session.conversationId, receiverId: conv.peer_id, messageType, fileId,
                 });
-
-            if (typeof e2eeModule.wrapFileKey === 'function') {
-                for (const holderId of memberIds) {
-                    if (Number(holderId) === Number(window.myUserId)) continue;
-                    const wrapped = await e2eeModule.wrapFileKey(
-                        session.fileKeyBytes,
-                        session.fileId,
-                        holderId,
-                        {
-                            group_id: session.conversationId,
-                            membership_version: cardEncryption.membership_version,
-                            sender_id: window.myUserId,
-                            receiver_id: holderId,
-                            sender_key_version: cardEncryption.sender_key_version,
-                            receiver_key_version: 0,
-                        }
-                    );
-                    fileKeys.push(wrapped);
-                }
-            }
         }
+        const fileKeys = await wrapMessageFileKeys(session.fileKeyBytes, fileId, conversationType, cardEncryption);
 
         const clientMsgId = crypto.randomUUID();
 
@@ -949,12 +909,8 @@
             client_message_id: clientMsgId,
             conversation_id: session.conversationId,
             conversation_type: conversationType,
-            message_type: session.messageKind,
+            message_type: messageType,
             file_keys: fileKeys,
-            // The ciphertext here is the "file card" — a minimal encrypted
-            // description that the receiver decrypts with the session key.
-            // For the initial Phase A, we send an empty card; the real
-            // metadata is in the file's encrypted_metadata.
             ciphertext: cardEncryption.ciphertext || '',
             nonce: cardEncryption.nonce || '',
             auth_tag: cardEncryption.auth_tag || '',
@@ -1242,6 +1198,7 @@
         UploadSession: UploadSession,
         startUploadFlow: startUploadFlow,
         sendFileMessage: sendFileMessage,
+        wrapMessageFileKeys: wrapMessageFileKeys,
         sendSelectedFile: sendSelectedFile,
         sendSelectedFiles: sendSelectedFiles,
 

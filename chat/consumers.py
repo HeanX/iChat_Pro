@@ -793,15 +793,6 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         sender_name = ChatConsumer.display_name(recipient.group_message.sender)
         group_msg = recipient.group_message
 
-        # Serve sender_copy when the viewer is the sender (multi-device support)
-        is_sender = viewer_id is not None and int(viewer_id) == group_msg.sender_id
-        use_sender_copy = (
-            is_sender
-            and group_msg.sender_copy_ciphertext
-            and group_msg.sender_copy_nonce
-            and group_msg.sender_copy_auth_tag
-        )
-
         result = {
             'message_id': group_msg.id,
             'group_id': group_msg.conversation_id,
@@ -814,25 +805,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             'sender_avatar_url': ChatConsumer.avatar_url(group_msg.sender),
             'receiver_id': recipient.receiver_id,
             'message_type': group_msg.message_type,
-            'ciphertext': (
-                group_msg.sender_copy_ciphertext if use_sender_copy
-                else recipient.ciphertext
-            ),
-            'nonce': (
-                group_msg.sender_copy_nonce if use_sender_copy
-                else recipient.nonce
-            ),
-            'auth_tag': (
-                group_msg.sender_copy_auth_tag if use_sender_copy
-                else recipient.auth_tag
-            ),
-            'algorithm': recipient.algorithm,
-            'sender_key_version': recipient.sender_key_version or 0,
-            'receiver_key_version': recipient.receiver_key_version or 0,
-            'sender_ephemeral_public_key': (
-                group_msg.sender_copy_ephemeral_public_key if use_sender_copy
-                else recipient.sender_ephemeral_public_key
-            ),
+            **messaging.group_recipient_envelope(recipient, viewer_id),
             'reply_to_message_id': group_msg.reply_to_message_id,
             'status': recipient.status,
             'recalled_at': group_msg.recalled_at.isoformat() if group_msg.recalled_at else None,

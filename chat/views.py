@@ -484,26 +484,15 @@ def conversations_list_view(request):
             )
             if last_msg:
                 gm = last_msg.group_message
-                is_sender = gm.sender_id == request.user.pk
-                has_sender_copy = gm.sender_copy_ciphertext and gm.sender_copy_nonce and gm.sender_copy_auth_tag
                 last_message_data = {
                     'id': gm.id,
                     'group_id': conversation.id,
-                    'ciphertext': gm.sender_copy_ciphertext if is_sender and has_sender_copy else last_msg.ciphertext,
-                    'nonce': gm.sender_copy_nonce if is_sender and has_sender_copy else last_msg.nonce,
-                    'auth_tag': gm.sender_copy_auth_tag if is_sender and has_sender_copy else last_msg.auth_tag,
-                    'algorithm': last_msg.algorithm,
                     'sender_id': gm.sender_id,
                     'receiver_id': request.user.id,
                     'message_type': gm.message_type,
                     'file_id': gm.file_id_id,
-                    'sender_key_version': last_msg.sender_key_version or 0,
-                    'receiver_key_version': last_msg.receiver_key_version or 0,
-                    'sender_ephemeral_public_key': (
-                        gm.sender_copy_ephemeral_public_key if is_sender and has_sender_copy
-                        else last_msg.sender_ephemeral_public_key
-                    ),
                     'membership_version': last_msg.membership_version or 0,
+                    **messaging.group_recipient_envelope(last_msg, request.user.pk),
                 }
 
         item = {
@@ -1980,29 +1969,7 @@ def group_messages_view(request, conversation_id):
             "sender_avatar_color": _avatar_color(_display_name(r.group_message.sender)),
             "sender_avatar_url": _avatar_url(request, r.group_message.sender),
             "message_type": r.group_message.message_type,
-            "ciphertext": (
-                r.group_message.sender_copy_ciphertext
-                if r.group_message.sender_id == request.user.pk and r.group_message.sender_copy_ciphertext
-                else r.ciphertext
-            ),
-            "nonce": (
-                r.group_message.sender_copy_nonce
-                if r.group_message.sender_id == request.user.pk and r.group_message.sender_copy_nonce
-                else r.nonce
-            ),
-            "auth_tag": (
-                r.group_message.sender_copy_auth_tag
-                if r.group_message.sender_id == request.user.pk and r.group_message.sender_copy_auth_tag
-                else r.auth_tag
-            ),
-            "algorithm": r.algorithm,
-            "sender_key_version": r.sender_key_version or 0,
-            "receiver_key_version": r.receiver_key_version or 0,
-            "sender_ephemeral_public_key": (
-                r.group_message.sender_copy_ephemeral_public_key
-                if r.group_message.sender_id == request.user.pk and r.group_message.sender_copy_ephemeral_public_key
-                else r.sender_ephemeral_public_key
-            ),
+            **messaging.group_recipient_envelope(r, request.user.pk),
             "reply_to_message_id": r.group_message.reply_to_message_id,
             "membership_version": r.membership_version or 0,
             "file_id": r.group_message.file_id_id,
@@ -4168,13 +4135,7 @@ def _serialize_file_group_recipient(group_msg, recipient, file_obj):
         'sender_avatar_url': '',  # populated by consumer
         'receiver_id': recipient.receiver_id,
         'message_type': group_msg.message_type,
-        'ciphertext': recipient.ciphertext or '',
-        'nonce': recipient.nonce or '',
-        'auth_tag': recipient.auth_tag or '',
-        'algorithm': recipient.algorithm,
-        'sender_key_version': recipient.sender_key_version,
-        'receiver_key_version': recipient.receiver_key_version,
-        'sender_ephemeral_public_key': recipient.sender_ephemeral_public_key,
+        **messaging.group_recipient_envelope(recipient, recipient.receiver_id),
         'membership_version': recipient.membership_version,
         'reply_to_message_id': group_msg.reply_to_message_id,
         'file': file_obj if group_msg.file_id else None,

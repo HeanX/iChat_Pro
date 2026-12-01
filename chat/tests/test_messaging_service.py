@@ -19,7 +19,8 @@ from django.core.cache import cache
 from django.db import connection
 from django.test import Client, TestCase, TransactionTestCase
 
-from chat.models import Conversation, ConversationMember, GroupMessageRecipient
+from accounts.models import UserPublicKey
+from chat.models import Conversation, ConversationMember, EncryptedFile, EncryptedFileKey, GroupMessageRecipient
 from ichat_pro.asgi import application
 
 B64_12 = "AAAAAAAAAAAAAAAA"  # 12 bytes
@@ -90,6 +91,25 @@ class PrivateHttpIdempotencyTests(IdempotencyTestBase):
         self.assertEqual(data["message_id"], body["message_id"])
         self.assertEqual(self._message_count(), 1)
         self.assertEqual(self._unread(self.conv_ab, self.bob), 1)
+
+    def test_rotation_rejects_fresh_stale_send_but_allows_existing_retry(self):
+        UserPublicKey.objects.create(user=self.bob, key_version=1)
+        original = self._private_payload()
+        response = self._post_private(self.conv_ab.pk, original)
+        self.assertEqual(response.status_code, 201, response.content)
+
+        UserPublicKey.objects.filter(user=self.bob).update(is_active=False)
+        UserPublicKey.objects.create(user=self.bob, key_version=2)
+        stale = self._private_payload(client_message_id="stale")
+        response = self._post_private(self.conv_ab.pk, stale)
+        self.assertEqual(response.status_code, 409, response.content)
+        self.assertEqual(response.json()["error"], "recipient_key_changed")
+        self.assertEqual(self._message_count(), 1)
+        self.assertEqual(self._unread(self.conv_ab, self.bob), 1)
+
+        response = self._post_private(self.conv_ab.pk, original)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertFalse(response.json()["created"])
 
     def test_same_id_in_other_conversation_conflicts(self):
         first = self._post_private(self.conv_ab.pk, self._private_payload())
@@ -300,6 +320,66 @@ class GroupIdempotencyTests(IdempotencyTestBase):
 
     def _recipients(self, message_id):
         return GroupMessageRecipient.objects.filter(group_message_id=message_id)
+
+    def test_rotated_sender_gets_two_correctly_labelled_copies(self):
+        UserPublicKey.objects.create(user=self.alice, key_version=1, is_active=False)
+        UserPublicKey.objects.create(user=self.alice, key_version=2)
+        payload = self._group_payload()
+        payload["recipients"][0]["receiver_key_version"] = 2
+        payload["sender_copy"] = {
+            "ciphertext": _b64("sender-copy"), "nonce": B64_12, "auth_tag": B64_16,
+            "sender_ephemeral_public_key": _b64("public-key"),
+        }
+        response = self._post_group(payload)
+        self.assertEqual(response.status_code, 201, response.content)
+
+        for viewer in (self.alice, self.bob):
+            client = Client()
+            client.force_login(viewer)
+            paths = (
+                client.get(f"/api/groups/{self.group.pk}/messages/").json()["messages"][0],
+                client.get(f"/api/conversations/{self.group.pk}/sync/").json()["items"][0]["message"],
+            )
+            for data in paths:
+                if viewer == self.alice:
+                    self.assertEqual(data["ciphertext"], payload["sender_copy"]["ciphertext"])
+                    self.assertEqual(data["receiver_key_version"], 1)
+                    self.assertEqual(data["recipient_copy"]["receiver_key_version"], 2)
+                    self.assertEqual(data["recipient_copy"]["ciphertext"], payload["recipients"][0]["ciphertext"])
+                else:
+                    self.assertEqual(data["ciphertext"], payload["recipients"][1]["ciphertext"])
+                    self.assertNotIn("recipient_copy", data)
+
+    def test_rejects_group_file_key_from_a_different_recipient_version(self):
+        UserPublicKey.objects.create(user=self.bob, key_version=2)
+        file = EncryptedFile.objects.create(
+            owner=self.alice, conversation=self.group,
+            message_kind=EncryptedFile.MessageKind.FILE, status=EncryptedFile.Status.AVAILABLE,
+            client_file_id="key-version-check", total_size_bytes=32, chunk_count=1,
+        )
+        payload = self._group_payload()
+        payload.update(message_type="file", file_id=file.pk)
+        payload["recipients"][1]["receiver_key_version"] = 2
+        payload["file_keys"] = [
+            {
+                "holder_id": user.pk, "encrypted_file_key": _b64("X" * 32),
+                "nonce": B64_12, "auth_tag": B64_16, "receiver_key_version": 1,
+            }
+            for user in (self.alice, self.bob, self.carol)
+        ]
+        client = Client()
+        client.force_login(self.alice)
+        url = f"/api/files/{file.pk}/messages/"
+        payload.update(conversation_id=self.group.pk, conversation_type="group")
+        response = client.post(url, payload, content_type="application/json")
+        self.assertEqual(response.status_code, 409, response.content)
+        self.assertEqual(response.json()["error"], "recipient_key_changed")
+        self.assertFalse(EncryptedFileKey.objects.filter(file=file).exists())
+
+        payload["file_keys"][1]["receiver_key_version"] = 2
+        response = client.post(url, payload, content_type="application/json")
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(EncryptedFileKey.objects.get(file=file, holder=self.bob).receiver_key_version, 2)
 
     def test_group_replay_after_membership_change(self):
         """R-02: an ACK-lost retry replays even after the membership changed."""

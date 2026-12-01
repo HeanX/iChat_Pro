@@ -116,8 +116,8 @@ git status --short -- media/      # 应无输出
 | `previous_*` 与 `last_endorsed_*` 不是一回事 | 连续轮换（v1 已验证 → v2 → v3）后，`previous_key_version=2` 来自 `UserPublicKey` 历史（真正上一版，可能从未被信任、也就没有 `KeyTrust` 行），`last_endorsed_key_version=1` 才是"告警针对的那个指纹"。**别用 `KeyTrust` 记录去算"上一版"**——未被背书的版本根本没有记录。 |
 | DELETE 只删当前指纹那一行 | `DELETE /api/keys/contacts/<id>/trust/` **保持 T38 原语义**：只删当前活动指纹的判定，其它历史行保留审计（契约 4）。2026-10-18（#189）一度改成按 `(user, contact)` 全删，被评审打回——那会同时毁掉审计记录，且 API 文档与 toast 文案对不上。轮换后的告警**应该靠验证新密钥清除**，不是靠删记录。副作用要知情：轮换后新指纹还没有行，此时 DELETE 是 no-op（`deleted:false`），告警仍在，这是有意为之。 |
 | `KeyTrust` 没有状态转移约束 | POST 可以把状态直接设成 `trusted`/`untrusted`/`verified` 任意值，`verified_at` 无条件写 now()。想加约束要先确认现有客户端不会绕过 |
-| 公钥不做曲线点校验 | 只验 base64、非空、解码后 ≤512 字节，**不验是不是合法 P-256 点** |
-| 公钥轮换无行锁 | `latest.key_version + 1` 是读后写，同用户并发轮换会撞 `unique_user_public_key_version` |
+| 公钥上传与轮换 | 校验 DER/SPKI 和 P-256 曲线，事务内锁定账号后分配版本。`initial_only: true` 在已有不同活动公钥时返回 409 |
+| 恢复密钥备份 | 从 `/api/keys/fingerprints/` 按公钥和指纹匹配既有版本，在本地补写每个匹配的历史私钥槽。导入历史钥时保留已有可用的当前身份，明确轮换使用重置入口 |
 | `Contact` 非对称唯一 | 唯一键是 `(user, contact)`，A→B 与 B→A 可并存。删除只删一行，反方向残留会让 `_are_contacts` 仍为真 |
 | 好友"取消"复用 `rejected` | 模型没有 `cancelled`，前端无法区分"我取消"与"被拒" |
 | 坏 JSON 曾会 500 | 2026-10-18（#189）已修 `key_trust_view`：非 dict / 非法 JSON body 现在返回 400 `invalid_json`。`key_verification_requests_view` 仍是直接 `.get()`，坏 body 会 `AttributeError` → 500，尚未修。 |

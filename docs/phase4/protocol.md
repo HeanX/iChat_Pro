@@ -36,6 +36,7 @@
 | `file_not_found` / `file_forbidden` / `file_unavailable` / `file_type_mismatch` | 404/403/409/400 | 否 | 附件相关 |
 | `not_implemented` | 501 | 否 | 未实现事件 |
 | `storage_unavailable` | 503 | **是** | 存储层暂时不可用（原内部码 `database_busy` 更名；旧码保留注册至 1.0 兼容窗口结束） |
+| `recipient_key_changed` | 409 | 否 | 收件密钥版本已过期，或附件封装和卡片的收件版本不一致 |
 | `idempotency_conflict` | 409 | 否 | 同 client_message_id 携带不同内容（已实现，文本/文件/转发统一） |
 | `sync_cursor_invalid` / `sync_cursor_expired` | 400/410 | 否 | 补取游标非法/过期（已注册并实现） |
 
@@ -56,6 +57,7 @@ WS `error` 事件 data 形状：`{code, message, retryable}`；`retryable` 自�
 | `unsupported_protocol_version` | 停止重连（4003），提示升级 |
 | `authentication_required`（HTTP 401 或 WS 4401） | 跳转登录页（带 next），销毁本地连接状态 |
 | `membership_conflict` / `recipients_mismatch` | 刷新成员列表/密钥后按原 client_message_id 重试（保留原 ID，处理冲突后重试） |
+| `recipient_key_changed` | 停止重放本次已被拒绝的密文，获取活动公钥并确认新指纹后重新加密发送 |
 | `idempotency_conflict` | 停止重试，提示冲突，不允许覆盖原消息（已实现） |
 | `storage_unavailable`（retryable=true） | 保留待发项，按退避重试 |
 | 其余 `retryable=false` | 消息标 failed，允许用户手动重试（仅未确认消息可失败，已持久化状态不回退） |
@@ -66,6 +68,18 @@ WS `error` 事件 data 形状：`{code, message, retryable}`；`retryable` 自�
 - `database_busy` 更名为 `storage_unavailable`：旧码保留注册，服务端代码已全部使用新码。
 - T31 交付物：本 ADR、`chat/errors.py`、WS 版本门禁、API 401 中间件、R-05 计数器、Web 客户端处置逻辑、测试（`chat/tests/test_protocol.py`）。
 
+
+## 5.1 消息与附件密钥加密信封
+
+新 Web 客户端发送 `HPKE-Auth-P256-HKDF-SHA256-AES256GCM` 信封，使用 RFC 9180 Auth 模式及现有的 P-256 身份密钥。每个信封生成一把临时密钥，用序号 0 封装一次。`sender_ephemeral_public_key` 是 65 字节未压缩 P-256 点的 Base64 编码，`nonce` 是派生的 12 字节 nonce，`auth_tag` 保存独立的 16 字节标签。
+
+消息的 HPKE `info` 绑定会话、收发账号、密钥版本、群成员版本（群聊）、消息类型及附件 ID（如有）。附件密钥的 `info` 绑定附件 ID、收发账号、密钥版本及包裹时的成员版本。文件分块使用原来的 AES-256-GCM。
+
+客户端按发件人公钥版本验证持钥，并对照本地联系人指纹。已固定的联系人换钥后，客户端需要重新确认指纹才能接受新版本的认证消息。HPKE 提供面向收件人的认证，身份可信度取决于联系人指纹验证。
+
+已有 `AES-256-GCM` 消息可继续阅读，界面标注发件人未经消息级认证。服务端与静态资源需配套更新。旧页面刷新到新版后可读新信封。
+
+群发件人的 `sender_copy` 使用发送设备自身版本。若同账号的活动公钥版本不同，接口还向该账号返回使用活动版本的 `recipient_copy`，供没有旧私钥的设备读取。
 
 ## 6. 遗漏消息补取（T34/T35 落地，2026-10-01）
 

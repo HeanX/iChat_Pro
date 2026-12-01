@@ -281,11 +281,12 @@
         setStatus(entry, MESSAGE_STATES.SENT);
         return true;
       },
-      failed: function (clientMessageId, error) {
+      failed: function (clientMessageId, error, retryable = true) {
         var entry = entries[clientMessageId];
         if (!entry) return false;
         if (entry.ackTimer) { o.timers.clear(entry.ackTimer); entry.ackTimer = null; }
         entry.error = error || entry.error;
+        entry.retryable = retryable;
         return setStatus(entry, MESSAGE_STATES.FAILED);
       },
       receipt: function (clientMessageId, status) {
@@ -302,7 +303,7 @@
           if (entry.status === MESSAGE_STATES.SENT ||
               entry.status === MESSAGE_STATES.DELIVERED ||
               entry.status === MESSAGE_STATES.READ) return;
-          if (entry.attempts >= o.maxAttempts) return;
+          if (entry.retryable === false || entry.attempts >= o.maxAttempts) return;
           if (o.onDeliver && o.onDeliver(entry.envelope, entry)) {
             entry.attempts += 1;
             setStatus(entry, MESSAGE_STATES.SENDING);

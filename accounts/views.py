@@ -12,7 +12,7 @@ from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import load_der_public_key
 from django.contrib import messages
-from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth import authenticate, get_user_model, login, logout
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.models import User
@@ -1082,9 +1082,13 @@ def upload_public_key_view(request):
         return JsonResponse({'error': 'fingerprint_mismatch'}, status=400)
 
     with transaction.atomic():
+        # Message writes lock the same account rows before checking recipients.
+        get_user_model().objects.select_for_update().get(pk=request.user.pk)
         existing = _active_key(request.user.pk)
         if existing and existing.identity_public_key == identity_public_key:
             return JsonResponse({'key': _serialize_key(existing)})
+        if existing and payload.get('initial_only') is True:
+            return JsonResponse({'error': 'key_already_registered'}, status=409)
 
         latest = UserPublicKey.objects.filter(user=request.user).first()
         next_version = latest.key_version + 1 if latest else 1

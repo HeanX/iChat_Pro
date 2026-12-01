@@ -109,7 +109,7 @@ recipients 集合 ≠ 活跃成员集合 → recipients_mismatch
 
 ### 错误码
 
-25 个，全部在 `chat/errors.py` 的 `REGISTRY`。**只有 `storage_unavailable` 与 `database_busy` 是 `retryable=true`**（都 503）。新增错误码必须同时进注册表，否则客户端无法按码分支。
+错误码在 `chat/errors.py` 的 `REGISTRY`。活动公钥版本和文件密钥版本校验在新写入分支执行。版本不一致时返回 `recipient_key_changed`（409），客户端重新取钥并加密后再发。已受理消息的幂等重放按原内容返回。
 
 ---
 

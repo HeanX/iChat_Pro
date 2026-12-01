@@ -1,29 +1,47 @@
 {% extends 'base_auth.html' %}
 {% load static %}
 
-{% block title %}验证邮箱 · iChat Pro{% endblock %}
+{% block title %}验证邮箱 — iChat Pro{% endblock %}
 
 {% block auth_card %}
-<h1 class="auth-section-title">验证邮箱</h1>
 {% if verified %}
-  <p class="auth-section-sub">{{ email }} 已验证，可用于找回密码。</p>
+  <div class="auth-status-panel">
+    <div class="auth-status-icon is-success" aria-hidden="true">
+      <i data-lucide="mail-check"></i>
+    </div>
+    <h1 class="auth-section-title">邮箱已验证</h1>
+    <p class="auth-section-sub">{{ email }} 已完成验证，可用于找回密码。</p>
+  </div>
 {% elif email %}
-  <p class="auth-section-sub">验证 {{ email }} 后，即可用它找回密码。</p>
+  <h1 class="auth-section-title">验证邮箱</h1>
+  <p class="auth-section-sub">验证 <strong>{{ email }}</strong> 后，即可使用该邮箱找回密码。</p>
   {% if form.code.errors %}
-    <div class="auth-error is-visible" role="alert">{{ form.code.errors }}</div>
+    <div class="auth-error is-visible" role="alert">
+      <i data-lucide="alert-circle"></i>
+      <div>{{ form.code.errors }}</div>
+    </div>
   {% endif %}
   <form method="post">
     {% csrf_token %}
     {% url 'account-email-code' as email_code_url %}
     {% include 'components/email_code_field.html' %}
-    <button type="submit" class="auth-submit">验证邮箱</button>
+    <button type="submit" class="auth-submit">确认验证</button>
   </form>
 {% else %}
-  <p class="auth-section-sub">此账号缺少有效的邮箱地址。</p>
+  <div class="auth-status-panel">
+    <div class="auth-status-icon is-error" aria-hidden="true">
+      <i data-lucide="alert-circle"></i>
+    </div>
+    <h1 class="auth-section-title">无法验证邮箱</h1>
+    <p class="auth-section-sub">当前账号尚未设置有效的邮箱地址，请先在个人设置中补充。</p>
+  </div>
 {% endif %}
-<div class="auth-nav"><a href="{% url 'profile_edit' %}">返回个人设置</a></div>
+
+<div class="auth-nav auth-nav-standalone">
+  <a href="{% url 'profile_edit' %}">返回个人设置</a>
+</div>
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/email-code.js' %}" defer></script>
+<script src="{% static 'js/email-code.js' %}?v=20261201-auth-v2" defer></script>
 {% endblock %}

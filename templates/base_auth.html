@@ -2,11 +2,11 @@
 {% load static %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/auth.css' %}?v=20261201-auth">
+<link rel="stylesheet" href="{% static 'css/auth.css' %}?v=20261201-auth-v2">
 {% endblock %}
 
 {% block content %}
-<button class="auth-theme-btn" data-auth-theme-toggle title="切换主题" aria-label="切换主题">
+<button type="button" class="auth-theme-btn" data-auth-theme-toggle title="切换明暗主题" aria-label="切换明暗主题">
   <i data-lucide="sun" class="icon-sun"></i>
   <i data-lucide="moon" class="icon-moon"></i>
 </button>
@@ -16,13 +16,10 @@
 <div class="auth-page {% block auth_page_class %}{% endblock %}">
   <div class="auth-wrapper {% block auth_wrapper_class %}{% endblock %}">
     <div class="auth-brand">
-      <div class="auth-logo-ring">
+      <div class="auth-logo-ring" aria-hidden="true">
         <i data-lucide="shield-check"></i>
       </div>
-      <div class="auth-brand-copy">
-        <span class="auth-brand-name">iChat Pro</span>
-        <span class="auth-brand-sub">私聊和群聊消息端到端加密</span>
-      </div>
+      <span class="auth-brand-name">iChat Pro</span>
     </div>
 
     <div class="auth-card {% block auth_card_class %}{% endblock %}">
@@ -31,6 +28,8 @@
 
     <div class="auth-footer-badges">
       <span>&copy; 2026 iChat Pro</span>
+      <span aria-hidden="true">&middot;</span>
+      <span>端到端加密通讯</span>
     </div>
   </div>
 </div>

@@ -1,10 +1,24 @@
 <div class="auth-field">
   <label class="auth-label" for="email-code">邮箱验证码</label>
   <div class="auth-code-row">
-    <input id="email-code" class="auth-input auth-input-plain" name="code"
-           type="text" inputmode="numeric" autocomplete="one-time-code"
-           pattern="[0-9]{6}" maxlength="6" placeholder="六位数字" required>
-    <button type="button" class="auth-demo-btn" data-email-code-url="{{ email_code_url }}">
+    <div class="auth-input-wrap">
+      <span class="auth-input-icon" aria-hidden="true">
+        <i data-lucide="shield-check"></i>
+      </span>
+      <input
+        id="email-code"
+        class="auth-input"
+        name="code"
+        type="text"
+        inputmode="numeric"
+        autocomplete="one-time-code"
+        pattern="[0-9]{6}"
+        maxlength="6"
+        placeholder="输入 6 位验证码"
+        required
+      >
+    </div>
+    <button type="button" class="auth-code-btn" data-email-code-url="{{ email_code_url }}">
       发送验证码
     </button>
   </div>

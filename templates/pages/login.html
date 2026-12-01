@@ -1,54 +1,101 @@
 {% extends 'base_auth.html' %}
 {% load static %}
 
-{% block title %}登录 - iChat Pro{% endblock %}
+{% block title %}登录 — iChat Pro{% endblock %}
 {% block auth_page_class %}auth-page-sign-in{% endblock %}
 {% block auth_wrapper_class %}auth-wrapper-login{% if password_only %} auth-wrapper-password{% else %} auth-wrapper-scan{% endif %}{% endblock %}
-{% block auth_card_class %}auth-card-login auth-card-scan{% endblock %}
+{% block auth_card_class %}auth-card-login{% endblock %}
 
 {% block auth_card %}
-<section class="login-scan-panel{% if password_only %} is-hidden{% endif %}" id="scan-panel"
-  aria-labelledby="scan-title" data-qr-start="{% url 'qr-login-start' %}"
-  data-qr-status="{% url 'qr-login-status' %}">
-  <div class="login-scan-copy">
-    <h1 class="auth-section-title" id="scan-title">扫码登录</h1>
-    <ol class="login-scan-steps">
-      <li><span aria-hidden="true">1</span>用手机相机扫描二维码</li>
-      <li><span aria-hidden="true">2</span>核对两端显示的号码，在手机上确认登录</li>
-    </ol>
-    <a class="login-help-link" href="{% url 'register' %}">
-      没有 iChat Pro 账号？立即注册
-      <i data-lucide="arrow-up-right"></i>
-    </a>
-    <label class="login-keep-signed">
-      <input type="checkbox" id="qr-remember-me" checked>
-      <span>在此浏览器上保持登录状态</span>
-    </label>
-    <p class="login-key-hint">换浏览器后，可在设置中导入原设备的密钥备份，以解密历史消息。</p>
+{% if not password_only %}
+<div class="auth-tabs" role="tablist" aria-label="登录方式">
+  <button
+    type="button"
+    class="auth-tab is-active"
+    id="login-mode-scan"
+    role="tab"
+    aria-selected="true"
+    aria-controls="scan-panel"
+    data-ichat-onclick="showScanLogin()"
+  >
+    <i data-lucide="qr-code"></i>
+    <span>扫码登录</span>
+  </button>
+  <button
+    type="button"
+    class="auth-tab"
+    id="login-mode-account"
+    role="tab"
+    aria-selected="false"
+    aria-controls="password-panel"
+    data-ichat-onclick="showPasswordLogin()"
+  >
+    <i data-lucide="key-round"></i>
+    <span>账号登录</span>
+  </button>
+</div>
+{% endif %}
+
+<section
+  class="login-scan-panel{% if password_only %} is-hidden{% endif %}"
+  id="scan-panel"
+  role="tabpanel"
+  aria-labelledby="scan-title"
+  data-qr-start="{% url 'qr-login-start' %}"
+  data-qr-status="{% url 'qr-login-status' %}"
+>
+  <div class="login-scan-header">
+    <h1 class="auth-section-title" id="scan-title">扫码安全登录</h1>
+    <p class="auth-section-sub">使用手机相机扫描二维码，核对两端号码后确认</p>
   </div>
 
-  <div class="login-qr-column" aria-label="扫码区域">
+  <div class="login-qr-frame" aria-label="扫码区域">
     <div class="login-qr-card">
       <div class="login-qr-code">
         <img id="qr-login-image" alt="用于登录此浏览器的二维码" hidden>
+        <div class="login-qr-placeholder" aria-hidden="true">
+          <i data-lucide="qr-code"></i>
+        </div>
       </div>
     </div>
-    <div class="login-qr-info">
-      <p id="qr-login-status" role="status" aria-atomic="true"></p>
-      <p id="qr-login-code" hidden>核对码 <strong></strong></p>
-      <button type="button" class="login-text-link" id="qr-login-refresh">刷新二维码</button>
-    </div>
-    <button type="button" class="login-text-link" id="login-mode-account" data-ichat-onclick="showPasswordLogin()">
-      使用用户名或邮箱登录
-      <i data-lucide="chevron-right"></i>
+  </div>
+
+  <div class="login-qr-meta">
+    <p class="login-qr-code-badge" id="qr-login-code" hidden>
+      <span>核对码</span>
+      <strong></strong>
+    </p>
+    <p class="login-qr-status" id="qr-login-status" role="status" aria-atomic="true"></p>
+    <button type="button" class="auth-ghost-btn auth-ghost-btn-accent" id="qr-login-refresh">
+      <i data-lucide="refresh-cw"></i>
+      <span>刷新二维码</span>
     </button>
+  </div>
+
+  <div class="login-scan-options">
+    <label class="auth-check-label">
+      <input type="checkbox" id="qr-remember-me" checked>
+      <span>在此浏览器上保持登录状态</span>
+    </label>
+    <p class="login-key-hint">换浏览器登录后，可在设置中导入密钥备份以解密历史消息。</p>
+  </div>
+
+  <div class="auth-card-footer is-centered">
+    <div class="auth-nav">
+      还没有账号？<a href="{% url 'register' %}">立即注册</a>
+    </div>
   </div>
 </section>
 
-<section class="login-form-panel{% if not password_only %} is-hidden{% endif %}" id="password-panel" aria-labelledby="login-title">
+<section
+  class="login-form-panel{% if not password_only %} is-hidden{% endif %}"
+  id="password-panel"
+  {% if not password_only %}role="tabpanel"{% endif %}
+  aria-labelledby="login-title"
+>
   <h1 class="auth-section-title" id="login-title">账号登录</h1>
   <p class="auth-section-sub">
-    {% if password_only %}请先登录，再确认另一台设备的扫码请求。{% else %}使用用户名或邮箱和密码登录。{% endif %}
+    {% if password_only %}请先登录，再确认另一台设备的扫码请求。{% else %}输入用户名或邮箱及密码以继续使用。{% endif %}
   </p>
 
   <div class="auth-error" id="validation-error-box" role="alert">
@@ -64,7 +111,7 @@
     <div class="auth-field">
       <label class="auth-label" for="username">用户名或邮箱</label>
       <div class="auth-input-wrap">
-        <span class="auth-input-icon">
+        <span class="auth-input-icon" aria-hidden="true">
           <i data-lucide="user"></i>
         </span>
         <input
@@ -81,33 +128,38 @@
     </div>
 
     <div class="auth-field">
-      <div class="auth-label-row">
-        <label class="auth-label" for="password">密码</label>
-        <a class="auth-forgot" href="{% url 'password_reset' %}">忘记密码？</a>
-      </div>
+      <label class="auth-label" for="password">密码</label>
       <div class="auth-input-wrap">
-        <span class="auth-input-icon">
-          <i data-lucide="key-round"></i>
+        <span class="auth-input-icon" aria-hidden="true">
+          <i data-lucide="lock"></i>
         </span>
         <input
           type="password"
           id="password"
           name="password"
-          class="auth-input"
+          class="auth-input auth-input-pw"
           placeholder="请输入密码"
           autocomplete="current-password"
           required
         >
-        <button type="button" class="auth-pw-toggle auth-pw-toggle-text" id="password-visibility-toggle"
-          data-ichat-onclick="togglePw()" aria-controls="password" aria-pressed="false" aria-label="显示密码">显示</button>
+        <button
+          type="button"
+          class="auth-pw-toggle"
+          id="password-visibility-toggle"
+          data-ichat-onclick="togglePw()"
+          aria-controls="password"
+          aria-pressed="false"
+          aria-label="显示密码"
+        >显示</button>
       </div>
     </div>
 
-    <div class="auth-row" style="justify-content: center; margin-top: 6px;">
+    <div class="auth-options-row">
       <label class="auth-check-label">
         <input type="checkbox" id="remember_me" name="remember_me" checked>
-        保持登录状态
+        <span>保持登录状态</span>
       </label>
+      <a class="auth-forgot" href="{% url 'password_reset' %}">忘记密码？</a>
     </div>
 
     <button type="submit" id="submit-btn" class="auth-submit">
@@ -116,20 +168,11 @@
     </button>
   </form>
 
-  <div class="auth-demo-strip login-demo-strip">
-    <button type="button" class="auth-demo-btn" data-ichat-onclick="fillDemo()">
+  <div class="auth-card-footer">
+    <button type="button" class="auth-ghost-btn" data-ichat-onclick="fillDemo()">
       <i data-lucide="zap"></i>
-      <span>快速填入演示账户</span>
+      <span>填入演示账户</span>
     </button>
-  </div>
-
-  <div class="login-form-actions">
-    {% if not password_only %}
-      <button type="button" class="login-back-link" data-ichat-onclick="showScanLogin()">
-        使用二维码登录
-        <i data-lucide="chevron-right"></i>
-      </button>
-    {% endif %}
     <div class="auth-nav">
       还没有账号？<a href="{% url 'register' %}" id="register-link">立即注册</a>
     </div>
@@ -203,17 +246,39 @@
     }, 2600);
   }
 
-  function setLoginMode(mode) {
+  let currentLoginMode = null;
+
+  function setLoginMode(mode, shouldFocus) {
+    if (currentLoginMode === mode) {
+      if (mode === 'password' && shouldFocus) {
+        const username = document.getElementById('username');
+        if (username) username.focus();
+      }
+      return;
+    }
+    currentLoginMode = mode;
+
     const scanPanel = document.getElementById('scan-panel');
     const passwordPanel = document.getElementById('password-panel');
+    const scanTab = document.getElementById('login-mode-scan');
+    const accountTab = document.getElementById('login-mode-account');
     const wrapper = scanPanel.closest('.auth-wrapper-login');
     const showPassword = mode === 'password';
+
     scanPanel.classList.toggle('is-hidden', showPassword);
     passwordPanel.classList.toggle('is-hidden', !showPassword);
     wrapper.classList.toggle('auth-wrapper-scan', !showPassword);
     wrapper.classList.toggle('auth-wrapper-password', showPassword);
+
+    if (scanTab && accountTab) {
+      scanTab.classList.toggle('is-active', !showPassword);
+      scanTab.setAttribute('aria-selected', String(!showPassword));
+      accountTab.classList.toggle('is-active', showPassword);
+      accountTab.setAttribute('aria-selected', String(showPassword));
+    }
+
     window.iChatQrLogin?.setActive(!showPassword);
-    if (showPassword) {
+    if (showPassword && shouldFocus) {
       const username = document.getElementById('username');
       if (username) username.focus();
     }
@@ -221,12 +286,11 @@
   }
 
   function showPasswordLogin() {
-    setLoginMode('password');
+    setLoginMode('password', true);
   }
 
   function showScanLogin() {
-    setLoginMode('scan');
-    document.getElementById('login-mode-account').focus();
+    setLoginMode('scan', false);
   }
 
   function togglePw() {
@@ -242,6 +306,7 @@
     document.getElementById('username').value = 'alice';
     document.getElementById('password').value = 'demo1234';
     hideError();
+    showAuthToast('已填入演示账号 alice', { icon: 'zap' });
   }
 
   function showError(msg) {
@@ -281,7 +346,7 @@
   document.addEventListener('DOMContentLoaded', function () {
     const serverMessages = document.getElementById('login-server-messages');
     const passwordOnly = document.querySelector('#login-form [name="mode"]');
-    setLoginMode(serverMessages || passwordOnly ? 'password' : 'scan');
+    setLoginMode(serverMessages || passwordOnly ? 'password' : 'scan', Boolean(passwordOnly));
     if (serverMessages) {
       try {
         JSON.parse(serverMessages.textContent || '[]').forEach(function (message, index) {

@@ -20,6 +20,7 @@ async function identityRecord(userId, keyVersion = 1) {
     local: {
       user_id: String(userId),
       key_version: keyVersion,
+      identity_public_key: bytesToBase64(publicSpki),
       private_key: await webcrypto.subtle.exportKey('jwk', pair.privateKey)
     },
     server: {
@@ -109,14 +110,17 @@ function loadGroupModule(localRecord, serverKeys, privateKeys) {
       if (keyVersion && privateKeys.has(Number(keyVersion))) {
         return importPrivateKey(privateKeys.get(Number(keyVersion)));
       }
-      if (localRecord.value && privateKeys.has(Number(localRecord.value.key_version))) {
+      if (!keyVersion && privateKeys && localRecord.value && privateKeys.has(Number(localRecord.value.key_version))) {
         return importPrivateKey(privateKeys.get(Number(localRecord.value.key_version)));
       }
       return null;
     }
   };
   const source = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'static', 'js', 'group-chat-e2ee.js'), 'utf8');
-  vm.runInNewContext(source, context);
+  vm.runInNewContext(fs.readFileSync(
+    path.join(__dirname, '..', '..', '..', 'static', 'js', 'authenticated-e2ee.js'), 'utf8'
+  ), context);
+  vm.runInContext(source, context);
   return context;
 }
 
@@ -147,14 +151,18 @@ async function run() {
       ...groupPayload(encrypted, bobCopy),
       sender_ephemeral_public_key: null
     }),
-    error => error.code === 'damaged_ciphertext'
+    error => error.code === 'sender_auth_failed'
   );
 
   const rotatedBob = await identityRecord(2, 2);
   bobPrivateKeys.set(2, rotatedBob.local.private_key);
   serverKeys.get(2).push(rotatedBob.server);
   bobRecord.value = rotatedBob.local;
-  aliceBrowser.iChatGroupE2EE.trustPeerKey(rotatedBob.server);
+  // A contact verification in the private module updates shared trust but leaves the group cache at v1.
+  aliceBrowser.localStorage.setItem('ichat_peer_identity:2', JSON.stringify({
+    user_id: 2,
+    versions: { 1: bob.server.key_fingerprint, 2: rotatedBob.server.key_fingerprint },
+  }));
 
   const encryptedAfterBobReset = await aliceBrowser.iChatGroupE2EE.encryptGroupMessage({
     plaintext: 'group hello after bob reset',
@@ -168,6 +176,63 @@ async function run() {
     await bobBrowser.iChatGroupE2EE.decryptGroupMessage(groupPayload(encryptedAfterBobReset, rotatedBobCopy)),
     'group hello after bob reset'
   );
+
+  const fileKey = webcrypto.getRandomValues(new Uint8Array(32));
+  const wrapped = await aliceBrowser.iChatGroupE2EE.wrapFileKey(fileKey, 403, 2, {
+    receiver_key_version: rotatedBobCopy.receiver_key_version,
+    sender_key_version: encryptedAfterBobReset.sender_key_version,
+    membership_version: encryptedAfterBobReset.membership_version,
+  });
+  assert.equal(wrapped.receiver_key_version, 2);
+  assert.deepEqual(
+    Buffer.from(await bobBrowser.iChatGroupE2EE.unwrapFileKey(wrapped, 403, 2, 1)),
+    Buffer.from(fileKey)
+  );
+
+  const rotatedAlice = await identityRecord(1, 2);
+  serverKeys.get(1).push(rotatedAlice.server);
+  const afterOwnReset = await aliceBrowser.iChatGroupE2EE.encryptGroupMessage({
+    plaintext: 'still using the original device',
+    groupId: 77,
+    membershipVersion: 1,
+    memberIds: [1, 2],
+  });
+  const activeCopy = afterOwnReset.recipients.find(r => r.receiver_id === 1);
+  assert.equal(activeCopy.receiver_key_version, 2);
+  const projected = {
+    ...groupPayload(afterOwnReset, activeCopy),
+    ...afterOwnReset.sender_copy,
+    receiver_key_version: 1,
+    recipient_copy: activeCopy,
+  };
+  assert.equal(await aliceBrowser.iChatGroupE2EE.decryptGroupMessage(projected), 'still using the original device');
+  const newAlice = loadGroupModule({ value: rotatedAlice.local }, serverKeys, new Map([[2, rotatedAlice.local.private_key]]));
+  assert.equal(await newAlice.iChatGroupE2EE.decryptGroupMessage(projected), 'still using the original device');
+  const alternateFileKey = await aliceBrowser.iChatGroupE2EE.wrapFileKey(fileKey, 404, 1, {
+    sender_key_version: 1, receiver_key_version: 2, membership_version: 1,
+  });
+  assert.equal(alternateFileKey.receiver_key_version, 2);
+  assert.deepEqual(
+    Buffer.from(await newAlice.iChatGroupE2EE.unwrapFileKey(alternateFileKey, 404, 1, 1)),
+    Buffer.from(fileKey)
+  );
+
+  const group = { membership_version: 1 };
+  aliceBrowser.myUserId = 1;
+  aliceBrowser.conversationsById = { 77: group };
+  aliceBrowser.fetchGroupMemberIds = async () => {
+    group.membership_version = 2;
+    return [1, 2];
+  };
+  aliceBrowser.apiFetch = async (_url, request) => JSON.parse(request.body);
+  vm.runInContext(fs.readFileSync(
+    path.join(__dirname, '..', '..', '..', 'static', 'js', 'file-transfer.js'), 'utf8'
+  ), aliceBrowser);
+  const updatedMembershipFile = await aliceBrowser.iChatFileTransfer.sendFileMessage({
+    conversationId: 77, fileId: 405, fileKeyBytes: fileKey, messageKind: 'file',
+  }, 'group');
+  assert.equal(updatedMembershipFile.membership_version, 2);
+  assert.ok(updatedMembershipFile.file_keys.every(wrap => wrap.membership_version === 2));
 
   console.log('group-chat-e2ee: all tests passed');
 }

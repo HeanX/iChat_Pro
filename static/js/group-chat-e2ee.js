@@ -101,18 +101,6 @@
     );
   }
 
-  async function generateEphemeralKeyPair() {
-    return window.crypto.subtle.generateKey(
-      { name: 'ECDH', namedCurve: 'P-256' },
-      false,
-      ['deriveBits']
-    );
-  }
-
-  async function exportPublicKeyBase64(publicKey) {
-    return bytesToBase64(new Uint8Array(await window.crypto.subtle.exportKey('spki', publicKey)));
-  }
-
   function groupContext(metadata) {
     return [
       'group',
@@ -213,13 +201,18 @@
     return '';
   }
 
-  async function fetchPublicKey(userId, keyVersion) {
-    // Check cache first
+  async function fetchPublicKey(userId, keyVersion = null) {
     const cached = _getCachedPublicKey(userId, keyVersion);
-    if (cached) return cached;
+    if (keyVersion != null && cached) return cached;
 
-    const suffix = keyVersion !== undefined ? `${requireInteger(keyVersion, 'key_version')}/` : '';
-    const response = await fetch(`/api/keys/${encodeURIComponent(userId)}/${suffix}`);
+    const suffix = keyVersion != null ? `${requireInteger(keyVersion, 'key_version')}/` : '';
+    let response;
+    try {
+      response = await fetch(`/api/keys/${encodeURIComponent(userId)}/${suffix}`, { cache: 'no-store' });
+    } catch (error) {
+      if (keyVersion == null && cached && error.name === 'TypeError') return cached;
+      throw new GroupChatCryptoError('peer_key_unavailable', 'Unable to load the encryption key.');
+    }
     if (response.status === 404) {
       throw new GroupChatCryptoError('peer_key_missing', `User ${userId} has not initialized an encryption key.`);
     }
@@ -231,7 +224,7 @@
     if (
       !key ||
       requireInteger(key.user_id, 'user_id') !== requireInteger(userId, 'user_id') ||
-      (keyVersion !== undefined && requireInteger(key.key_version, 'key_version') !== requireInteger(keyVersion, 'key_version')) ||
+      (keyVersion != null && requireInteger(key.key_version, 'key_version') !== requireInteger(keyVersion, 'key_version')) ||
       key.algorithm !== IDENTITY_ALGORITHM
     ) {
       throw new GroupChatCryptoError('invalid_peer_key', 'The identity-key response is invalid or unsupported.');
@@ -258,6 +251,7 @@
     for (const key of (payload.keys || [])) {
       if (key.algorithm === IDENTITY_ALGORITHM) {
         keyMap[String(key.user_id)] = key;
+        _cachePublicKey(key.user_id, key.key_version, key);
       }
     }
     return keyMap;
@@ -297,6 +291,8 @@
       const versionStr = String(key.key_version);
       const trustedFingerprint = trusted.versions[versionStr];
       if (trustedFingerprint !== key.key_fingerprint) {
+        if (!trustedFingerprint && options.allowHistoricalIdentity &&
+            window.iChatAuthenticatedE2EE.isHistoricalIdentity(key, trusted)) return;
         if (!trustedFingerprint && options.allowNewVersionForDecrypt) {
           if (typeof CustomEvent === 'function' && typeof window.dispatchEvent === 'function') {
             window.dispatchEvent(new CustomEvent('ichat:peer-key-observed', {
@@ -354,17 +350,22 @@
     localStorage.removeItem(`${TRUST_STORAGE_PREFIX}${requireInteger(userId, 'user_id')}`);
   }
 
-  async function encryptGroupMessage({ plaintext, groupId, membershipVersion, memberIds }) {
+  async function encryptGroupMessage({
+    plaintext, groupId, membershipVersion, memberIds, messageType = 'text', fileId = null
+  }) {
     const local = currentRecord();
+    const auth = window.iChatAuthenticatedE2EE;
     requireInteger(groupId, 'group_id');
     requireInteger(membershipVersion, 'membership_version');
     if (!Array.isArray(memberIds) || memberIds.length === 0) {
       throw new GroupChatCryptoError('invalid_members', 'Member list must be a non-empty array.');
     }
+    if (typeof plaintext !== 'string' || !plaintext) {
+      throw new GroupChatCryptoError('invalid_plaintext', 'Message text cannot be empty.');
+    }
 
     const uniqueMemberIds = [...new Set(memberIds.map(id => requireInteger(id, 'member_id')))];
     const keyMap = await fetchBatchPublicKeys(uniqueMemberIds);
-
     const missingIds = uniqueMemberIds.filter(id => !keyMap[String(id)]);
     if (missingIds.length > 0) {
       throw new GroupChatCryptoError(
@@ -375,66 +376,46 @@
 
     const senderId = requireInteger(local.user_id, 'local_user_id');
     const senderKeyVersion = requireInteger(local.key_version, 'local_key_version');
-
+    const senderPrivate = await currentPrivateKey(local, senderKeyVersion);
+    const bytes = new TextEncoder().encode(plaintext);
+    const metadata = {
+      group_id: groupId,
+      membership_version: membershipVersion,
+      sender_id: senderId,
+      sender_key_version: senderKeyVersion,
+      message_type: messageType,
+      file_id: fileId
+    };
     const recipients = [];
     for (const receiverId of uniqueMemberIds) {
       const receiverKey = keyMap[String(receiverId)];
+      await auth.verifyFingerprint(receiverKey);
       if (receiverId !== senderId) rememberPeerIdentity(receiverKey);
-      const metadata = {
-        group_id: groupId,
-        membership_version: membershipVersion,
-        sender_id: senderId,
-        receiver_id: receiverId,
-        sender_key_version: senderKeyVersion,
-        receiver_key_version: receiverKey.key_version
-      };
-      const ephemeralKeyPair = await generateEphemeralKeyPair();
-      const senderEphemeralPublicKey = await exportPublicKeyBase64(ephemeralKeyPair.publicKey);
-      const sessionKey = await deriveGroupSessionKey(
-        ephemeralKeyPair.privateKey,
-        receiverKey.identity_public_key,
-        metadata
-      );
-      const encrypted = await encryptText(plaintext, sessionKey);
-      recipients.push({
-        receiver_id: receiverId,
-        receiver_key_version: receiverKey.key_version,
-        ciphertext: encrypted.ciphertext,
-        nonce: encrypted.nonce,
-        auth_tag: encrypted.auth_tag,
-        sender_ephemeral_public_key: senderEphemeralPublicKey
+      const receiverVersion = requireInteger(receiverKey.key_version, 'receiver_key_version');
+      const envelope = await auth.seal({
+        plaintext: bytes,
+        info: auth.messageInfo(groupContext({
+          ...metadata, receiver_id: receiverId, receiver_key_version: receiverVersion
+        }), metadata),
+        senderPrivate,
+        senderPublic: local.identity_public_key,
+        receiverPublic: receiverKey.identity_public_key
       });
+      recipients.push({ ...envelope, receiver_id: receiverId, receiver_key_version: receiverVersion });
     }
 
-    // ── sender_copy: encrypt for the sender's own identity key ─────
-    // so the sender's other devices can decrypt their own group messages.
-    let senderCopy = null;
-    if (local.identity_public_key) {
-      const selfMetadata = {
-        group_id: groupId,
-        membership_version: membershipVersion,
-        sender_id: senderId,
-        receiver_id: senderId,
-        sender_key_version: senderKeyVersion,
-        receiver_key_version: senderKeyVersion
-      };
-      const selfEphemeral = await generateEphemeralKeyPair();
-      const selfSessionKey = await deriveGroupSessionKey(
-        selfEphemeral.privateKey,
-        local.identity_public_key,
-        selfMetadata
-      );
-      const selfEncrypted = await encryptText(plaintext, selfSessionKey);
-      senderCopy = {
-        ciphertext: selfEncrypted.ciphertext,
-        nonce: selfEncrypted.nonce,
-        auth_tag: selfEncrypted.auth_tag,
-        sender_ephemeral_public_key: await exportPublicKeyBase64(selfEphemeral.publicKey)
-      };
-    }
+    const senderCopy = await auth.seal({
+      plaintext: bytes,
+      info: auth.messageInfo(groupContext({
+        ...metadata, receiver_id: senderId, receiver_key_version: senderKeyVersion
+      }), metadata),
+      senderPrivate,
+      senderPublic: local.identity_public_key,
+      receiverPublic: local.identity_public_key
+    });
 
     return {
-      algorithm: MESSAGE_ALGORITHM,
+      algorithm: auth.algorithm,
       sender_key_version: senderKeyVersion,
       membership_version: membershipVersion,
       recipients,
@@ -443,8 +424,32 @@
   }
 
   async function decryptGroupMessage(payload) {
+    try {
+      return await decryptGroupEnvelope(payload);
+    } catch (error) {
+      const copy = payload.recipient_copy;
+      const localId = Number(currentRecord().user_id);
+      if (!copy || payload.algorithm !== copy.algorithm ||
+          Number(payload.sender_id) !== localId || Number(payload.receiver_id) !== localId ||
+          error.code !== 'local_key_missing') {
+        throw error;
+      }
+      return decryptGroupEnvelope({
+        ...payload,
+        ciphertext: copy.ciphertext,
+        nonce: copy.nonce,
+        auth_tag: copy.auth_tag,
+        sender_ephemeral_public_key: copy.sender_ephemeral_public_key,
+        receiver_key_version: copy.receiver_key_version
+      });
+    }
+  }
+
+  async function decryptGroupEnvelope(payload) {
     const local = currentRecord();
-    if (payload.algorithm !== MESSAGE_ALGORITHM) {
+    const auth = window.iChatAuthenticatedE2EE;
+    const authenticated = auth && payload.algorithm === auth.algorithm;
+    if (payload.algorithm !== MESSAGE_ALGORITHM && !authenticated) {
       throw new GroupChatCryptoError('unsupported_algorithm', 'Unsupported group-message algorithm.');
     }
 
@@ -458,8 +463,32 @@
 
     const senderKeyVersion = requireInteger(payload.sender_key_version, 'sender_key_version');
     const senderId = requireInteger(payload.sender_id, 'sender_id');
+    const isSelf = senderId === Number(local.user_id);
+    if (authenticated) {
+      const senderKey = isSelf ? null : await fetchPublicKey(senderId, senderKeyVersion);
+      if (senderKey) await auth.verifyFingerprint(senderKey);
+      const receiverPublic = await auth.localPublicKey(local, receiverKeyVersion, fetchPublicKey);
+      const senderPublic = senderKey
+        ? senderKey.identity_public_key
+        : await auth.localPublicKey(local, senderKeyVersion, fetchPublicKey);
+      let plaintext;
+      try {
+        plaintext = await auth.open({
+          envelope: payload,
+          info: auth.messageInfo(groupContext(payload), payload),
+          receiverPrivate: privateKey,
+          receiverPublic,
+          senderPublic
+        });
+      } catch {
+        throw new GroupChatCryptoError('sender_auth_failed', 'Unable to authenticate the encrypted message.');
+      }
+      if (senderKey) rememberPeerIdentity(senderKey, { allowHistoricalIdentity: true });
+      return new TextDecoder().decode(plaintext);
+    }
+
     const senderKey = await fetchPublicKey(senderId, senderKeyVersion);
-    if (senderId !== requireInteger(local.user_id, 'local_user_id')) {
+    if (!isSelf) {
       rememberPeerIdentity(senderKey, { allowNewVersionForDecrypt: true });
     }
 
@@ -554,60 +583,37 @@
     return best;
   }
 
-  async function wrapFileKey(fileKeyBytes, fileId, holderId, metadata) {
-    if (!metadata) {
-      metadata = {
-        group_id: window.activeChatId || 0,
-        membership_version: window.activeMembershipVersion || 1,
-        sender_id: window.myUserId || 0,
-        receiver_id: holderId,
-        sender_key_version: window.localKeyVersion || 1,
-        receiver_key_version: 0,
-      };
-    }
-
-    const remoteKey = await fetchPublicKey(holderId, metadata.receiver_key_version || undefined);
-    metadata.receiver_key_version = requireInteger(remoteKey.key_version, 'remote_key_version');
-    metadata.sender_key_version = requireInteger(currentRecord().key_version, 'local_key_version');
+  async function wrapFileKey(fileKeyBytes, fileId, holderId, metadata = {}) {
     const local = currentRecord();
-
-    // Generate ephemeral key pair for forward secrecy
-    const ephemeralKeyPair = await generateEphemeralKeyPair();
-    const senderEphemeralPublicKeyB64 = await exportPublicKeyBase64(ephemeralKeyPair.publicKey);
-
-    const contextBytes = new TextEncoder().encode(groupContext(metadata));
-    const salt = await window.crypto.subtle.digest('SHA-256', contextBytes);
-    const remotePublicKey = await importPublicKey(remoteKey.identity_public_key);
-    const sharedSecret = await window.crypto.subtle.deriveBits(
-      { name: 'ECDH', public: remotePublicKey }, ephemeralKeyPair.privateKey, 256
-    );
-    const hkdfKey = await window.crypto.subtle.importKey('raw', sharedSecret, 'HKDF', false, ['deriveKey']);
-    const wrapSessionKey = await window.crypto.subtle.deriveKey(
-      { name: 'HKDF', hash: 'SHA-256', salt, info: new TextEncoder().encode(FILE_KEY_WRAP_HKDF_INFO) },
-      hkdfKey, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']
-    );
-
-    const nonce = window.crypto.getRandomValues(new Uint8Array(12));
-    const aadStr = 'ichat-file-key-wrap-v1:' + fileId + ':' + holderId;
-    const aad = new TextEncoder().encode(aadStr);
-    const combined = new Uint8Array(
-      await window.crypto.subtle.encrypt(
-        { name: 'AES-GCM', iv: nonce, tagLength: 128, additionalData: aad },
-        wrapSessionKey, fileKeyBytes
-      )
-    );
-    const tagStart = combined.length - 16;
+    const auth = window.iChatAuthenticatedE2EE;
+    const senderId = requireInteger(local.user_id, 'sender_id');
+    const senderVersion = requireInteger(metadata.sender_key_version || local.key_version, 'sender_key_version');
+    const self = Number(holderId) === senderId;
+    const selfVersion = Number(metadata.receiver_key_version || senderVersion);
+    const useSenderKey = self && selfVersion === senderVersion;
+    const receiverKey = useSenderKey ? null : await fetchPublicKey(holderId, metadata.receiver_key_version || null);
+    if (receiverKey) {
+      await auth.verifyFingerprint(receiverKey);
+      if (!self) rememberPeerIdentity(receiverKey);
+    }
+    const receiverVersion = useSenderKey ? senderVersion : requireInteger(receiverKey.key_version, 'receiver_key_version');
+    const senderPublic = await auth.localPublicKey(local, senderVersion, fetchPublicKey);
+    const membershipVersion = metadata.membership_version || window.activeMembershipVersion || 1;
+    const { ciphertext, ...envelope } = await auth.seal({
+      plaintext: fileKeyBytes,
+      info: auth.fileKeyInfo(fileId, senderId, holderId, senderVersion, receiverVersion, membershipVersion),
+      senderPrivate: await currentPrivateKey(local, senderVersion),
+      senderPublic,
+      receiverPublic: useSenderKey ? senderPublic : receiverKey.identity_public_key
+    });
 
     return {
+      ...envelope,
       holder_id: holderId,
-      encrypted_file_key: bytesToBase64(combined.slice(0, tagStart)),
-      nonce: bytesToBase64(nonce),
-      auth_tag: bytesToBase64(combined.slice(tagStart)),
-      algorithm: 'AES-256-GCM',
-      sender_key_version: requireInteger(local.key_version, 'local_key_version'),
-      receiver_key_version: requireInteger(remoteKey.key_version, 'remote_key_version'),
-      membership_version: metadata.membership_version,
-      sender_ephemeral_public_key: senderEphemeralPublicKeyB64,
+      encrypted_file_key: ciphertext,
+      sender_key_version: senderVersion,
+      receiver_key_version: receiverVersion,
+      membership_version: membershipVersion
     };
   }
 
@@ -633,8 +639,29 @@
     const local = currentRecord();
     const localKeyVersion = wrapped.receiver_key_version || (metadata && metadata.receiver_key_version) || null;
     const privateKey = await currentPrivateKey(local, localKeyVersion);
+    const auth = window.iChatAuthenticatedE2EE;
+    if (auth && wrapped.algorithm === auth.algorithm) {
+      const senderVersion = requireInteger(wrapped.sender_key_version, 'sender_key_version');
+      const receiverVersion = requireInteger(wrapped.receiver_key_version, 'receiver_key_version');
+      const senderKey = Number(senderId) === Number(local.user_id) ? null : await fetchPublicKey(senderId, senderVersion);
+      if (senderKey) await auth.verifyFingerprint(senderKey);
+      const key = await auth.open({
+        envelope: { ...wrapped, ciphertext: wrapped.encrypted_file_key },
+        info: auth.fileKeyInfo(fileId, senderId, holderId, senderVersion, receiverVersion, wrapped.membership_version),
+        receiverPrivate: privateKey,
+        receiverPublic: await auth.localPublicKey(local, receiverVersion, fetchPublicKey),
+        senderPublic: senderKey
+          ? senderKey.identity_public_key
+          : await auth.localPublicKey(local, senderVersion, fetchPublicKey)
+      });
+      if (senderKey) rememberPeerIdentity(senderKey, { allowNewVersionForDecrypt: true });
+      return key;
+    }
+    if (wrapped.algorithm && wrapped.algorithm !== MESSAGE_ALGORITHM) {
+      throw new GroupChatCryptoError('unsupported_algorithm', 'Unsupported file key algorithm.');
+    }
 
-    // Use sender's ephemeral public key (forward secrecy) if available;
+    // Use sender's ephemeral public key if available in the legacy envelope;
     // fall back to sender identity key for legacy wrapped keys.
     let remotePublicKey;
     if (wrapped.sender_ephemeral_public_key) {

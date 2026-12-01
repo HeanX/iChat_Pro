@@ -71,8 +71,8 @@ key-manager（带 data-current-user-id）→ private-chat-e2ee → group-chat-e2
 | 项目 | 值 |
 | --- | --- |
 | 身份算法 | ECDH P-256 |
-| 消息算法 | AES-256-GCM |
-| 派生 | HKDF，`info = "chat-message-encryption-v1"` |
+| 消息和文件密钥信封 | 新客户端使用 HPKE Auth／P-256／HKDF-SHA256／AES-256-GCM，保留对旧版 `AES-256-GCM` 信封的读取 |
+| 历史消息派生 | HKDF，`info = "chat-message-encryption-v1"` |
 | nonce / auth tag | 12 字节 / 16 字节（服务端强校验） |
 | 单条密文上限 | 65,536 字节（base64 解码后） |
 | 私钥存放 | IndexedDB `ichat-e2ee-keys` / store `identity_private_keys`，**不可导出 CryptoKey** |
@@ -82,7 +82,7 @@ key-manager（带 data-current-user-id）→ private-chat-e2ee → group-chat-e2
 | 文件分块 | 1 MiB/块，单文件上限 100 MiB，最多 4 块并发 |
 | 文件密钥 | 每持有者一条 wrapped key（`EncryptedFileKey`） |
 
-**历史兼容**：任何改动都必须保证旧密文仍可解。换算法 = 需要版本升级路径 + 服务端 `algorithm` 字段同步。
+**历史兼容**：读取按载荷版本取历史公钥和本地私钥。发送优先读取活动公钥。断网时私聊可使用已缓存并符合指纹信任规则的公钥，后端在新写入时核对版本。附件卡片和文件密钥共用同一次选定的收件版本。信封字段见 [消息协议](../phase4/protocol.md#51-消息与附件密钥加密信封)。
 
 ---
 

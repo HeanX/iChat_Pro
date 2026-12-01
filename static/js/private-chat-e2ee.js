@@ -99,18 +99,6 @@
     );
   }
 
-  async function generateEphemeralKeyPair() {
-    return window.crypto.subtle.generateKey(
-      { name: 'ECDH', namedCurve: 'P-256' },
-      false,
-      ['deriveBits']
-    );
-  }
-
-  async function exportPublicKeyBase64(publicKey) {
-    return bytesToBase64(new Uint8Array(await window.crypto.subtle.exportKey('spki', publicKey)));
-  }
-
   function privateContext(metadata) {
     return [
       'single',
@@ -201,12 +189,17 @@
   }
 
   async function fetchPublicKey(userId, keyVersion = null) {
-    // Check cache first
     const cached = _getCachedPublicKey(userId, keyVersion);
-    if (cached) return cached;
+    if (keyVersion != null && cached) return cached;
 
     const suffix = keyVersion != null ? `${requireInteger(keyVersion, 'key_version')}/` : '';
-    const response = await fetch(`/api/keys/${encodeURIComponent(userId)}/${suffix}`);
+    let response;
+    try {
+      response = await fetch(`/api/keys/${encodeURIComponent(userId)}/${suffix}`, { cache: 'no-store' });
+    } catch (error) {
+      if (keyVersion == null && cached && error.name === 'TypeError') return cached;
+      throw new PrivateChatCryptoError('peer_key_unavailable', 'Unable to load the encryption key.');
+    }
     if (response.status === 404) {
       throw new PrivateChatCryptoError('peer_key_missing', 'The contact has not initialized an encryption key.');
     }
@@ -269,6 +262,7 @@
           );
         }
       } else {
+        if (options.allowHistoricalIdentity && window.iChatAuthenticatedE2EE.isHistoricalIdentity(key, trusted)) return;
         if (options.allowNewVersionForDecrypt) {
           if (typeof CustomEvent === 'function' && typeof window.dispatchEvent === 'function') {
             window.dispatchEvent(new CustomEvent('ichat:peer-key-observed', {
@@ -281,10 +275,13 @@
           }
           return;
         }
-        throw new PrivateChatCryptoError(
+        const error = new PrivateChatCryptoError(
           'peer_key_changed',
           'The contact security key changed. Verify the new fingerprint before sending or decrypting messages.'
         );
+        error.key_change_reason = 'new_key_version';
+        error.key = key;
+        throw error;
       }
     } else {
       const trusted = {
@@ -320,65 +317,42 @@
     localStorage.removeItem(storageKey);
   }
 
-  async function encryptPrivateMessage({ plaintext, conversationId, receiverId }) {
+  async function encryptPrivateMessage({ plaintext, conversationId, receiverId, messageType = 'text', fileId = null }) {
     const local = currentRecord();
+    const auth = window.iChatAuthenticatedE2EE;
     const receiverKey = await fetchPublicKey(requireInteger(receiverId, 'receiver_id'));
+    await auth.verifyFingerprint(receiverKey);
     rememberPeerIdentity(receiverKey);
     const metadata = {
       conversation_id: requireInteger(conversationId, 'conversation_id'),
       sender_id: requireInteger(local.user_id, 'sender_id'),
       receiver_id: requireInteger(receiverKey.user_id, 'receiver_id'),
       sender_key_version: requireInteger(local.key_version, 'sender_key_version'),
-      receiver_key_version: requireInteger(receiverKey.key_version, 'receiver_key_version')
+      receiver_key_version: requireInteger(receiverKey.key_version, 'receiver_key_version'),
+      message_type: messageType,
+      file_id: fileId
     };
-    // @deprecated Legacy path: encrypt directly with long-term identity key.
-    // This is only reachable if the local key record lacks identity_public_key
-    // (which should never happen after generateRecord). Kept as safety fallback.
-    if (!local.identity_public_key) {
-      const privateKey = await currentPrivateKey(local);
-      const legacySessionKey = await derivePrivateSessionKey(privateKey, receiverKey.identity_public_key, metadata);
-      return { ...metadata, ...await encryptText(plaintext, legacySessionKey) };
+    if (typeof plaintext !== 'string' || !plaintext) {
+      throw new PrivateChatCryptoError('invalid_plaintext', 'Message text cannot be empty.');
     }
-
-    // Encrypt for the receiver: sender's ephemeral key + receiver's identity key
-    const senderEphemeralForReceiver = await generateEphemeralKeyPair();
-    const receiverSessionKey = await derivePrivateSessionKey(
-      senderEphemeralForReceiver.privateKey,
-      receiverKey.identity_public_key,
-      metadata
-    );
-    const receiverEncrypted = await encryptText(plaintext, receiverSessionKey);
-
-    const payload = {
-      ...metadata,
-      ...receiverEncrypted,
-      sender_ephemeral_public_key: await exportPublicKeyBase64(senderEphemeralForReceiver.publicKey)
+    const options = {
+      plaintext: new TextEncoder().encode(plaintext),
+      info: auth.messageInfo(privateContext(metadata), metadata),
+      senderPrivate: await currentPrivateKey(local, metadata.sender_key_version),
+      senderPublic: local.identity_public_key
     };
-
-    // sender_copy: encrypt for the sender's own identity key
-    // so the sender's other devices can decrypt (multi-device support).
-    if (local.identity_public_key) {
-      const senderEphemeralForSelf = await generateEphemeralKeyPair();
-      const senderSessionKey = await derivePrivateSessionKey(
-        senderEphemeralForSelf.privateKey,
-        local.identity_public_key,
-        metadata
-      );
-      const senderEncrypted = await encryptText(plaintext, senderSessionKey);
-      payload.sender_copy = {
-        ciphertext: senderEncrypted.ciphertext,
-        nonce: senderEncrypted.nonce,
-        auth_tag: senderEncrypted.auth_tag,
-        sender_ephemeral_public_key: await exportPublicKeyBase64(senderEphemeralForSelf.publicKey)
-      };
-    }
-
-    return payload;
+    const [receiver, senderCopy] = await Promise.all([
+      auth.seal({ ...options, receiverPublic: receiverKey.identity_public_key }),
+      auth.seal({ ...options, receiverPublic: local.identity_public_key })
+    ]);
+    return { ...metadata, ...receiver, sender_copy: senderCopy };
   }
 
   async function decryptPrivateMessage(payload) {
     const local = currentRecord();
-    if (payload.algorithm !== MESSAGE_ALGORITHM) {
+    const auth = window.iChatAuthenticatedE2EE;
+    const authenticated = auth && payload.algorithm === auth.algorithm;
+    if (payload.algorithm !== MESSAGE_ALGORITHM && !authenticated) {
       throw new PrivateChatCryptoError('unsupported_algorithm', 'Unsupported private-message algorithm.');
     }
     const localUserId = requireInteger(local.user_id, 'user_id');
@@ -401,6 +375,25 @@
     }
 
     const localPrivateKey = await currentPrivateKey(local, localKeyVersion);
+    if (authenticated) {
+      const receiverPublic = await auth.localPublicKey(local, localKeyVersion, fetchPublicKey);
+      const senderKey = senderId === localUserId ? null : await fetchPublicKey(senderId, remoteKeyVersion);
+      if (senderKey) await auth.verifyFingerprint(senderKey);
+      let plaintext;
+      try {
+        plaintext = await auth.open({
+          envelope: payload,
+          info: auth.messageInfo(privateContext(payload), payload),
+          receiverPrivate: localPrivateKey,
+          receiverPublic,
+          senderPublic: senderKey ? senderKey.identity_public_key : receiverPublic
+        });
+      } catch {
+        throw new PrivateChatCryptoError('sender_auth_failed', 'Unable to authenticate the encrypted message.');
+      }
+      if (senderKey) rememberPeerIdentity(senderKey, { allowHistoricalIdentity: true });
+      return new TextDecoder().decode(plaintext);
+    }
 
     const remoteKey = await fetchPublicKey(remoteUserId, remoteKeyVersion);
     if (requireInteger(remoteKey.key_version, 'remote_key_version') !== remoteKeyVersion) {
@@ -492,72 +485,34 @@
    *   auth_tag: string, algorithm: string, sender_key_version: number,
    *   receiver_key_version: number}>}
    */
-  async function wrapFileKey(fileKeyBytes, fileId, holderId, metadata) {
-    if (!metadata) {
-      // Try to infer metadata from active conversation state
-      const convId = window.activeChatId || 0;
-      const localId = window.myUserId || 0;
-      metadata = {
-        conversation_id: convId,
-        sender_id: localId,
-        receiver_id: holderId,
-        sender_key_version: window.localKeyVersion || 1,
-        receiver_key_version: 0,
-      };
-    }
-
-    // Fetch recipient's public key
-    const receiverKeyVersion = metadata.receiver_key_version || 0;
-    const remoteKey = await fetchPublicKey(holderId, receiverKeyVersion || undefined);
-    metadata.receiver_key_version = requireInteger(remoteKey.key_version, 'remote_key_version');
-    metadata.sender_key_version = requireInteger(currentRecord().key_version, 'local_key_version');
+  async function wrapFileKey(fileKeyBytes, fileId, holderId, metadata = {}) {
     const local = currentRecord();
-
-    // Generate ephemeral key pair for forward secrecy
-    const ephemeralKeyPair = await generateEphemeralKeyPair();
-    const senderEphemeralPublicKeyB64 = await exportPublicKeyBase64(ephemeralKeyPair.publicKey);
-
-    // Derive a dedicated wrap session key (separate HKDF info to avoid
-    // domain crossing with message keys)
-    const contextBytes = new TextEncoder().encode(privateContext(metadata));
-    const salt = await window.crypto.subtle.digest('SHA-256', contextBytes);
-    const remotePublicKey = await importPublicKey(remoteKey.identity_public_key);
-    const sharedSecret = await window.crypto.subtle.deriveBits(
-      { name: 'ECDH', public: remotePublicKey },
-      ephemeralKeyPair.privateKey,
-      256
-    );
-    const hkdfKey = await window.crypto.subtle.importKey('raw', sharedSecret, 'HKDF', false, ['deriveKey']);
-    const wrapSessionKey = await window.crypto.subtle.deriveKey(
-      { name: 'HKDF', hash: 'SHA-256', salt, info: new TextEncoder().encode(FILE_KEY_WRAP_HKDF_INFO) },
-      hkdfKey,
-      { name: 'AES-GCM', length: 256 },
-      false,
-      ['encrypt', 'decrypt']
-    );
-
-    // Encrypt the file key with AAD
-    const nonce = window.crypto.getRandomValues(new Uint8Array(12));
-    const aadStr = 'ichat-file-key-wrap-v1:' + fileId + ':' + holderId;
-    const aad = new TextEncoder().encode(aadStr);
-    const combined = new Uint8Array(
-      await window.crypto.subtle.encrypt(
-        { name: 'AES-GCM', iv: nonce, tagLength: 128, additionalData: aad },
-        wrapSessionKey,
-        fileKeyBytes
-      )
-    );
-    const tagStart = combined.length - 16;
+    const auth = window.iChatAuthenticatedE2EE;
+    const senderId = requireInteger(local.user_id, 'sender_id');
+    const senderVersion = requireInteger(metadata.sender_key_version || local.key_version, 'sender_key_version');
+    const self = Number(holderId) === senderId;
+    const receiverKey = self ? null : await fetchPublicKey(holderId, metadata.receiver_key_version || null);
+    if (receiverKey) {
+      await auth.verifyFingerprint(receiverKey);
+      rememberPeerIdentity(receiverKey);
+    }
+    const receiverVersion = self ? senderVersion : requireInteger(receiverKey.key_version, 'receiver_key_version');
+    const senderPublic = await auth.localPublicKey(local, senderVersion, fetchPublicKey);
+    const membershipVersion = null;
+    const { ciphertext, ...envelope } = await auth.seal({
+      plaintext: fileKeyBytes,
+      info: auth.fileKeyInfo(fileId, senderId, holderId, senderVersion, receiverVersion, membershipVersion),
+      senderPrivate: await currentPrivateKey(local, senderVersion),
+      senderPublic,
+      receiverPublic: self ? senderPublic : receiverKey.identity_public_key
+    });
 
     return {
+      ...envelope,
       holder_id: holderId,
-      encrypted_file_key: bytesToBase64(combined.slice(0, tagStart)),
-      nonce: bytesToBase64(nonce),
-      auth_tag: bytesToBase64(combined.slice(tagStart)),
-      algorithm: 'AES-256-GCM',
-      sender_key_version: requireInteger(local.key_version, 'local_key_version'),
-      receiver_key_version: requireInteger(remoteKey.key_version, 'remote_key_version'),
-      sender_ephemeral_public_key: senderEphemeralPublicKeyB64,
+      encrypted_file_key: ciphertext,
+      sender_key_version: senderVersion,
+      receiver_key_version: receiverVersion
     };
   }
 
@@ -595,8 +550,29 @@
     const local = currentRecord();
     const localKeyVersion = wrapped.receiver_key_version || (metadata && metadata.receiver_key_version) || null;
     const privateKey = await currentPrivateKey(local, localKeyVersion);
+    const auth = window.iChatAuthenticatedE2EE;
+    if (auth && wrapped.algorithm === auth.algorithm) {
+      const senderVersion = requireInteger(wrapped.sender_key_version, 'sender_key_version');
+      const receiverVersion = requireInteger(wrapped.receiver_key_version, 'receiver_key_version');
+      const senderKey = Number(senderId) === Number(local.user_id) ? null : await fetchPublicKey(senderId, senderVersion);
+      if (senderKey) await auth.verifyFingerprint(senderKey);
+      const key = await auth.open({
+        envelope: { ...wrapped, ciphertext: wrapped.encrypted_file_key },
+        info: auth.fileKeyInfo(fileId, senderId, holderId, senderVersion, receiverVersion, wrapped.membership_version),
+        receiverPrivate: privateKey,
+        receiverPublic: await auth.localPublicKey(local, receiverVersion, fetchPublicKey),
+        senderPublic: senderKey
+          ? senderKey.identity_public_key
+          : await auth.localPublicKey(local, senderVersion, fetchPublicKey)
+      });
+      if (senderKey) rememberPeerIdentity(senderKey, { allowNewVersionForDecrypt: true });
+      return key;
+    }
+    if (wrapped.algorithm && wrapped.algorithm !== MESSAGE_ALGORITHM) {
+      throw new PrivateChatCryptoError('unsupported_algorithm', 'Unsupported file key algorithm.');
+    }
 
-    // Use sender's ephemeral public key (forward secrecy) if available;
+    // Use sender's ephemeral public key if available in the legacy envelope;
     // fall back to sender identity key for legacy wrapped keys.
     let remotePublicKey;
     if (wrapped.sender_ephemeral_public_key) {

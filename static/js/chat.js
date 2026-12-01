@@ -99,6 +99,7 @@ function setupDesktopNotificationBridge() {
 let isSelectingMessages = false;
 let selectedMessageIds = [];
 let messages = [];               // Decrypted messages for the currently active conversation
+let chatSelectionVersion = 0;
 let aiMessages = [];            // AI assistant conversation turns (separate from chat messages)
 let messagePage = 1;
 let hasMoreMessages = false;
@@ -275,62 +276,36 @@ function backgroundMark(convId, messageId) {
   backgroundSeenRegistry.mark(convId, messageId);
 }
 
-function retryFailedDecrypt(existing, payload) {
-  // Re-attempt decryption for a placeholder created when the key material
-  // was not yet available. Returns true when the placeholder was upgraded
-  // to real content (or already carries a usable file placeholder).
-  if (payload.file_id || (payload.file && payload.file.file_id)) return true;
+function applyDecryptedPlaceholder(existing, payload, plaintext) {
+  const conversationId = Number(payload.group_id ?? payload.conversation_id);
+  if (conversationId !== Number(activeChatId) || !messages.includes(existing)) return false;
+
+  const auth = window.iChatAuthenticatedE2EE;
+  existing.text = plaintext;
+  existing.decryptError = false;
+  existing.senderAuthWarning = messageSenderAuthWarning(payload);
+  const fileId = payload.file_id || payload.file?.file_id;
+  existing.fileKeyAlgorithm = fileId && payload.algorithm === auth?.algorithm ? payload.algorithm : null;
+  patchMessageRowInPlace(existing);
+  return true;
+}
+
+async function retryFailedDecrypt(existing, payload) {
+  const isGroup = payload.group_id !== undefined;
+  const isFile = payload.file_id || payload.file?.file_id;
+  if (isFile && isLegacyMessageEnvelope(payload) &&
+      !canDecryptMessagePayload(payload, isGroup ? 'group' : 'single')) {
+    return applyDecryptedPlaceholder(existing, payload, '[' + (payload.message_type || 'file') + ']');
+  }
+
   try {
-    const isGroup = payload.group_id !== undefined;
-    if (isGroup && window.iChatGroupE2EE) {
-      return window.iChatGroupE2EE
-        .decryptGroupMessage({
-          algorithm: payload.algorithm,
-          ciphertext: payload.ciphertext,
-          nonce: payload.nonce,
-          auth_tag: payload.auth_tag,
-          group_id: payload.group_id,
-          membership_version: payload.membership_version,
-          sender_id: payload.sender_id,
-          receiver_id: payload.receiver_id,
-          sender_ephemeral_public_key: payload.sender_ephemeral_public_key,
-          sender_key_version: payload.sender_key_version,
-          receiver_key_version: payload.receiver_key_version,
-        })
-        .then((plaintext) => {
-          existing.text = plaintext;
-          existing.decryptError = false;
-          patchMessageRowInPlace(existing);
-          return true;
-        })
-        .catch(() => false);
-    }
-    if (!isGroup && window.iChatPrivateE2EE) {
-      return window.iChatPrivateE2EE
-        .decryptPrivateMessage({
-          algorithm: payload.algorithm,
-          ciphertext: payload.ciphertext,
-          nonce: payload.nonce,
-          auth_tag: payload.auth_tag,
-          sender_ephemeral_public_key: payload.sender_ephemeral_public_key,
-          conversation_id: payload.conversation_id,
-          sender_id: payload.sender_id,
-          receiver_id: payload.receiver_id,
-          sender_key_version: payload.sender_key_version,
-          receiver_key_version: payload.receiver_key_version,
-        })
-        .then((plaintext) => {
-          existing.text = plaintext;
-          existing.decryptError = false;
-          patchMessageRowInPlace(existing);
-          return true;
-        })
-        .catch(() => false);
-    }
-  } catch (err) {
+    const plaintext = isGroup
+      ? await window.iChatGroupE2EE.decryptGroupMessage(payload)
+      : await window.iChatPrivateE2EE.decryptPrivateMessage(payload);
+    return applyDecryptedPlaceholder(existing, payload, plaintext);
+  } catch {
     return false;
   }
-  return false;
 }
 let e2eeKeyReady = true;
 let e2eeKeyError = null;
@@ -628,6 +603,10 @@ async function resetIdentityKeyFromPanel() {
 function decryptFailureLabel(error) {
   const code = error && error.code;
   const labels = {
+    sender_auth_failed: {
+      zh: '[无法解密：发件人认证失败]',
+      en: '[Cannot decrypt: sender authentication failed]'
+    },
     local_key_missing: {
       zh: '[无法解密：本机缺少私钥，请导入此账号的密钥备份]',
       en: '[Cannot decrypt: local private key is missing. Import this account key backup]'
@@ -690,8 +669,23 @@ function isPositiveIntegerValue(value) {
   return Number.isSafeInteger(parsed) && parsed > 0;
 }
 
+function isLegacyMessageEnvelope(payload) {
+  return !payload.algorithm || payload.algorithm === 'AES-256-GCM';
+}
+
+function isPlainSystemMessage(payload) {
+  return payload.message_type === 'system' && !payload.algorithm;
+}
+
+function messageSenderAuthWarning(payload) {
+  if (isPlainSystemMessage(payload)) return null;
+  if (payload.algorithm === 'AES-256-GCM' ||
+      (!payload.algorithm && (payload.file_id || payload.file?.file_id))) return 'legacy';
+  return window.iChatAuthenticatedE2EE?.senderAuthWarning?.(payload, window.myUserId);
+}
+
 function canDecryptMessagePayload(payload, conversationType) {
-  if (!payload || payload.message_type === 'system') return true;
+  if (!payload || isPlainSystemMessage(payload)) return true;
   if (!payload.algorithm || !payload.ciphertext || !payload.nonce || !payload.auth_tag) {
     return false;
   }
@@ -742,26 +736,30 @@ function getMessageReplyPreviewText(msg) {
 }
 window.getMessageReplyPreviewText = getMessageReplyPreviewText;
 
-async function encryptPrivateMessageWithTrustRetry({ text, conv }) {
+async function encryptPrivateMessageWithTrustRetry({ text, conv, messageType, fileId }) {
   try {
     return await window.iChatPrivateE2EE.encryptPrivateMessage({
       plaintext: text,
       conversationId: conv.id,
-      receiverId: conv.peer_id
+      receiverId: conv.peer_id,
+      messageType,
+      fileId
     });
   } catch (err) {
-    if (err && err.code === 'peer_key_changed' && window.iChatPrivateE2EE.forgetPeerKey) {
+    if (err && err.key_change_reason === 'new_key_version' && err.key && window.iChatPrivateE2EE.trustPeerKey) {
       const confirmed = window.confirm(
         currentLanguage === 'zh'
           ? '对方的加密密钥已重置。是否信任新的密钥并重新发送？'
           : 'This contact reset their encryption key. Trust the new key and retry sending?'
       );
       if (confirmed) {
-        window.iChatPrivateE2EE.forgetPeerKey(conv.peer_id);
+        window.iChatPrivateE2EE.trustPeerKey(err.key);
         return window.iChatPrivateE2EE.encryptPrivateMessage({
           plaintext: text,
           conversationId: conv.id,
-          receiverId: conv.peer_id
+          receiverId: conv.peer_id,
+          messageType,
+          fileId
         });
       }
     }
@@ -784,7 +782,7 @@ function groupKeyFromPeerKeyError(err) {
   return null;
 }
 
-async function encryptGroupMessageWithTrustRetry({ plaintext, text, conv, groupId, membershipVersion, memberIds }) {
+async function encryptGroupMessageWithTrustRetry({ plaintext, text, conv, groupId, membershipVersion, memberIds, messageType, fileId }) {
   if (!window.iChatGroupE2EE || !window.iChatGroupE2EE.encryptGroupMessage) {
     throw new Error("Group E2EE module is not loaded.");
   }
@@ -806,7 +804,9 @@ async function encryptGroupMessageWithTrustRetry({ plaintext, text, conv, groupI
         plaintext: messageText,
         groupId: targetGroupId,
         membershipVersion: targetMembershipVersion,
-        memberIds: targetMemberIds
+        memberIds: targetMemberIds,
+        messageType,
+        fileId
       });
     } catch (err) {
       const key = groupKeyFromPeerKeyError(err);
@@ -838,6 +838,7 @@ async function encryptGroupMessageWithTrustRetry({ plaintext, text, conv, groupI
   throw new Error("Unable to encrypt the group message after trusting rotated member keys.");
 }
 window.encryptGroupMessageWithTrustRetry = encryptGroupMessageWithTrustRetry;
+window.encryptPrivateMessageWithTrustRetry = encryptPrivateMessageWithTrustRetry;
 
 // ============================================================================
 // 1. API Helpers
@@ -877,7 +878,7 @@ async function apiFetch(url, options = {}) {
     let detail = resp.statusText;
     let code = null;
     try { const body = await resp.json(); detail = body.error || body.detail || detail; code = body.error || null; } catch (_) {}
-    const err = new Error(detail);
+    const err = new Error(code === 'recipient_key_changed' ? recipientKeyChangedLabel() : detail);
     err.code = code;
     throw err;
   }
@@ -1186,45 +1187,25 @@ async function fetchConversations() {
           let plaintext = '';
           const msg = conv.last_message_data;
           const isFileMsg = msg.file_id || (msg.file && msg.file.file_id);
-          if (msg.message_type === 'system') {
-            plaintext = msg.ciphertext;
-          } else if (isFileMsg && !canDecryptMessagePayload(msg, conv.type)) {
+          if (isPlainSystemMessage(msg)) {
+            plaintext = msg.ciphertext || '';
+          } else if (isFileMsg && isLegacyMessageEnvelope(msg) &&
+                     !canDecryptMessagePayload(msg, conv.type)) {
             plaintext = '[' + (msg.message_type || 'file') + ']';
           } else if (!canDecryptMessagePayload(msg, conv.type)) {
-            plaintext = 'Encrypted message';
+            throw Object.assign(new Error('Invalid encrypted message.'), { code: 'invalid_metadata' });
           } else if (conv.type === 'group') {
-            plaintext = await window.iChatGroupE2EE.decryptGroupMessage({
-              algorithm: msg.algorithm,
-              ciphertext: msg.ciphertext,
-              nonce: msg.nonce,
-              auth_tag: msg.auth_tag,
-              group_id: conv.id,
-              membership_version: msg.membership_version,
-              sender_id: msg.sender_id,
-              receiver_id: msg.receiver_id,
-              sender_key_version: msg.sender_key_version,
-              receiver_key_version: msg.receiver_key_version,
-              sender_ephemeral_public_key: msg.sender_ephemeral_public_key,
-            });
+            plaintext = await window.iChatGroupE2EE.decryptGroupMessage({ ...msg, group_id: conv.id });
           } else {
-            plaintext = await window.iChatPrivateE2EE.decryptPrivateMessage({
-              algorithm: msg.algorithm,
-              ciphertext: msg.ciphertext,
-              nonce: msg.nonce,
-              auth_tag: msg.auth_tag,
-              sender_ephemeral_public_key: msg.sender_ephemeral_public_key,
-              conversation_id: conv.id,
-              sender_id: msg.sender_id,
-              receiver_id: msg.receiver_id,
-              sender_key_version: msg.sender_key_version,
-              receiver_key_version: msg.receiver_key_version,
-            });
+            plaintext = await window.iChatPrivateE2EE.decryptPrivateMessage({ ...msg, conversation_id: conv.id });
           }
-          conv.last_message_preview = plaintext;
-          conv.last_message_sender_id = msg.sender_id;
+          const warning = messageSenderAuthWarning(msg);
+          conv.last_message_preview = warning ? senderAuthWarningLabel(warning) : plaintext;
+          conv.last_message_sender_id = isPlainSystemMessage(msg) ? null : msg.sender_id;
         } catch (decryptErr) {
           console.warn(`Failed to decrypt last message preview for conversation ${conv.id}:`, decryptErr);
           conv.last_message_preview = decryptFailureLabel(decryptErr);
+          conv.last_message_sender_id = null;
         }
       }
     }
@@ -1246,8 +1227,9 @@ async function fetchConversations() {
 }
 
 async function fetchMessages(conversationId, page = 1) {
-  const conv = conversationsById[parseInt(conversationId)];
-  if (!conv) return;
+  const conv = conversationsById[Number(conversationId)];
+  if (!conv) return false;
+  const selectionVersion = chatSelectionVersion;
 
   let url;
   if (conv.type === 'group') {
@@ -1258,8 +1240,6 @@ async function fetchMessages(conversationId, page = 1) {
 
   try {
     const data = await apiFetch(url);
-    hasMoreMessages = data.has_next;
-    messagePage = data.page;
 
     // Decrypt each message client-side
     const decrypted = [];
@@ -1267,39 +1247,17 @@ async function fetchMessages(conversationId, page = 1) {
       try {
         let plaintext;
         const isFileMsg = msg.file_id || (msg.file && msg.file.file_id);
-        if (msg.message_type === 'system') {
+        if (isPlainSystemMessage(msg)) {
           plaintext = msg.ciphertext || '';
-        } else if (isFileMsg && !canDecryptMessagePayload(msg, conv.type)) {
+        } else if (isFileMsg && isLegacyMessageEnvelope(msg) &&
+                   !canDecryptMessagePayload(msg, conv.type)) {
           plaintext = '[' + (msg.message_type || 'file') + ']';
         } else if (!canDecryptMessagePayload(msg, conv.type)) {
-          plaintext = decryptFailureLabel({ code: 'invalid_metadata' });
+          throw Object.assign(new Error('Invalid encrypted message.'), { code: 'invalid_metadata' });
         } else if (conv.type === 'group') {
-          plaintext = await window.iChatGroupE2EE.decryptGroupMessage({
-            algorithm: msg.algorithm,
-            ciphertext: msg.ciphertext,
-            nonce: msg.nonce,
-            auth_tag: msg.auth_tag,
-            group_id: conv.id,
-            membership_version: msg.membership_version,
-            sender_id: msg.sender_id,
-            receiver_id: msg.receiver_id,
-            sender_key_version: msg.sender_key_version,
-            receiver_key_version: msg.receiver_key_version,
-            sender_ephemeral_public_key: msg.sender_ephemeral_public_key,
-          });
+          plaintext = await window.iChatGroupE2EE.decryptGroupMessage({ ...msg, group_id: conv.id });
         } else {
-          plaintext = await window.iChatPrivateE2EE.decryptPrivateMessage({
-            algorithm: msg.algorithm,
-            ciphertext: msg.ciphertext,
-            nonce: msg.nonce,
-            auth_tag: msg.auth_tag,
-            sender_ephemeral_public_key: msg.sender_ephemeral_public_key,
-            conversation_id: data.conversation_id || conv.id,
-            sender_id: msg.sender_id,
-            receiver_id: msg.receiver_id,
-            sender_key_version: msg.sender_key_version,
-            receiver_key_version: msg.receiver_key_version,
-          });
+          plaintext = await window.iChatPrivateE2EE.decryptPrivateMessage({ ...msg, conversation_id: data.conversation_id || conv.id });
         }
         decrypted.push({
           id: msg.id,
@@ -1313,7 +1271,9 @@ async function fetchMessages(conversationId, page = 1) {
           sender_avatar_color: msg.sender_avatar_color,
           sender_avatar_url: msg.sender_avatar_url,
           status: msg.status,
-          isSystem: msg.message_type === 'system',
+          senderAuthWarning: messageSenderAuthWarning(msg),
+          fileKeyAlgorithm: isFileMsg && msg.algorithm === window.iChatAuthenticatedE2EE?.algorithm ? msg.algorithm : null,
+          isSystem: isPlainSystemMessage(msg),
           isFile: isFileMsg,
           file: msg.file || null,
           message_type: msg.message_type || 'text',
@@ -1325,7 +1285,8 @@ async function fetchMessages(conversationId, page = 1) {
         const isFileMsg = msg.file_id || (msg.file && msg.file.file_id);
         decrypted.push({
           id: msg.id,
-          text: isFileMsg ? ('[' + (msg.message_type || 'file') + ']') : decryptFailureLabel(decryptErr),
+          text: isFileMsg && isLegacyMessageEnvelope(msg)
+            ? ('[' + (msg.message_type || 'file') + ']') : decryptFailureLabel(decryptErr),
           created_at: msg.created_at,
           time: formatClockTime(new Date(msg.created_at)),
           isSelf: msg.sender_id === myUserId,
@@ -1335,7 +1296,8 @@ async function fetchMessages(conversationId, page = 1) {
           sender_avatar_color: msg.sender_avatar_color,
           sender_avatar_url: msg.sender_avatar_url,
           status: msg.status,
-          decryptError: !isFileMsg,
+          decryptError: !isFileMsg || !isLegacyMessageEnvelope(msg),
+          senderAuthWarning: isLegacyMessageEnvelope(msg) ? messageSenderAuthWarning(msg) : null,
           isFile: isFileMsg,
           file: msg.file || null,
           message_type: msg.message_type || 'text',
@@ -1345,16 +1307,24 @@ async function fetchMessages(conversationId, page = 1) {
       }
     }
 
-    // For page 1, replace; for higher pages, prepend (older messages)
-    if (page === 1) {
-      messages = decrypted.reverse(); // API returns newest-first
-    } else {
-      // Prepend older messages
-      messages = [...decrypted.reverse(), ...messages];
+    if (selectionVersion !== chatSelectionVersion || Number(activeChatId) !== Number(conversationId)) return false;
+    hasMoreMessages = data.has_next;
+    messagePage = data.page;
+    const applied = new Map(messages.map(message => [message.id, message]));
+    const timeline = decrypted.reverse().map(message => {
+      const existing = applied.get(message.id);
+      applied.delete(message.id);
+      return existing && !existing.decryptError ? existing : message;
+    });
+    for (const message of applied.values()) {
+      timeline.splice(ChatConnection.timelineInsertIndex(timeline, message), 0, message);
     }
+    messages = timeline;
+    return { newestId: data.messages[0]?.id };
   } catch (err) {
     console.error('Failed to fetch messages:', err);
     logToCryptoConsole(`[API] Failed to load messages: ${err.message}`);
+    return false;
   }
 }
 
@@ -1833,7 +1803,8 @@ async function handleWebSocketError(data) {
   const payload = data.data || {};
   const requestId = data.request_id || payload.request_id;
   const code = payload.code || data.code || 'error';
-  const message = payload.message || data.message || 'Unknown error';
+  const message = code === 'recipient_key_changed'
+    ? recipientKeyChangedLabel() : (payload.message || data.message || 'Unknown error');
   logToCryptoConsole(`[WebSocket Error] ${code}: ${message}`);
 
   // P4 T31: protocol-level failures are not tied to a pending message.
@@ -1851,10 +1822,10 @@ async function handleWebSocketError(data) {
     const pending = pendingOutgoingMessages[requestId];
     delete pendingOutgoingMessages[requestId];
     const msg = messages.find(m => m.id === requestId);
+    const staleKey = code === 'recipient_key_changed';
+    if (staleKey) restoreRejectedDraft(pending.conversationId, pending.text);
     if (msg) {
-      // T33: only a message that never reached persistence may fail; the
-      // outbox keeps the envelope for a same-ID retry after reconnect.
-      if (chatOutbox && chatOutbox.failed(requestId, message)) {
+      if (chatOutbox && chatOutbox.failed(requestId, message, !staleKey)) {
         msg.status = 'failed';
         msg.error = message;
         patchMessageStatusInPlace(msg);
@@ -1884,40 +1855,44 @@ function tagLastMessageRow(messageId) {
 
 async function handlePrivateMessageReceived(data, meta) {
   const payload = data.data || data;
-  const convId = parseInt(payload.conversation_id);
+  const convId = Number(payload.conversation_id);
   const conv = conversationsById[convId];
   const isFileMsg = payload.file_id || (payload.file && payload.file.file_id);
   const fileData = payload.file || null;
+  const isSystem = isPlainSystemMessage(payload);
   let plaintext;
   let decryptError = null;
 
   try {
-    if (isFileMsg && !canDecryptMessagePayload(payload, 'single')) {
+    if (isSystem) {
+      plaintext = payload.ciphertext || '';
+    } else if (isFileMsg && isLegacyMessageEnvelope(payload) &&
+        !canDecryptMessagePayload(payload, 'single')) {
       plaintext = '[' + (payload.message_type || 'file') + ']';
     } else if (window.iChatPrivateE2EE) {
-      plaintext = await window.iChatPrivateE2EE.decryptPrivateMessage({
-        algorithm: payload.algorithm,
-        ciphertext: payload.ciphertext,
-        nonce: payload.nonce,
-        auth_tag: payload.auth_tag,
-        sender_ephemeral_public_key: payload.sender_ephemeral_public_key,
-        conversation_id: payload.conversation_id,
-        sender_id: payload.sender_id,
-        receiver_id: payload.receiver_id,
-        sender_key_version: payload.sender_key_version,
-        receiver_key_version: payload.receiver_key_version,
-      });
+      plaintext = await window.iChatPrivateE2EE.decryptPrivateMessage(payload);
     } else {
       throw new Error('missing_key_material');
     }
   } catch (err) {
     console.error('Failed to decrypt incoming message:', err);
-    if (isFileMsg) {
+    if (isFileMsg && isLegacyMessageEnvelope(payload)) {
       plaintext = '[' + (payload.message_type || 'file') + ']';
     } else {
       plaintext = decryptFailureLabel(err);
       decryptError = err;
     }
+  }
+
+  const isActive = convId === Number(activeChatId);
+  if (isActive) {
+    const existing = messages.find(msg => msg.id === payload.message_id);
+    if (existing) {
+      if (!existing.decryptError) return true;
+      return !decryptError && applyDecryptedPlaceholder(existing, payload, plaintext);
+    }
+  } else if (backgroundSeen(convId, payload.message_id)) {
+    return true;
   }
 
   const newMsg = {
@@ -1930,35 +1905,31 @@ async function handlePrivateMessageReceived(data, meta) {
     sender_name: conv ? conv.name : undefined,
     sender_avatar_url: payload.sender_avatar_url || '',
     status: 'received',
+    senderAuthWarning: !decryptError && messageSenderAuthWarning(payload),
+    isSystem,
     decryptError: !!decryptError,
     reply_to_message_id: payload.reply_to_message_id,
     isFile: isFileMsg,
     file: fileData,
+    fileKeyAlgorithm: isFileMsg && payload.algorithm === window.iChatAuthenticatedE2EE?.algorithm ? payload.algorithm : null,
     message_type: payload.message_type || 'text',
     file_id: payload.file_id || (fileData ? fileData.file_id : null),
   };
 
-  // `messages` holds the ACTIVE conversation only; a global id check
-  // would collide across conversations (review round 2).
-  if (parseInt(payload.conversation_id) === Number(activeChatId) &&
-      messages.some(msg => msg.id === payload.message_id)) return true;
-  if (parseInt(payload.conversation_id) !== Number(activeChatId) &&
-      backgroundSeen(parseInt(payload.conversation_id), payload.message_id)) {
-    return true; // already applied via the other channel
-  }
-
   if (conv) {
     updateSidebarPreview(
       conv,
-      decryptError ? 'Encrypted message' : (isFileMsg ? ('[' + (payload.message_type || 'file') + ']') : plaintext),
+      decryptError ? 'Encrypted message' : newMsg.senderAuthWarning
+        ? senderAuthWarningLabel(newMsg.senderAuthWarning)
+        : (isFileMsg ? ('[' + (payload.message_type || 'file') + ']') : plaintext),
       newMsg.time,
-      payload.sender_id
+      decryptError || isSystem ? null : payload.sender_id
     );
   } else {
     ensureNotificationConversation(convId).catch(() => {});
   }
 
-  if (activeChatId === convId) {
+  if (isActive) {
     // T33 review: a resumed sync walk can deliver older messages after
     // newer realtime ones - insert by timeline position instead of
     // appending, and move the rendered node to the right spot.
@@ -1972,8 +1943,7 @@ async function handlePrivateMessageReceived(data, meta) {
     }
     patchMessageRowInPlace(newMsg);
     scrollToBottom();
-    // Send delivery receipt (only for messages from others)
-    if (!newMsg.isSelf && wsClient) {
+    if (!decryptError && !newMsg.isSelf && wsClient) {
       wsClient.sendPayload({
         event: 'message.receipt.update',
         data: {
@@ -1984,9 +1954,8 @@ async function handlePrivateMessageReceived(data, meta) {
       });
     }
   } else {
-    // Increment unread badge
-    if (conv) {
-      backgroundMark(parseInt(payload.conversation_id), payload.message_id);
+    if (conv && !decryptError) {
+      backgroundMark(convId, payload.message_id);
       conv.unread = (conv.unread || 0) + 1;
       const badge = document.getElementById(`unread-badge-${convId}`);
       if (badge) {
@@ -2001,7 +1970,7 @@ async function handlePrivateMessageReceived(data, meta) {
     convId: convId,
     convType: 'single',
     isSelf: newMsg.isSelf,
-    decryptError: !!decryptError,
+    decryptError: !!decryptError || Boolean(newMsg.senderAuthWarning),
     isFileMsg: isFileMsg,
     text: isFileMsg ? '' : plaintext,
     senderName: conv ? conv.name : undefined,
@@ -2010,34 +1979,31 @@ async function handlePrivateMessageReceived(data, meta) {
   // Sync items must report whether they were APPLIED (review: the cursor
   // may only advance after a successful apply; decryption failures stop
   // the walk without advancing).
-  return isFileMsg || !decryptError;
+  return !decryptError;
 }
 
 async function handleGroupMessageReceived(data, meta) {
   const payload = data.data || data;
-  const convId = payload.group_id;
+  const convId = Number(payload.group_id);
+  if (Number(payload.sender_id) === Number(myUserId) && payload.client_message_id &&
+      pendingOutgoingMessages[payload.client_message_id]) {
+    handleMessageAccepted({ data: { ...payload, status: 'sent' } });
+    return true;
+  }
   const conv = conversationsById[convId];
   const isFileMsg = payload.file_id || (payload.file && payload.file.file_id);
   const fileData = payload.file || null;
+  const isSystem = isPlainSystemMessage(payload);
 
   try {
     let plaintext;
-    if (isFileMsg && !canDecryptMessagePayload(payload, 'group')) {
+    if (isSystem) {
+      plaintext = payload.ciphertext || '';
+    } else if (isFileMsg && isLegacyMessageEnvelope(payload) &&
+        !canDecryptMessagePayload(payload, 'group')) {
       plaintext = '[' + (payload.message_type || 'file') + ']';
     } else if (window.iChatGroupE2EE) {
-      plaintext = await window.iChatGroupE2EE.decryptGroupMessage({
-        algorithm: payload.algorithm,
-        ciphertext: payload.ciphertext,
-        nonce: payload.nonce,
-        auth_tag: payload.auth_tag,
-        group_id: convId,
-        membership_version: payload.membership_version,
-        sender_id: payload.sender_id,
-        receiver_id: payload.receiver_id,
-        sender_key_version: payload.sender_key_version,
-        receiver_key_version: payload.receiver_key_version,
-        sender_ephemeral_public_key: payload.sender_ephemeral_public_key,
-      });
+      plaintext = await window.iChatGroupE2EE.decryptGroupMessage({ ...payload, group_id: convId });
     } else {
       throw new Error('missing_key_material');
     }
@@ -2052,21 +2018,25 @@ async function handleGroupMessageReceived(data, meta) {
       sender_name: payload.sender_name || (getGroupMemberInfo(convId, payload.sender_id) || {}).display_name,
       sender_avatar_url: payload.sender_avatar_url || '',
       status: 'received',
+      senderAuthWarning: messageSenderAuthWarning(payload),
+      isSystem,
       reply_to_message_id: payload.reply_to_message_id,
       isFile: isFileMsg,
       file: fileData,
+      fileKeyAlgorithm: isFileMsg && payload.algorithm === window.iChatAuthenticatedE2EE?.algorithm ? payload.algorithm : null,
       message_type: payload.message_type || 'text',
       file_id: payload.file_id || (fileData ? fileData.file_id : null),
     };
 
-    if (Number(convId) === Number(activeChatId) &&
-        messages.some(msg => msg.id === payload.message_id)) return true;
-    if (Number(convId) !== Number(activeChatId) &&
-        backgroundSeen(Number(convId), payload.message_id)) {
-      return true; // already applied via the other channel
+    const isActive = convId === Number(activeChatId);
+    if (isActive) {
+      const existing = messages.find(msg => msg.id === payload.message_id);
+      if (existing) return !existing.decryptError || applyDecryptedPlaceholder(existing, payload, plaintext);
+    } else if (backgroundSeen(convId, payload.message_id)) {
+      return true;
     }
 
-    if (activeChatId === convId) {
+    if (isActive) {
       const insertIdx = ChatConnection.timelineInsertIndex(messages, newMsg);
       messages.splice(insertIdx, 0, newMsg);
       appendMessageElement(newMsg);
@@ -2089,13 +2059,15 @@ async function handleGroupMessageReceived(data, meta) {
       }
     }
     if (conv) {
-      updateSidebarPreview(conv, isFileMsg ? ('[' + (payload.message_type || 'file') + ']') : plaintext, newMsg.time, payload.sender_id);
+      const preview = newMsg.senderAuthWarning ? senderAuthWarningLabel(newMsg.senderAuthWarning)
+        : (isFileMsg ? ('[' + (payload.message_type || 'file') + ']') : plaintext);
+      updateSidebarPreview(conv, preview, newMsg.time, isSystem ? null : payload.sender_id);
     }
     notifyIncomingChatMessage({
       convId: Number(convId),
       convType: 'group',
       isSelf: newMsg.isSelf,
-      decryptError: false,
+      decryptError: Boolean(newMsg.senderAuthWarning),
       isFileMsg: isFileMsg,
       text: isFileMsg ? '' : plaintext,
       senderName: newMsg.sender_name,
@@ -2117,6 +2089,7 @@ async function handleGroupMessageReceived(data, meta) {
 
 function handleMessageStatusUpdate(data) {
   const payload = data.data || data;
+  if (payload.conversation_id != null && Number(payload.conversation_id) !== Number(activeChatId)) return;
   const msg = messages.find(m => m.id === payload.message_id);
   if (msg) {
     // T33: receipts are forward-only (sending/sent/delivered/read never
@@ -2260,14 +2233,15 @@ async function deriveActiveSessionKey(convId) {
 function sendReadReceipts(conv) {
   if (!wsClient || !wsClient.sendPayload) return;
   messages.forEach(function(msg) {
-    if (msg.isSelf) return; // don't send receipts for own messages
+    if (msg.isSelf || msg.isDeleted || msg.decryptError) return;
     if (msg.status === 'delivered' || msg.status === 'sent' || msg.status === 'received') {
       wsClient.sendPayload({
         event: 'message.receipt.update',
         data: {
           conversation_type: conv.type === 'group' ? 'group' : 'single',
           message_id: msg.id,
-          status: 'read'
+          status: 'read',
+          message_only: true
         }
       });
     }
@@ -2578,23 +2552,60 @@ function handleProfileUpdatedEvent(data) {
 }
 
 // 6. Chat Selection & Rendering
+function isVisibleChatSelection(conversationId, selectionVersion) {
+  if (selectionVersion !== chatSelectionVersion || Number(activeChatId) !== Number(conversationId)) return false;
+  if (document.getElementById('active-chat-window')?.classList.contains('hidden')) return false;
+  return !(window.innerWidth < 768 &&
+    (window.location.hash !== '#chat-open' || document.getElementById('chat-window-container')?.classList.contains('hidden')));
+}
+
+async function markRenderedConversationRead(conv, selectionVersion, history, retryIfStale = true) {
+  if (!isVisibleChatSelection(conv.id, selectionVersion) || !history?.newestId ||
+      messages.some(msg => !msg.isDeleted && msg.decryptError)) return;
+
+  const response = await fetch('/api/conversations/' + conv.id + '/read/', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRFToken': getCookie('csrftoken') || ''
+    },
+    body: JSON.stringify({ through_message_id: history.newestId })
+  });
+  if (!isVisibleChatSelection(conv.id, selectionVersion)) return;
+
+  if (response.status === 409 && retryIfStale) {
+    const refreshed = await fetchMessages(conv.id);
+    if (refreshed && isVisibleChatSelection(conv.id, selectionVersion)) {
+      renderMessages();
+      await markRenderedConversationRead(conv, selectionVersion, refreshed, false);
+    }
+    return;
+  }
+  const latestVisible = messages.findLast(msg => !msg.isDeleted && isPositiveIntegerValue(msg.id));
+  if (!response.ok || latestVisible?.id !== history.newestId) return;
+  const badge = document.getElementById(`unread-badge-${conv.id}`);
+  if (badge) { badge.classList.add('hidden'); badge.textContent = '0'; }
+  conv.unread = 0;
+}
+
 async function selectChat(chatId) {
   saveActiveConversationDraftFromInput();
   closeChatSearch();
   activeSpecialChatId = null;
-  activeChatId = parseInt(chatId);
-  const conv = conversationsById[activeChatId];
+  const conversationId = Number(chatId);
+  activeChatId = conversationId;
+  const selectionVersion = ++chatSelectionVersion;
+  const conv = conversationsById[conversationId];
   if (!conv) return;
+  messages = [];
+  messagePage = 1;
+  hasMoreMessages = false;
+  document.getElementById('message-history-container')?.replaceChildren();
 
   // Highlight active chat
   document.querySelectorAll(".chat-item-btn").forEach(item => item.classList.remove("active"));
   const activeItem = document.getElementById(`chat-item-${chatId}`);
   if (activeItem) activeItem.classList.add("active");
-
-  // Clear unread badge
-  const badge = document.getElementById(`unread-badge-${chatId}`);
-  if (badge) { badge.classList.add("hidden"); badge.textContent = "0"; }
-  conv.unread = 0;
 
   // Close header dropdown
   const headerDropdown = document.getElementById("chat-header-more-dropdown");
@@ -2603,7 +2614,8 @@ async function selectChat(chatId) {
   if (headerMoreBtn) headerMoreBtn.classList.remove("bg-bgSearch", "text-textMain");
 
   // Derive session key
-  await deriveActiveSessionKey(activeChatId);
+  await deriveActiveSessionKey(conversationId);
+  if (selectionVersion !== chatSelectionVersion || activeChatId !== conversationId) return;
 
   // Populate header
   var headerAvatar = document.getElementById("chat-header-avatar");
@@ -2671,28 +2683,17 @@ async function selectChat(chatId) {
     window.location.hash = 'chat-open';
   }
 
-  // Load messages
-  messages = [];
-  messagePage = 1;
-  hasMoreMessages = true;
-  await fetchMessages(activeChatId);
+  const history = await fetchMessages(conversationId);
+  if (!isVisibleChatSelection(conversationId, selectionVersion)) return;
   renderMessages();
   scrollToBottom();
   restoreDraftForActiveConversation();
   showRightPanelMainView();
   await updateDetailsPanelRich(conv);
+  if (!isVisibleChatSelection(conversationId, selectionVersion)) return;
 
-  // Send read receipts for any undelivered messages
   sendReadReceipts(conv);
-
-  // Mark conversation as read via REST API
-  fetch('/api/conversations/' + activeChatId + '/read/', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-CSRFToken': getCookie('csrftoken') || ''
-    }
-  }).catch(function() {});
+  markRenderedConversationRead(conv, selectionVersion, history).catch(() => {});
 
   // Update header with presence data
   updateHeaderPresence(conv);
@@ -3870,6 +3871,27 @@ function setupComposerFileDropAndPaste(chatInput) {
 // Message sending
 // ============================================================================
 
+function recipientKeyChangedLabel() {
+  return _t4(
+    'A recipient changed their encryption key. Verify the new fingerprint and send again.',
+    '接收方已更换加密密钥，请验证新指纹后重新发送。',
+    '接收方已更換加密金鑰，請驗證新指紋後重新傳送。',
+    '受信者の暗号鍵が変更されました。新しい指紋を確認してから再送してください。'
+  );
+}
+
+function restoreRejectedDraft(conversationId, text) {
+  if (!text || getConversationDraft(conversationId)) return;
+  const textarea = Number(conversationId) === Number(activeChatId) ? document.getElementById('chat-input-textarea') : null;
+  if (textarea && textarea.value) return;
+  setConversationDraft(conversationId, text);
+  if (textarea) {
+    textarea.value = text;
+    adjustTextareaHeight(textarea);
+    updateMarkdownPreview();
+  }
+}
+
 async function sendMessage() {
   if (!e2eeKeyReady) {
     const recovered = await recoverE2EEKeyForSending();
@@ -4007,6 +4029,11 @@ async function sendMessage() {
     chatOutbox.accepted(clientMsgId);
     handleMessageAccepted({ data: accepted });
   } catch (err) {
+    if (err.code === 'recipient_key_changed') {
+      delete pendingOutgoingMessages[clientMsgId];
+      chatOutbox.failed(clientMsgId, err.message, false);
+    }
+    if (err.code === 'recipient_key_changed' || err.code === 'peer_key_changed') restoreRejectedDraft(conv.id, text);
     console.error("Send failed:", err);
     logToCryptoConsole("[Send Error] " + err.message);
     window.showToast(err.message || "Send failed.");
@@ -5734,10 +5761,14 @@ function setupInfiniteScroll() {
     if (container.scrollTop < 100 && hasMoreMessages && !isLoadingMessages && activeChatId) {
       isLoadingMessages = true;
       const prevScrollHeight = container.scrollHeight;
-      fetchMessages(activeChatId, messagePage + 1).then(() => {
-        requestAnimationFrame(() => {
-          container.scrollTop = container.scrollHeight - prevScrollHeight;
-        });
+      const selectionVersion = chatSelectionVersion;
+      fetchMessages(activeChatId, messagePage + 1).then(loaded => {
+        if (loaded && selectionVersion === chatSelectionVersion) {
+          renderMessages();
+          requestAnimationFrame(() => {
+            if (selectionVersion === chatSelectionVersion) container.scrollTop = container.scrollHeight - prevScrollHeight;
+          });
+        }
         isLoadingMessages = false;
       });
     }
@@ -5800,14 +5831,15 @@ function applyImagePreviewToBubble(div, fileId, convType) {
       retry.addEventListener('click', function (event) {
         event.preventDefault();
         event.stopPropagation();
-        filePreviewCache.delete(String(fileId));
+        filePreviewCache.delete(cacheKey);
         applyImagePreviewToBubble(div, fileId, convType);
       });
     }
     if (window.lucide && window.lucide.createIcons) lucide.createIcons({ nodes: frame.querySelectorAll('[data-lucide]') });
   }
 
-  var cacheKey = String(fileId);
+  var expectedAlgorithm = div.dataset?.fileKeyAlgorithm;
+  var cacheKey = expectedAlgorithm ? String(fileId) + ':' + expectedAlgorithm : String(fileId);
   var cached = filePreviewCache.get(cacheKey);
   if (cached && cached.status === 'loaded') {
     renderLoaded(cached);
@@ -5834,7 +5866,7 @@ function applyImagePreviewToBubble(div, fileId, convType) {
     return;
   }
 
-  var promise = window.iChatFileTransfer.fetchAndDecryptFile(parseInt(fileId), convType).then(function (result) {
+  var promise = window.iChatFileTransfer.fetchAndDecryptFile(parseInt(fileId), convType, expectedAlgorithm).then(function (result) {
     if (!result || !result.blob || result.blob.type.indexOf('image/') !== 0) {
       throw new Error('not_image');
     }
@@ -6170,7 +6202,7 @@ function runFileDownload(btn, container, conv, fileId) {
   btn.classList.add('downloading');
   btn.innerHTML = '<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i> Downloading...';
   lucide.createIcons();
-  return window.iChatFileTransfer.fetchAndDecryptFile(parseInt(fid, 10), convType).then(function (result) {
+  return window.iChatFileTransfer.fetchAndDecryptFile(parseInt(fid, 10), convType, container?.dataset?.fileKeyAlgorithm).then(function (result) {
     if (!result || !result.blob) throw new Error('empty download');
     var url = URL.createObjectURL(result.blob);
     var previewEl = container && container.querySelector('.file-bubble-preview');
@@ -6307,11 +6339,29 @@ function renderStatusIconHtml(msg) {
   return '<i data-lucide="' + iconName + '" class="w-3.5 h-3.5 ' + iconClass + (extraClass ? ' ' + extraClass : '') + '" title="' + tooltip + '"></i>';
 }
 
+function senderAuthWarningLabel(warning) {
+  if (warning === 'historical_key') {
+    return _t4(
+      'Historical sender key unverified', '历史发件人密钥未经验证',
+      '歷史寄件者金鑰未經驗證', '過去の送信者鍵は未認証'
+    );
+  }
+  return _t4(
+    'Legacy · sender unverified', '旧版 · 发件人未认证',
+    '舊版 · 寄件者未驗證', '旧形式 · 送信者未認証'
+  );
+}
+
+function renderSenderAuthWarning(msg) {
+  return '<span>' + escapeHtml(senderAuthWarningLabel(msg.senderAuthWarning)) + '</span>';
+}
+
 function renderFileMessageBubble(div, msg, conv, groupMeta) {
   var _a = groupMeta || {}, isConsecutive = _a.isConsecutive, isFirstInGroup = _a.isFirstInGroup, isLastInGroup = _a.isLastInGroup;
   var messageType = msg.message_type || 'file';
   var fileData = msg.file || {};
   var fileId = msg.file_id || fileData.file_id;
+  if (msg.fileKeyAlgorithm) div.dataset.fileKeyAlgorithm = msg.fileKeyAlgorithm;
   var kindLabel = messageType === 'image' ? 'Image' : messageType === 'sticker' ? 'Sticker' : 'File';
 
   var bubbleClass = msg.isSelf ? 'bubble-self' : 'bubble-peer';
@@ -6362,6 +6412,7 @@ function renderFileMessageBubble(div, msg, conv, groupMeta) {
       captionHtml +
       '<div class="file-image-meta">' +
         '<span>' + escapeHtml(fileSizeText) + '</span>' +
+        (msg.senderAuthWarning ? renderSenderAuthWarning(msg) : '') +
         '<span>' + messageTime + '</span>' +
         (msg.isSelf ? renderStatusIconHtml(msg) : '') +
       '</div>' +
@@ -6387,7 +6438,8 @@ function renderFileMessageBubble(div, msg, conv, groupMeta) {
       '</div>' +
       '<div class="file-bubble-preview hidden"></div>' +
       captionHtml +
-      '<div class="message-meta-line"><span>' + messageTime + '</span>' + (msg.isSelf ? renderStatusIconHtml(msg) : '') + '</div>' +
+      '<div class="message-meta-line">' + (msg.senderAuthWarning ? renderSenderAuthWarning(msg) : '') +
+      '<span>' + messageTime + '</span>' + (msg.isSelf ? renderStatusIconHtml(msg) : '') + '</div>' +
       '</div>';
   }
 
@@ -6479,6 +6531,7 @@ function createMessageBubbleElementNew(msg, groupMeta, conv) {
       + replyQuoteHtml
       + '<div class="message-text-content">' + messageText + '</div>'
       + '<div class="message-meta-line">'
+      + (msg.senderAuthWarning ? renderSenderAuthWarning(msg) : '')
       + '<span>' + messageTime + '</span>'
       + statusIconHtml
       + '</div></div>';
@@ -6505,7 +6558,8 @@ function createMessageBubbleElementNew(msg, groupMeta, conv) {
       + senderNameHtml
       + replyQuoteHtml
       + '<div class="message-text-content">' + messageText + '</div>'
-      + '<div class="message-meta-line"><span>' + messageTime + '</span></div>'
+      + '<div class="message-meta-line">' + (msg.senderAuthWarning ? renderSenderAuthWarning(msg) : '')
+      + '<span>' + messageTime + '</span></div>'
       + '</div>';
   }
   div.querySelectorAll(".message-reply-quote").forEach(function(replyQuote) {

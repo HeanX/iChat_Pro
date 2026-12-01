@@ -628,40 +628,21 @@
         client_message_id: clientMsgId,
         message_type: isFileForward ? (msg.message_type || (msg.file && msg.file.message_kind) || 'file') : 'text',
       };
+      var fileKeyBytes;
       if (isFileForward) {
         payload.file_id = sourceFileId;
-        payload.file_keys = [];
         if (!window.iChatFileTransfer || !window.iChatFileTransfer.fetchFileKeyBytes) {
           throw new Error('File transfer module not loaded');
         }
         var keyResult = await window.iChatFileTransfer.fetchFileKeyBytes(
           sourceFileId,
-          sourceConv && sourceConv.type === 'group' ? 'group' : 'single'
+          sourceConv && sourceConv.type === 'group' ? 'group' : 'single',
+          msg.fileKeyAlgorithm
         );
-        var fileKeyBytes = keyResult.fileKeyBytes;
-        var targetE2EE = targetConv.type === 'group' ? window.iChatGroupE2EE : window.iChatPrivateE2EE;
-        if (!targetE2EE || typeof targetE2EE.wrapFileKey !== 'function') {
-          throw new Error('File key wrapping module not loaded');
-        }
-        var selfMetadata = targetConv.type === 'group'
-          ? {
-              group_id: targetConv.id,
-              membership_version: targetConv.membership_version || 1,
-              sender_id: window.myUserId,
-              receiver_id: window.myUserId,
-              sender_key_version: window.localKeyVersion || 1,
-              receiver_key_version: 0,
-            }
-          : {
-              conversation_id: targetConv.id,
-              sender_id: window.myUserId,
-              receiver_id: window.myUserId,
-              sender_key_version: window.localKeyVersion || 1,
-              receiver_key_version: 0,
-            };
-        var selfWrapped = await targetE2EE.wrapFileKey(fileKeyBytes, sourceFileId, window.myUserId, selfMetadata);
-        if (selfWrapped) payload.file_keys.push(selfWrapped);
+        fileKeyBytes = keyResult.fileKeyBytes;
+        if (!plaintext) plaintext = '[' + payload.message_type + ']';
       }
+
 
       if (targetConv.type === 'group') {
         // Group target: encrypt for each member
@@ -676,34 +657,25 @@
               plaintext: plaintext,
               conv: targetConv,
               memberIds: memberIds,
+              messageType: payload.message_type,
+              fileId: sourceFileId,
             })
           : await window.iChatGroupE2EE.encryptGroupMessage({
               plaintext: plaintext,
               groupId: targetConv.id,
               membershipVersion: targetConv.membership_version || 1,
               memberIds: memberIds,
+              messageType: payload.message_type,
+              fileId: sourceFileId,
             });
         payload.algorithm = result.algorithm;
         payload.sender_key_version = result.sender_key_version;
         payload.membership_version = result.membership_version;
-        if (isFileForward && typeof window.iChatGroupE2EE.wrapFileKey === 'function') {
-          for (var i = 0; i < memberIds.length; i++) {
-            var holderId = memberIds[i];
-            if (Number(holderId) === Number(window.myUserId)) continue;
-            payload.file_keys.push(await window.iChatGroupE2EE.wrapFileKey(
-              fileKeyBytes,
-              sourceFileId,
-              holderId,
-              {
-                group_id: targetConv.id,
-                membership_version: result.membership_version,
-                sender_id: window.myUserId,
-                receiver_id: holderId,
-                sender_key_version: result.sender_key_version,
-                receiver_key_version: 0,
-              }
-            ));
-          }
+        payload.sender_copy = result.sender_copy;
+        if (isFileForward) {
+          payload.file_keys = await window.iChatFileTransfer.wrapMessageFileKeys(
+            fileKeyBytes, sourceFileId, targetConv.type, result
+          );
         }
         // Enrich each recipient with fields the REST forward view expects:
         // receiver_id (not user_id), sender_key_version, algorithm
@@ -725,25 +697,19 @@
           throw new Error('Private E2EE module or peer info missing');
         }
         payload.peer_id = targetConv.peer_id;
-        if (isFileForward && typeof window.iChatPrivateE2EE.wrapFileKey === 'function') {
-          payload.file_keys.push(await window.iChatPrivateE2EE.wrapFileKey(
-            fileKeyBytes,
-            sourceFileId,
-            targetConv.peer_id,
-            {
-              conversation_id: targetConv.id,
-              sender_id: window.myUserId,
-              receiver_id: targetConv.peer_id,
-              sender_key_version: window.localKeyVersion || 1,
-              receiver_key_version: 0,
-            }
-          ));
+        var encResult = window.encryptPrivateMessageWithTrustRetry
+          ? await window.encryptPrivateMessageWithTrustRetry({
+              text: plaintext, conv: targetConv, messageType: payload.message_type, fileId: sourceFileId,
+            })
+          : await window.iChatPrivateE2EE.encryptPrivateMessage({
+              plaintext, conversationId: targetConv.id, receiverId: targetConv.peer_id,
+              messageType: payload.message_type, fileId: sourceFileId,
+            });
+        if (isFileForward) {
+          payload.file_keys = await window.iChatFileTransfer.wrapMessageFileKeys(
+            fileKeyBytes, sourceFileId, targetConv.type, encResult
+          );
         }
-        var encResult = await window.iChatPrivateE2EE.encryptPrivateMessage({
-          plaintext: plaintext,
-          conversationId: targetConv.id,
-          receiverId: targetConv.peer_id,
-        });
         payload.ciphertext = encResult.ciphertext;
         payload.nonce = encResult.nonce;
         payload.auth_tag = encResult.auth_tag;

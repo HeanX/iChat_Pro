@@ -158,5 +158,26 @@
     ]));
   }
 
-  window.iChatAuthenticatedE2EE = { algorithm, seal, open, verifyFingerprint, localPublicKey, messageInfo, fileKeyInfo };
+  function isHistoricalIdentity(key, trusted) {
+    return Object.keys(trusted.versions).some(version => Number(version) > Number(key.key_version));
+  }
+
+  function senderAuthWarning(envelope, viewerId) {
+    if (envelope.algorithm !== algorithm) return 'legacy';
+    if (Number(envelope.sender_id) === Number(viewerId)) return null;
+    const stored = window.localStorage.getItem('ichat_peer_identity:' + envelope.sender_id);
+    if (stored) {
+      try {
+        const trusted = JSON.parse(stored);
+        if (trusted?.versions?.[envelope.sender_key_version] ||
+            Number(trusted?.key_version) === Number(envelope.sender_key_version)) return null;
+      } catch (_) {}
+    }
+    return 'historical_key';
+  }
+
+  window.iChatAuthenticatedE2EE = {
+    algorithm, seal, open, verifyFingerprint, localPublicKey, messageInfo, fileKeyInfo,
+    isHistoricalIdentity, senderAuthWarning
+  };
 })();

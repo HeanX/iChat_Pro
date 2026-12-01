@@ -50,7 +50,7 @@
 | --- | --- | --- |
 | `EncryptedFile` | `upload_id`(UUID, unique)、`client_file_id`、`owner`、`sender`、`conversation`、`message_kind`、`parent_file_id`、`status`(uploading/available/failed/deleted)、`storage_path`、`total_size_bytes`、`chunk_size_bytes`(默认 1 MiB)、`chunk_count`、`algorithm`、`ciphertext_sha256`、`encrypted_metadata`+`metadata_nonce`+`metadata_auth_tag`、`expires_at`、`deleted_at` | `upload_id` 唯一；唯一约束 `unique_client_file_per_owner` = `(owner, client_file_id)` |
 | `EncryptedFileChunk` | `chunk_index`、`size_bytes`、`offset_bytes`、`nonce`、`auth_tag`、`ciphertext_sha256`、`storage_path`（合并后置空） | 唯一 `unique_file_chunk_index` = `(file, chunk_index)` |
-| `EncryptedFileKey` | `encrypted_file_key`、`nonce`、`auth_tag`、`algorithm`(默认 AES-256-GCM)、`sender`、`sender_key_version`、`receiver_key_version`、`membership_version` | 唯一 `unique_file_key_per_holder` = `(file, holder)` |
+| `EncryptedFileKey` | `encrypted_file_key`、`nonce`、`auth_tag`、`algorithm`(默认 AES-256-GCM)、`sender`、`sender_key_version`、`receiver_key_version`、`membership_version` | 唯一 `unique_file_key_holder_suite` = `(file, holder, receiver_key_version, algorithm)`，旧版未标版本用 0 存储 |
 
 > **字段名易错点**：模型里是 `chunk_size_bytes` 和 `total_size_bytes`，**不是** `chunk_size` / `total_size`。写视图或迁移时按符号名核对。
 
@@ -72,7 +72,7 @@ POST   /api/files/<file_id>/messages/           把文件挂到消息上发送
 DELETE /api/files/uploads/<id>/cancel/          取消
 ```
 
-**服务端全程只见密文**。文件密钥由客户端用各收件人公钥包裹后写入 `EncryptedFileKey`，服务端不持有任何明文密钥。
+**服务端全程只见密文**。客户端按同一次选定的收件公钥版本加密卡片并包裹文件密钥。群发件人发送设备和活动公钥版本不同时，会同时包裹两份。转发可为同一持有者增加新版本，历史版本保留。下载接口只返回当前持有者的包裹，客户端可用 `recipient_copies` 中匹配现有私钥的版本。
 
 客户端的 AAD 约定（客户端侧，服务端不校验但必须与加解密两端一致）：
 

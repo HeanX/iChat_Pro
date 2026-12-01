@@ -262,6 +262,7 @@
           );
         }
       } else {
+        if (options.allowHistoricalIdentity && window.iChatAuthenticatedE2EE.isHistoricalIdentity(key, trusted)) return;
         if (options.allowNewVersionForDecrypt) {
           if (typeof CustomEvent === 'function' && typeof window.dispatchEvent === 'function') {
             window.dispatchEvent(new CustomEvent('ichat:peer-key-observed', {
@@ -389,7 +390,7 @@
       } catch {
         throw new PrivateChatCryptoError('sender_auth_failed', 'Unable to authenticate the encrypted message.');
       }
-      if (senderKey) rememberPeerIdentity(senderKey);
+      if (senderKey) rememberPeerIdentity(senderKey, { allowHistoricalIdentity: true });
       return new TextDecoder().decode(plaintext);
     }
 

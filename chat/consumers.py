@@ -812,6 +812,8 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             'created_at': group_msg.created_at.isoformat(),
             'file_id': group_msg.file_id_id,
         }
+        if viewer_id == group_msg.sender_id:
+            result["client_message_id"] = group_msg.client_message_id
         # Attach file sub-object for file messages
         if group_msg.file_id_id:
             file_data = ChatConsumer._build_file_payload(group_msg.file_id_id, recipient.receiver_id)
@@ -842,17 +844,9 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             'metadata_auth_tag': ef.metadata_auth_tag,
             'ciphertext_sha256': ef.ciphertext_sha256,
         }
-        fk = EncryptedFileKey.objects.filter(file=ef, holder_id=holder_id).first()
-        if fk:
-            file_obj['file_key'] = {
-                'encrypted_file_key': fk.encrypted_file_key,
-                'nonce': fk.nonce,
-                'auth_tag': fk.auth_tag,
-                'algorithm': fk.algorithm,
-                'sender_key_version': fk.sender_key_version,
-                'receiver_key_version': fk.receiver_key_version,
-                'sender_ephemeral_public_key': fk.sender_ephemeral_public_key,
-            }
+        key = messaging.file_key_envelope(ef, holder_id)
+        if key:
+            file_obj['file_key'] = key
         return file_obj
 
     @staticmethod

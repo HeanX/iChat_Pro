@@ -381,6 +381,59 @@ class GroupIdempotencyTests(IdempotencyTestBase):
         self.assertEqual(response.status_code, 201, response.content)
         self.assertEqual(EncryptedFileKey.objects.get(file=file, holder=self.bob).receiver_key_version, 2)
 
+    def test_authenticated_attachment_stores_both_sender_versions(self):
+        for user in (self.alice, self.bob, self.carol):
+            UserPublicKey.objects.create(user=user, key_version=1, is_active=user != self.alice)
+        UserPublicKey.objects.create(user=self.alice, key_version=2)
+        file = EncryptedFile.objects.create(
+            owner=self.alice, conversation=self.group,
+            message_kind=EncryptedFile.MessageKind.FILE, status=EncryptedFile.Status.AVAILABLE,
+            client_file_id="multiple-file-keys", total_size_bytes=32, chunk_count=1,
+        )
+        payload = self._group_payload()
+        encapsulation = base64.b64encode(bytes.fromhex(
+            "04a7aeac79fda402674ef247c12d6f5fdfd21498d896b67ff04ec181382d4516b7"
+            "662be32b4a2ae817c2d57104ecb6fcaa527438939810612d1b3d0af36ffc66ce"
+        )).decode()
+        algorithm = "HPKE-Auth-P256-HKDF-SHA256-AES256GCM"
+        payload.update(
+            message_type="file", conversation_id=self.group.pk,
+            conversation_type="group", algorithm=algorithm,
+            sender_copy={
+                "ciphertext": CT, "nonce": B64_12, "auth_tag": B64_16,
+                "sender_ephemeral_public_key": encapsulation,
+            },
+        )
+        payload["recipients"][0]["receiver_key_version"] = 2
+        for recipient in payload["recipients"]:
+            recipient["sender_ephemeral_public_key"] = encapsulation
+
+        def file_key(holder, version):
+            return {
+                "holder_id": holder.pk, "encrypted_file_key": _b64("X" * 32),
+                "nonce": B64_12, "auth_tag": B64_16, "algorithm": algorithm,
+                "sender_key_version": 1, "receiver_key_version": version, "membership_version": 1,
+                "sender_ephemeral_public_key": encapsulation,
+            }
+
+        payload["file_keys"] = [file_key(user, 1) for user in (self.alice, self.bob, self.carol)]
+        client = Client()
+        client.force_login(self.alice)
+        url = f"/api/files/{file.pk}/messages/"
+        response = client.post(url, payload, content_type="application/json")
+        self.assertEqual(response.status_code, 409, response.content)
+        payload["file_keys"].append(file_key(self.alice, 2))
+        response = client.post(url, payload, content_type="application/json")
+        self.assertEqual(response.status_code, 201, response.content)
+        metadata = client.get(f"/api/files/{file.pk}/").json()["encrypted_file_key"]
+        self.assertEqual(metadata["receiver_key_version"], 2)
+        self.assertEqual(metadata["recipient_copies"][0]["receiver_key_version"], 1)
+
+        client.force_login(self.bob)
+        metadata = client.get(f"/api/files/{file.pk}/").json()["encrypted_file_key"]
+        self.assertEqual(metadata["receiver_key_version"], 1)
+        self.assertNotIn("recipient_copies", metadata)
+
     def test_group_replay_after_membership_change(self):
         """R-02: an ACK-lost retry replays even after the membership changed."""
         first = self._post_group(self._group_payload())

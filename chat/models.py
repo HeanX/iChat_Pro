@@ -733,7 +733,7 @@ class EncryptedFileKey(models.Model):
     auth_tag = models.CharField(max_length=64)
     algorithm = models.CharField(max_length=50, default="AES-256-GCM")
     sender_key_version = models.PositiveIntegerField(null=True, blank=True)
-    receiver_key_version = models.PositiveIntegerField(null=True, blank=True)
+    receiver_key_version = models.PositiveIntegerField(default=0)
     membership_version = models.PositiveIntegerField(null=True, blank=True)
     sender_ephemeral_public_key = models.TextField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -741,8 +741,8 @@ class EncryptedFileKey(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=["file", "holder"],
-                name="unique_file_key_per_holder",
+                fields=["file", "holder", "receiver_key_version", "algorithm"],
+                name="unique_file_key_holder_suite",
             ),
         ]
 

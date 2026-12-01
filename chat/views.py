@@ -976,8 +976,6 @@ def forward_message_view(request, conversation_id):
                         ),
                         _build_file_sub_object(forward_file, recipient_data['receiver_id']),
                     )
-                if recipient_data['receiver_id'] == request.user.pk:
-                    continue
                 async_to_sync(channel_layer.group_send)(
                     f"user_{recipient_data['receiver_id']}",
                     {'type': 'message.group.new', 'data': recipient_data},
@@ -2271,8 +2269,6 @@ def send_group_message_view(request, conversation_id):
     if result.created:
         channel_layer = get_channel_layer()
         for recipient_data in ChatConsumer._build_recipients_payload(result.message, conversation=None):
-            if recipient_data['receiver_id'] == request.user.pk:
-                continue
             async_to_sync(channel_layer.group_send)(
                 ChatConsumer.user_group(recipient_data['receiver_id']),
                 {'type': 'message.group.new', 'data': recipient_data},
@@ -4048,19 +4044,9 @@ def _build_file_sub_object(ef, holder_id):
         'metadata_auth_tag': ef.metadata_auth_tag,
         'ciphertext_sha256': ef.ciphertext_sha256,
     }
-    fk = EncryptedFileKey.objects.filter(file=ef, holder_id=holder_id).first()
-    if fk:
-        file_obj['file_key'] = {
-            'encrypted_file_key': fk.encrypted_file_key,
-            'nonce': fk.nonce,
-            'auth_tag': fk.auth_tag,
-            'algorithm': fk.algorithm,
-            'sender_id': fk.sender_id or ef.owner_id,
-            'sender_key_version': fk.sender_key_version,
-            'receiver_key_version': fk.receiver_key_version,
-            'membership_version': fk.membership_version,
-            'sender_ephemeral_public_key': fk.sender_ephemeral_public_key,
-        }
+    key = messaging.file_key_envelope(ef, holder_id)
+    if key:
+        file_obj['file_key'] = key
     return file_obj
 
 
@@ -4159,7 +4145,7 @@ def get_file_metadata_view(request, file_id):
         return JsonResponse({'error': 'file_unavailable'}, status=410)
 
     chunks = EncryptedFileChunk.objects.filter(file=ef).order_by('chunk_index')
-    file_key = EncryptedFileKey.objects.filter(file=ef, holder=request.user).first()
+    file_key = messaging.file_key_envelope(ef, request.user.pk)
     if not file_key:
         return JsonResponse({'error': 'file_forbidden', 'detail': 'No file key for this user.'}, status=403)
 
@@ -4176,17 +4162,7 @@ def get_file_metadata_view(request, file_id):
         'encrypted_metadata': ef.encrypted_metadata,
         'metadata_nonce': ef.metadata_nonce,
         'metadata_auth_tag': ef.metadata_auth_tag,
-        'encrypted_file_key': {
-            'encrypted_file_key': file_key.encrypted_file_key,
-            'nonce': file_key.nonce,
-            'auth_tag': file_key.auth_tag,
-            'algorithm': file_key.algorithm,
-            'sender_id': file_key.sender_id or ef.owner_id,
-            'sender_key_version': file_key.sender_key_version,
-            'receiver_key_version': file_key.receiver_key_version,
-            'membership_version': file_key.membership_version,
-            'sender_ephemeral_public_key': file_key.sender_ephemeral_public_key,
-        },
+        'encrypted_file_key': file_key,
         'chunks': [
             {
                 'chunk_index': c.chunk_index,

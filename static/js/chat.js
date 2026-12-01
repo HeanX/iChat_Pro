@@ -289,6 +289,7 @@ function retryFailedDecrypt(existing, payload) {
         .then((plaintext) => {
           existing.text = plaintext;
           existing.decryptError = false;
+          existing.senderAuthWarning = window.iChatAuthenticatedE2EE?.senderAuthWarning(payload, window.myUserId);
           patchMessageRowInPlace(existing);
           return true;
         })
@@ -300,6 +301,7 @@ function retryFailedDecrypt(existing, payload) {
         .then((plaintext) => {
           existing.text = plaintext;
           existing.decryptError = false;
+          existing.senderAuthWarning = window.iChatAuthenticatedE2EE?.senderAuthWarning(payload, window.myUserId);
           patchMessageRowInPlace(existing);
           return true;
         })
@@ -1186,7 +1188,9 @@ async function fetchConversations() {
           } else {
             plaintext = await window.iChatPrivateE2EE.decryptPrivateMessage({ ...msg, conversation_id: conv.id });
           }
-          conv.last_message_preview = plaintext;
+          const warning = msg.message_type !== 'system'
+            && window.iChatAuthenticatedE2EE?.senderAuthWarning(msg, window.myUserId);
+          conv.last_message_preview = warning ? senderAuthWarningLabel(warning) : plaintext;
           conv.last_message_sender_id = msg.sender_id;
         } catch (decryptErr) {
           console.warn(`Failed to decrypt last message preview for conversation ${conv.id}:`, decryptErr);
@@ -1257,7 +1261,9 @@ async function fetchMessages(conversationId, page = 1) {
           sender_avatar_color: msg.sender_avatar_color,
           sender_avatar_url: msg.sender_avatar_url,
           status: msg.status,
-          legacySenderAuth: msg.algorithm !== window.iChatAuthenticatedE2EE?.algorithm,
+          senderAuthWarning: msg.message_type !== 'system'
+            && window.iChatAuthenticatedE2EE?.senderAuthWarning(msg, window.myUserId),
+          fileKeyAlgorithm: isFileMsg && msg.algorithm === window.iChatAuthenticatedE2EE?.algorithm ? msg.algorithm : null,
           isSystem: msg.message_type === 'system',
           isFile: isFileMsg,
           file: msg.file || null,
@@ -1282,7 +1288,7 @@ async function fetchMessages(conversationId, page = 1) {
           sender_avatar_url: msg.sender_avatar_url,
           status: msg.status,
           decryptError: !isFileMsg || msg.algorithm === window.iChatAuthenticatedE2EE?.algorithm,
-          legacySenderAuth: msg.algorithm !== window.iChatAuthenticatedE2EE?.algorithm,
+          senderAuthWarning: msg.algorithm === 'AES-256-GCM' ? 'legacy' : null,
           isFile: isFileMsg,
           file: msg.file || null,
           message_type: msg.message_type || 'text',
@@ -1868,11 +1874,12 @@ async function handlePrivateMessageReceived(data, meta) {
     sender_name: conv ? conv.name : undefined,
     sender_avatar_url: payload.sender_avatar_url || '',
     status: 'received',
-    legacySenderAuth: payload.algorithm !== window.iChatAuthenticatedE2EE?.algorithm,
+    senderAuthWarning: !decryptError && window.iChatAuthenticatedE2EE?.senderAuthWarning(payload, window.myUserId),
     decryptError: !!decryptError,
     reply_to_message_id: payload.reply_to_message_id,
     isFile: isFileMsg,
     file: fileData,
+    fileKeyAlgorithm: isFileMsg && payload.algorithm === window.iChatAuthenticatedE2EE?.algorithm ? payload.algorithm : null,
     message_type: payload.message_type || 'text',
     file_id: payload.file_id || (fileData ? fileData.file_id : null),
   };
@@ -1889,7 +1896,9 @@ async function handlePrivateMessageReceived(data, meta) {
   if (conv) {
     updateSidebarPreview(
       conv,
-      decryptError ? 'Encrypted message' : (isFileMsg ? ('[' + (payload.message_type || 'file') + ']') : plaintext),
+      decryptError ? 'Encrypted message' : newMsg.senderAuthWarning
+        ? senderAuthWarningLabel(newMsg.senderAuthWarning)
+        : (isFileMsg ? ('[' + (payload.message_type || 'file') + ']') : plaintext),
       newMsg.time,
       payload.sender_id
     );
@@ -1940,7 +1949,7 @@ async function handlePrivateMessageReceived(data, meta) {
     convId: convId,
     convType: 'single',
     isSelf: newMsg.isSelf,
-    decryptError: !!decryptError,
+    decryptError: !!decryptError || Boolean(newMsg.senderAuthWarning),
     isFileMsg: isFileMsg,
     text: isFileMsg ? '' : plaintext,
     senderName: conv ? conv.name : undefined,
@@ -1949,12 +1958,17 @@ async function handlePrivateMessageReceived(data, meta) {
   // Sync items must report whether they were APPLIED (review: the cursor
   // may only advance after a successful apply; decryption failures stop
   // the walk without advancing).
-  return isFileMsg || !decryptError;
+  return !decryptError;
 }
 
 async function handleGroupMessageReceived(data, meta) {
   const payload = data.data || data;
   const convId = payload.group_id;
+  if (Number(payload.sender_id) === Number(myUserId) && payload.client_message_id &&
+      pendingOutgoingMessages[payload.client_message_id]) {
+    handleMessageAccepted({ data: { ...payload, status: 'sent' } });
+    return true;
+  }
   const conv = conversationsById[convId];
   const isFileMsg = payload.file_id || (payload.file && payload.file.file_id);
   const fileData = payload.file || null;
@@ -1980,10 +1994,11 @@ async function handleGroupMessageReceived(data, meta) {
       sender_name: payload.sender_name || (getGroupMemberInfo(convId, payload.sender_id) || {}).display_name,
       sender_avatar_url: payload.sender_avatar_url || '',
       status: 'received',
-      legacySenderAuth: payload.algorithm !== window.iChatAuthenticatedE2EE?.algorithm,
+      senderAuthWarning: window.iChatAuthenticatedE2EE?.senderAuthWarning(payload, window.myUserId),
       reply_to_message_id: payload.reply_to_message_id,
       isFile: isFileMsg,
       file: fileData,
+      fileKeyAlgorithm: isFileMsg && payload.algorithm === window.iChatAuthenticatedE2EE?.algorithm ? payload.algorithm : null,
       message_type: payload.message_type || 'text',
       file_id: payload.file_id || (fileData ? fileData.file_id : null),
     };
@@ -2018,13 +2033,15 @@ async function handleGroupMessageReceived(data, meta) {
       }
     }
     if (conv) {
-      updateSidebarPreview(conv, isFileMsg ? ('[' + (payload.message_type || 'file') + ']') : plaintext, newMsg.time, payload.sender_id);
+      const preview = newMsg.senderAuthWarning ? senderAuthWarningLabel(newMsg.senderAuthWarning)
+        : (isFileMsg ? ('[' + (payload.message_type || 'file') + ']') : plaintext);
+      updateSidebarPreview(conv, preview, newMsg.time, payload.sender_id);
     }
     notifyIncomingChatMessage({
       convId: Number(convId),
       convType: 'group',
       isSelf: newMsg.isSelf,
-      decryptError: false,
+      decryptError: Boolean(newMsg.senderAuthWarning),
       isFileMsg: isFileMsg,
       text: isFileMsg ? '' : plaintext,
       senderName: newMsg.sender_name,
@@ -5755,14 +5772,15 @@ function applyImagePreviewToBubble(div, fileId, convType) {
       retry.addEventListener('click', function (event) {
         event.preventDefault();
         event.stopPropagation();
-        filePreviewCache.delete(String(fileId));
+        filePreviewCache.delete(cacheKey);
         applyImagePreviewToBubble(div, fileId, convType);
       });
     }
     if (window.lucide && window.lucide.createIcons) lucide.createIcons({ nodes: frame.querySelectorAll('[data-lucide]') });
   }
 
-  var cacheKey = String(fileId);
+  var expectedAlgorithm = div.dataset?.fileKeyAlgorithm;
+  var cacheKey = expectedAlgorithm ? String(fileId) + ':' + expectedAlgorithm : String(fileId);
   var cached = filePreviewCache.get(cacheKey);
   if (cached && cached.status === 'loaded') {
     renderLoaded(cached);
@@ -5789,7 +5807,7 @@ function applyImagePreviewToBubble(div, fileId, convType) {
     return;
   }
 
-  var promise = window.iChatFileTransfer.fetchAndDecryptFile(parseInt(fileId), convType).then(function (result) {
+  var promise = window.iChatFileTransfer.fetchAndDecryptFile(parseInt(fileId), convType, expectedAlgorithm).then(function (result) {
     if (!result || !result.blob || result.blob.type.indexOf('image/') !== 0) {
       throw new Error('not_image');
     }
@@ -6125,7 +6143,7 @@ function runFileDownload(btn, container, conv, fileId) {
   btn.classList.add('downloading');
   btn.innerHTML = '<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i> Downloading...';
   lucide.createIcons();
-  return window.iChatFileTransfer.fetchAndDecryptFile(parseInt(fid, 10), convType).then(function (result) {
+  return window.iChatFileTransfer.fetchAndDecryptFile(parseInt(fid, 10), convType, container?.dataset?.fileKeyAlgorithm).then(function (result) {
     if (!result || !result.blob) throw new Error('empty download');
     var url = URL.createObjectURL(result.blob);
     var previewEl = container && container.querySelector('.file-bubble-preview');
@@ -6262,12 +6280,21 @@ function renderStatusIconHtml(msg) {
   return '<i data-lucide="' + iconName + '" class="w-3.5 h-3.5 ' + iconClass + (extraClass ? ' ' + extraClass : '') + '" title="' + tooltip + '"></i>';
 }
 
-function renderSenderAuthWarning(msg) {
-  if (!msg.legacySenderAuth) return '';
-  return '<span>' + escapeHtml(_t4(
+function senderAuthWarningLabel(warning) {
+  if (warning === 'historical_key') {
+    return _t4(
+      'Historical sender key unverified', '历史发件人密钥未经验证',
+      '歷史寄件者金鑰未經驗證', '過去の送信者鍵は未認証'
+    );
+  }
+  return _t4(
     'Legacy · sender unverified', '旧版 · 发件人未认证',
     '舊版 · 寄件者未驗證', '旧形式 · 送信者未認証'
-  )) + '</span>';
+  );
+}
+
+function renderSenderAuthWarning(msg) {
+  return '<span>' + escapeHtml(senderAuthWarningLabel(msg.senderAuthWarning)) + '</span>';
 }
 
 function renderFileMessageBubble(div, msg, conv, groupMeta) {
@@ -6275,6 +6302,7 @@ function renderFileMessageBubble(div, msg, conv, groupMeta) {
   var messageType = msg.message_type || 'file';
   var fileData = msg.file || {};
   var fileId = msg.file_id || fileData.file_id;
+  if (msg.fileKeyAlgorithm) div.dataset.fileKeyAlgorithm = msg.fileKeyAlgorithm;
   var kindLabel = messageType === 'image' ? 'Image' : messageType === 'sticker' ? 'Sticker' : 'File';
 
   var bubbleClass = msg.isSelf ? 'bubble-self' : 'bubble-peer';
@@ -6325,7 +6353,7 @@ function renderFileMessageBubble(div, msg, conv, groupMeta) {
       captionHtml +
       '<div class="file-image-meta">' +
         '<span>' + escapeHtml(fileSizeText) + '</span>' +
-        (msg.legacySenderAuth ? renderSenderAuthWarning(msg) : '') +
+        (msg.senderAuthWarning ? renderSenderAuthWarning(msg) : '') +
         '<span>' + messageTime + '</span>' +
         (msg.isSelf ? renderStatusIconHtml(msg) : '') +
       '</div>' +
@@ -6351,7 +6379,7 @@ function renderFileMessageBubble(div, msg, conv, groupMeta) {
       '</div>' +
       '<div class="file-bubble-preview hidden"></div>' +
       captionHtml +
-      '<div class="message-meta-line">' + (msg.legacySenderAuth ? renderSenderAuthWarning(msg) : '') +
+      '<div class="message-meta-line">' + (msg.senderAuthWarning ? renderSenderAuthWarning(msg) : '') +
       '<span>' + messageTime + '</span>' + (msg.isSelf ? renderStatusIconHtml(msg) : '') + '</div>' +
       '</div>';
   }
@@ -6444,7 +6472,7 @@ function createMessageBubbleElementNew(msg, groupMeta, conv) {
       + replyQuoteHtml
       + '<div class="message-text-content">' + messageText + '</div>'
       + '<div class="message-meta-line">'
-      + (msg.legacySenderAuth ? renderSenderAuthWarning(msg) : '')
+      + (msg.senderAuthWarning ? renderSenderAuthWarning(msg) : '')
       + '<span>' + messageTime + '</span>'
       + statusIconHtml
       + '</div></div>';
@@ -6471,7 +6499,7 @@ function createMessageBubbleElementNew(msg, groupMeta, conv) {
       + senderNameHtml
       + replyQuoteHtml
       + '<div class="message-text-content">' + messageText + '</div>'
-      + '<div class="message-meta-line">' + (msg.legacySenderAuth ? renderSenderAuthWarning(msg) : '')
+      + '<div class="message-meta-line">' + (msg.senderAuthWarning ? renderSenderAuthWarning(msg) : '')
       + '<span>' + messageTime + '</span></div>'
       + '</div>';
   }

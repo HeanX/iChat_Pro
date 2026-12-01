@@ -546,45 +546,8 @@
      * @param {string} conversationType - 'single' | 'group'
      * @returns {{blob: Blob, metadata: object}}
      */
-    async function fetchAndDecryptFile(fileId, conversationType) {
-        // 1. Get file metadata
-        const meta = await window.apiFetch('/api/files/' + fileId + '/');
-        if (!meta.encrypted_file_key) {
-            throw new Error('No file key available for this user');
-        }
-
-        // 2. Unwrap file key using existing E2EE session
-        const e2eeModule = conversationType === 'group'
-            ? window.iChatGroupE2EE : window.iChatPrivateE2EE;
-        const localUserId = window.myUserId;
-
-        // We need to derive the same session key used for wrapping.
-        // For now, the key wrapping uses a dedicated HKDF info string.
-        // The existing E2EE modules derive session keys via ECDH+HKDF.
-        // We expose a helper on the E2EE modules:
-        let fileKeyBytes;
-        if (typeof e2eeModule.unwrapFileKey === 'function') {
-            const unwrapMetadata = {
-                conversation_id: meta.conversation_id || 0,
-                group_id: meta.conversation_id || 0,
-                sender_id: (meta.encrypted_file_key && meta.encrypted_file_key.sender_id) || meta.owner_id || 0,
-                receiver_id: localUserId,
-                sender_key_version: (meta.encrypted_file_key && meta.encrypted_file_key.sender_key_version) || 0,
-                receiver_key_version: (meta.encrypted_file_key && meta.encrypted_file_key.receiver_key_version) || 0,
-                membership_version: (meta.encrypted_file_key && meta.encrypted_file_key.membership_version) || 0
-            };
-            fileKeyBytes = await e2eeModule.unwrapFileKey(
-                meta.encrypted_file_key,
-                fileId,
-                localUserId,
-                (meta.encrypted_file_key && meta.encrypted_file_key.sender_id) || meta.owner_id || 0,
-                unwrapMetadata
-            );
-        } else {
-            // Fallback: use the decryptText approach with session key
-            // The file_key in meta is already wrapped; try to unwrap with dedicated function
-            throw new Error('File key unwrapping not available. Check E2EE module.');
-        }
+    async function fetchAndDecryptFile(fileId, conversationType, expectedAlgorithm) {
+        const { fileKeyBytes, fileMeta: meta } = await fetchFileKeyBytes(fileId, conversationType, expectedAlgorithm);
 
         // 3. Import file key
         const fileKey = await importFileKey(fileKeyBytes);
@@ -604,7 +567,7 @@
         return { blob, metadata: decryptedMeta, fileMeta: meta };
     }
 
-    async function fetchFileKeyBytes(fileId, conversationType) {
+    async function fetchFileKeyBytes(fileId, conversationType, expectedAlgorithm) {
         const meta = await window.apiFetch('/api/files/' + fileId + '/');
         if (!meta.encrypted_file_key) {
             throw new Error('No file key available for this user');
@@ -616,23 +579,24 @@
             throw new Error('File key unwrapping is not available.');
         }
 
-        const unwrapMetadata = {
-            conversation_id: meta.conversation_id || 0,
-            group_id: meta.conversation_id || 0,
-            sender_id: (meta.encrypted_file_key && meta.encrypted_file_key.sender_id) || meta.owner_id || 0,
-            receiver_id: window.myUserId,
-            sender_key_version: (meta.encrypted_file_key && meta.encrypted_file_key.sender_key_version) || 0,
-            receiver_key_version: (meta.encrypted_file_key && meta.encrypted_file_key.receiver_key_version) || 0,
-            membership_version: (meta.encrypted_file_key && meta.encrypted_file_key.membership_version) || 0
-        };
-        const fileKeyBytes = await e2eeModule.unwrapFileKey(
-            meta.encrypted_file_key,
-            fileId,
-            window.myUserId,
-            (meta.encrypted_file_key && meta.encrypted_file_key.sender_id) || meta.owner_id || 0,
-            unwrapMetadata
-        );
-        return { fileKeyBytes: fileKeyBytes, fileMeta: meta };
+        const wrapped = meta.encrypted_file_key;
+        const copies = Array.isArray(wrapped.recipient_copies) ? wrapped.recipient_copies : [];
+        const candidates = [wrapped, ...copies].filter(envelope => !expectedAlgorithm || envelope.algorithm === expectedAlgorithm);
+        if (!candidates.length) throw new Error('No authenticated file key is available for this attachment.');
+        for (const [index, envelope] of candidates.entries()) {
+            const senderId = envelope.sender_id || meta.owner_id || 0;
+            const unwrapMetadata = {
+                conversation_id: meta.conversation_id,
+                group_id: meta.conversation_id,
+                membership_version: envelope.membership_version,
+            };
+            try {
+                const fileKeyBytes = await e2eeModule.unwrapFileKey(envelope, fileId, window.myUserId, senderId, unwrapMetadata);
+                return { fileKeyBytes, fileMeta: meta };
+            } catch (error) {
+                if (error.code !== 'local_key_missing' || index === candidates.length - 1) throw error;
+            }
+        }
     }
 
     function ensureImageUploadModal() {
@@ -863,9 +827,9 @@
         const e2ee = group ? window.iChatGroupE2EE : window.iChatPrivateE2EE;
         const senderId = Number(window.myUserId);
         const recipients = group ? card.recipients : [card];
-        const targets = [
-            { receiver_id: senderId, receiver_key_version: card.sender_key_version },
-            ...recipients.filter(recipient => Number(recipient.receiver_id) !== senderId),
+        const ownVersion = recipients.find(recipient => Number(recipient.receiver_id) === senderId)?.receiver_key_version;
+        const targets = ownVersion === card.sender_key_version ? recipients : [
+            ...recipients, { receiver_id: senderId, receiver_key_version: card.sender_key_version },
         ];
         return Promise.all(targets.map(recipient => e2ee.wrapFileKey(
             fileKeyBytes, fileId, Number(recipient.receiver_id), {

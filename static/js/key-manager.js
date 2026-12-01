@@ -423,7 +423,7 @@
     uploadCurrentRecord: () => {
       const record = loadRecord(currentUserId());
       if (!record) throw new Error('No local private key is available to upload.');
-      return uploadPublicKey(record);
+      return uploadPublicKey(record, true);
     },
     loadCurrentRecord: () => loadRecord(currentUserId()),
     getCurrentPrivateKey: keyVersion => loadPrivateKey(currentUserId(), keyVersion)

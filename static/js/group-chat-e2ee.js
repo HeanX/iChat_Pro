@@ -291,6 +291,8 @@
       const versionStr = String(key.key_version);
       const trustedFingerprint = trusted.versions[versionStr];
       if (trustedFingerprint !== key.key_fingerprint) {
+        if (!trustedFingerprint && options.allowHistoricalIdentity &&
+            window.iChatAuthenticatedE2EE.isHistoricalIdentity(key, trusted)) return;
         if (!trustedFingerprint && options.allowNewVersionForDecrypt) {
           if (typeof CustomEvent === 'function' && typeof window.dispatchEvent === 'function') {
             window.dispatchEvent(new CustomEvent('ichat:peer-key-observed', {
@@ -480,7 +482,7 @@
       } catch {
         throw new GroupChatCryptoError('sender_auth_failed', 'Unable to authenticate the encrypted message.');
       }
-      if (senderKey) rememberPeerIdentity(senderKey);
+      if (senderKey) rememberPeerIdentity(senderKey, { allowHistoricalIdentity: true });
       return new TextDecoder().decode(plaintext);
     }
 
@@ -586,12 +588,14 @@
     const senderId = requireInteger(local.user_id, 'sender_id');
     const senderVersion = requireInteger(metadata.sender_key_version || local.key_version, 'sender_key_version');
     const self = Number(holderId) === senderId;
-    const receiverKey = self ? null : await fetchPublicKey(holderId, metadata.receiver_key_version || null);
+    const selfVersion = Number(metadata.receiver_key_version || senderVersion);
+    const useSenderKey = self && selfVersion === senderVersion;
+    const receiverKey = useSenderKey ? null : await fetchPublicKey(holderId, metadata.receiver_key_version || null);
     if (receiverKey) {
       await auth.verifyFingerprint(receiverKey);
-      rememberPeerIdentity(receiverKey);
+      if (!self) rememberPeerIdentity(receiverKey);
     }
-    const receiverVersion = self ? senderVersion : requireInteger(receiverKey.key_version, 'receiver_key_version');
+    const receiverVersion = useSenderKey ? senderVersion : requireInteger(receiverKey.key_version, 'receiver_key_version');
     const senderPublic = await auth.localPublicKey(local, senderVersion, fetchPublicKey);
     const membershipVersion = metadata.membership_version || window.activeMembershipVersion || 1;
     const { ciphertext, ...envelope } = await auth.seal({
@@ -599,7 +603,7 @@
       info: auth.fileKeyInfo(fileId, senderId, holderId, senderVersion, receiverVersion, membershipVersion),
       senderPrivate: await currentPrivateKey(local, senderVersion),
       senderPublic,
-      receiverPublic: self ? senderPublic : receiverKey.identity_public_key
+      receiverPublic: useSenderKey ? senderPublic : receiverKey.identity_public_key
     });
 
     return {

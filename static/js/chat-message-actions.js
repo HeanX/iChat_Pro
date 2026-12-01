@@ -636,7 +636,8 @@
         }
         var keyResult = await window.iChatFileTransfer.fetchFileKeyBytes(
           sourceFileId,
-          sourceConv && sourceConv.type === 'group' ? 'group' : 'single'
+          sourceConv && sourceConv.type === 'group' ? 'group' : 'single',
+          msg.fileKeyAlgorithm
         );
         fileKeyBytes = keyResult.fileKeyBytes;
         if (!plaintext) plaintext = '[' + payload.message_type + ']';

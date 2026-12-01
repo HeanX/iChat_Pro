@@ -204,6 +204,12 @@ async function run() {
   assert.equal(encryptedAfterBothRotated.receiver_key_version, 2);
   assert.equal(await aliceBrowser.iChatPrivateE2EE.decryptPrivateMessage(encryptedAfterBothRotated), 'new message after both rotations');
 
+  const restoredAlice = loadModule(aliceRecord, serverKeys, alicePrivateKeys);
+  assert.equal(await restoredAlice.iChatPrivateE2EE.decryptPrivateMessage(encryptedAfterBothRotated), 'new message after both rotations');
+  assert.equal(await restoredAlice.iChatPrivateE2EE.decryptPrivateMessage(encryptedFromBob), 'hello from bob v1');
+  assert.equal(restoredAlice.iChatAuthenticatedE2EE.senderAuthWarning(encryptedFromBob, 1), 'historical_key');
+  assert.equal(restoredAlice.iChatAuthenticatedE2EE.senderAuthWarning(encryptedAfterBothRotated, 1), null);
+
   // Restore Bob's local key state
   bobRecord.value = originalBobRecord;
 

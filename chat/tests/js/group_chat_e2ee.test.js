@@ -208,6 +208,14 @@ async function run() {
   assert.equal(await aliceBrowser.iChatGroupE2EE.decryptGroupMessage(projected), 'still using the original device');
   const newAlice = loadGroupModule({ value: rotatedAlice.local }, serverKeys, new Map([[2, rotatedAlice.local.private_key]]));
   assert.equal(await newAlice.iChatGroupE2EE.decryptGroupMessage(projected), 'still using the original device');
+  const alternateFileKey = await aliceBrowser.iChatGroupE2EE.wrapFileKey(fileKey, 404, 1, {
+    sender_key_version: 1, receiver_key_version: 2, membership_version: 1,
+  });
+  assert.equal(alternateFileKey.receiver_key_version, 2);
+  assert.deepEqual(
+    Buffer.from(await newAlice.iChatGroupE2EE.unwrapFileKey(alternateFileKey, 404, 1, 1)),
+    Buffer.from(fileKey)
+  );
 
   console.log('group-chat-e2ee: all tests passed');
 }

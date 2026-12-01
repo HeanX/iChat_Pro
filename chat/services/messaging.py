@@ -406,16 +406,18 @@ def normalize_pending_file_keys(raw):
         holder_id = fk.get("holder_id")
         if isinstance(holder_id, bool) or not isinstance(holder_id, int) or holder_id <= 0:
             raise PayloadError("invalid_file_metadata", "Each file_key must have a valid holder_id.")
-        if holder_id in seen:
+        algorithm = fk.get("algorithm", private_message_algorithm)
+        receiver_version = _positive_int_or_none(fk.get("receiver_key_version"), "receiver_key_version")
+        slot = (holder_id, receiver_version) if algorithm == authenticated_message_algorithm else (holder_id, None)
+        if slot in seen:
             continue
-        seen.add(holder_id)
+        seen.add(slot)
 
         encrypted_file_key = fk.get("encrypted_file_key")
         if not isinstance(encrypted_file_key, str) or not encrypted_file_key:
             raise PayloadError("invalid_file_metadata", "encrypted_file_key is required.")
         require_base64(fk, "nonce", decoded_length=12)
         require_base64(fk, "auth_tag", decoded_length=16)
-        algorithm = fk.get("algorithm", "AES-256-GCM")
         if algorithm not in supported_algorithms:
             raise PayloadError("unsupported_algorithm", "Unsupported file key algorithm.")
         sender_ephemeral_public_key = fk.get("sender_ephemeral_public_key")
@@ -431,7 +433,7 @@ def normalize_pending_file_keys(raw):
             "auth_tag": fk["auth_tag"],
             "algorithm": algorithm,
             "sender_key_version": _positive_int_or_none(fk.get("sender_key_version"), "sender_key_version"),
-            "receiver_key_version": _positive_int_or_none(fk.get("receiver_key_version"), "receiver_key_version"),
+            "receiver_key_version": receiver_version,
             "membership_version": _positive_int_or_none(fk.get("membership_version"), "membership_version"),
             "sender_ephemeral_public_key": sender_ephemeral_public_key,
         })
@@ -497,28 +499,58 @@ def _validate_message_key_versions(sender_id, data, receiver_versions):
 
 
 def _validate_file_key_versions(file_id, pending, sender_id, data, receiver_versions):
-    """Compare the chosen file-key envelopes with the message key versions."""
-    expected = {**receiver_versions, sender_id: data["sender_key_version"]}
-    envelopes = {
-        row["holder_id"]: row
-        for row in EncryptedFileKey.objects.filter(file_id=file_id, holder_id__in=expected).values(
-            "holder_id", "receiver_key_version", "sender_key_version", "algorithm", "membership_version",
-        )
-    }
-    envelopes.update((row["holder_id"], row) for row in pending)
-    authenticated = data["algorithm"] == authenticated_message_algorithm
-    for holder_id, envelope in envelopes.items():
-        version = envelope["receiver_key_version"]
-        if authenticated:
-            if (
-                envelope["algorithm"] != authenticated_message_algorithm
-                or envelope["sender_key_version"] != data["sender_key_version"]
-                or envelope["membership_version"] != data.get("membership_version")
-                or version != expected[holder_id]
-            ):
-                raise PayloadError("recipient_key_changed", "File key versions differ from the message key versions.")
-        elif holder_id != sender_id and version is not None and version != expected[holder_id]:
+    """Match first-write wraps to the message. Earlier file key slots stay available."""
+    if data["algorithm"] == authenticated_message_algorithm:
+        expected = set(receiver_versions.items()) | {(sender_id, data["sender_key_version"])}
+        supplied = {(key["holder_id"], key["receiver_key_version"]) for key in pending}
+        if supplied != expected or any(
+            key["algorithm"] != authenticated_message_algorithm
+            or key["sender_key_version"] != data["sender_key_version"]
+            or key["membership_version"] != data.get("membership_version")
+            for key in pending
+        ):
             raise PayloadError("recipient_key_changed", "File key versions differ from the message key versions.")
+        return
+
+    # Old envelopes can omit the version. Reject a known mismatch even when
+    # a client relies on wraps already stored at upload/forward time.
+    pending_by_holder = {key["holder_id"]: key["receiver_key_version"] for key in pending}
+    peers = {user_id: version for user_id, version in receiver_versions.items() if user_id != sender_id}
+    stored = set(
+        EncryptedFileKey.objects.filter(file_id=file_id, holder_id__in=peers.keys() - pending_by_holder.keys())
+        .values_list("holder_id", "receiver_key_version")
+    )
+    for holder_id, version in peers.items():
+        if holder_id in pending_by_holder:
+            valid = pending_by_holder[holder_id] in (None, version)
+        else:
+            valid = (holder_id, version) in stored or (holder_id, 0) in stored
+        if not valid:
+            raise PayloadError("recipient_key_changed", "File key versions differ from the message key versions.")
+
+
+def file_key_envelope(file, holder_id):
+    """Return the holder's existing wrapped key versions, newest first."""
+    envelopes = [
+        {
+            "encrypted_file_key": key.encrypted_file_key,
+            "nonce": key.nonce,
+            "auth_tag": key.auth_tag,
+            "algorithm": key.algorithm,
+            "sender_id": key.sender_id or file.owner_id,
+            "sender_key_version": key.sender_key_version,
+            "receiver_key_version": key.receiver_key_version or None,
+            "membership_version": key.membership_version,
+            "sender_ephemeral_public_key": key.sender_ephemeral_public_key,
+        }
+        for key in EncryptedFileKey.objects.filter(file=file, holder_id=holder_id).order_by("-receiver_key_version", "-algorithm")
+    ]
+    if not envelopes:
+        return None
+    first, *copies = envelopes
+    if copies:
+        first["recipient_copies"] = copies
+    return first
 
 
 def _write_pending_file_keys(file, pending, sender_id):
@@ -529,14 +561,14 @@ def _write_pending_file_keys(file, pending, sender_id):
         EncryptedFileKey.objects.update_or_create(
             file=file,
             holder_id=fk["holder_id"],
+            receiver_key_version=fk["receiver_key_version"] or 0,
+            algorithm=fk["algorithm"],
             defaults={
                 "sender_id": sender_id,
                 "encrypted_file_key": fk["encrypted_file_key"],
                 "nonce": fk["nonce"],
                 "auth_tag": fk["auth_tag"],
-                "algorithm": fk["algorithm"],
                 "sender_key_version": fk["sender_key_version"],
-                "receiver_key_version": fk["receiver_key_version"],
                 "membership_version": fk["membership_version"],
                 "sender_ephemeral_public_key": fk["sender_ephemeral_public_key"],
             },

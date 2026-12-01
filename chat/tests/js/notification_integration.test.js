@@ -165,6 +165,18 @@ test('group decryption failure sends a generic realtime notification but never r
   assert.equal(h.shown.length, 1, 'failure does not bypass group switch');
 });
 
+test('a private authenticated attachment that fails authentication cannot advance sync', async () => {
+  const h = fixture({ activeChatId: 7, decrypt: async () => { throw new Error('sender_auth_failed'); } });
+  const algorithm = 'HPKE-Auth-P256-HKDF-SHA256-AES256GCM';
+  h.state.iChatAuthenticatedE2EE = { algorithm };
+  const applied = await h.context.handlePrivateMessageReceived({
+    algorithm, conversation_id: 7, message_id: 103, sender_id: 2, file_id: 42, message_type: 'file',
+  }, { source: 'sync' });
+  assert.equal(applied, false);
+  assert.equal(h.state.messages.at(-1).decryptError, true);
+  assert.equal(h.shown.length, 0);
+});
+
 test('missing E2EE modules also use a generic body and cannot advance sync as decrypted messages', async () => {
   for (const channel of ['private', 'group']) {
     const h = fixture();

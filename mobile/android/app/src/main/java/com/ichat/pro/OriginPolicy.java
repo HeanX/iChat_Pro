@@ -6,7 +6,7 @@ import java.net.URLEncoder;
 import java.util.Locale;
 
 /**
- * Pure-Java URL and origin policy shared by MainActivity and JVM unit tests.
+ * Pure-Java URL, origin, and history policy shared by MainActivity and JVM unit tests.
  *
  * Mirrors mobile/www/js/mobile-config.js so the Android WebView navigation
  * boundary agrees strictly with the JavaScript configuration contract:
@@ -104,21 +104,93 @@ public final class OriginPolicy {
     }
 
     /**
-     * Decide whether a top-level WebView navigation should remain inside the
-     * iChat Pro WebView instead of being handed off externally or blocked.
+     * Decide whether a WebView navigation should remain inside the iChat Pro
+     * WebView instead of being handed off externally or blocked.
+     *
+     * Top-level `data:` URLs are blocked. `blob:` URLs are only permitted when
+     * their embedded origin matches the local or configured server origin.
      */
     public static boolean shouldKeepInWebView(String candidateUrl, String localOrigin, String serverOrigin) {
-        if (candidateUrl == null || candidateUrl.trim().isEmpty()) {
+        if (candidateUrl == null) {
             return false;
         }
-        String lower = candidateUrl.trim().toLowerCase(Locale.ROOT);
-        if (lower.startsWith("data:") || lower.startsWith("blob:")) {
+        String trimmed = candidateUrl.trim();
+        if (trimmed.isEmpty()) {
+            return false;
+        }
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("blob:")) {
+            String embedded = trimmed.substring(5);
+            return (localOrigin != null && isSameOrigin(embedded, localOrigin))
+                || (serverOrigin != null && isSameOrigin(embedded, serverOrigin));
+        }
+        if (localOrigin != null && isSameOrigin(trimmed, localOrigin)) {
             return true;
         }
-        if (localOrigin != null && isSameOrigin(candidateUrl, localOrigin)) {
-            return true;
+        return serverOrigin != null && isSameOrigin(trimmed, serverOrigin);
+    }
+
+    /**
+     * Decide whether stepping back from currentUrl to prevUrl in WebView
+     * history is a valid in-app navigation rather than crossing the local shell
+     * or auth redirect boundaries (which would create an infinite Back trap).
+     */
+    public static boolean canGoBackWithinServer(
+        String currentUrl,
+        String prevUrl,
+        String localOrigin,
+        String serverOrigin
+    ) {
+        if (serverOrigin == null || currentUrl == null || prevUrl == null) {
+            return false;
         }
-        return serverOrigin != null && isSameOrigin(candidateUrl, serverOrigin);
+        if (!isSameOrigin(currentUrl, serverOrigin) || !isSameOrigin(prevUrl, serverOrigin)) {
+            return false;
+        }
+        if (localOrigin != null && isSameOrigin(prevUrl, localOrigin)) {
+            return false;
+        }
+        final URI currentUri;
+        final URI prevUri;
+        try {
+            currentUri = URI.create(currentUrl.trim());
+            prevUri = URI.create(prevUrl.trim());
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+        String currentPath = normalizePath(currentUri.getPath());
+        String prevPath = normalizePath(prevUri.getPath());
+        String currentFragment = currentUri.getFragment();
+
+        // After logout (on /login/ or another auth page), stepping back to an
+        // authenticated page bounces right back via @login_required -> /login/.
+        if (isAuthEntryPath(currentPath) && !isAuthEntryPath(prevPath)) {
+            return false;
+        }
+
+        // At the root chat workspace (without an active mobile chat hash),
+        // stepping back to an auth page bounces right back via login_view -> /.
+        boolean inMobileChatHash = "chat-open".equals(currentFragment)
+            || "ai-assistant-open".equals(currentFragment);
+        if ("/".equals(currentPath) && !inMobileChatHash && isAuthEntryPath(prevPath)) {
+            return false;
+        }
+
+        return true;
+    }
+
+    private static String normalizePath(String rawPath) {
+        if (rawPath == null || rawPath.isEmpty()) {
+            return "/";
+        }
+        return rawPath.endsWith("/") ? rawPath : rawPath + "/";
+    }
+
+    private static boolean isAuthEntryPath(String normalizedPath) {
+        return "/login/".equals(normalizedPath)
+            || "/register/".equals(normalizedPath)
+            || "/logout/".equals(normalizedPath)
+            || "/password-reset/".equals(normalizedPath);
     }
 
     /**

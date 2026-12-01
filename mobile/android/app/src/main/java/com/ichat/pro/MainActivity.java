@@ -3,6 +3,7 @@ package com.ichat.pro;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
 import android.net.http.SslError;
@@ -20,10 +21,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
-import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
@@ -45,32 +43,72 @@ public class MainActivity extends BridgeActivity {
     private static final int BG_DARK = Color.parseColor("#0F172A");
 
     /**
-     * In-page back handler for narrow mobile viewports: closes visible menus,
-     * modals, or the chat details panel first, then returns from an open chat
-     * conversation back to the sidebar list via window.backToSidebar().
+     * In-page back handler aligned with templates/pages/chat.html,
+     * templates/components/drawer_menu.html, templates/components/right_panel.html,
+     * and static/js/chat.js:
+     *   1. Dismiss visible dropdown menus.
+     *   2. Close open <dialog id="report-modal">.
+     *   3. Close #fingerprint-modal or any visible .modal-backdrop.
+     *   4. Close #drawer-menu-overlay.
+     *   5. Collapse #right-panel when open.
+     *   6. On narrow viewports (< 768px) with #chat-window-container visible:
+     *      - If location.hash is #chat-open / #ai-assistant-open, return
+     *        'unhandled' so webView.goBack() pops the hash cleanly via
+     *        hashchange -> handleMobileNavigation() without adding extra history.
+     *      - Otherwise call window.backToSidebar() as a fallback.
      */
     private static final String BACK_DISMISS_JS =
         "(function(){"
-            + "var ids=['main-menu-dropdown','chat-header-more-dropdown','fingerprint-modal'];"
-            + "for(var i=0;i<ids.length;i++){"
-            + "  var el=document.getElementById(ids[i]);"
-            + "  if(el && !el.classList.contains('hidden')){"
-            + "    el.classList.add('hidden'); return 'handled';"
+            + "var menus=['main-menu-dropdown','chat-header-more-dropdown','ai-header-more-dropdown'];"
+            + "for(var i=0;i<menus.length;i++){"
+            + "  var m=document.getElementById(menus[i]);"
+            + "  if(m && !m.classList.contains('hidden')){"
+            + "    m.classList.add('hidden');"
+            + "    if(menus[i]==='main-menu-dropdown'){"
+            + "      var db=document.getElementById('drawer-btn');"
+            + "      if(db) db.classList.remove('active','bg-bgSearch','text-textMain');"
+            + "    }"
+            + "    return 'handled';"
             + "  }"
             + "}"
-            + "var activeModal=document.querySelector('.modal-overlay.active, .modal-backdrop.active');"
-            + "if(activeModal){"
-            + "  var closeBtn=activeModal.querySelector('[data-close-modal], .modal-close, button[aria-label=\"Close\"]');"
-            + "  if(closeBtn){ closeBtn.click(); return 'handled'; }"
+            + "var report=document.getElementById('report-modal');"
+            + "if(report && report.open && typeof report.close==='function'){"
+            + "  report.close(); return 'handled';"
             + "}"
-            + "var details=document.getElementById('details-panel');"
-            + "if(details && !details.classList.contains('hidden') && !details.classList.contains('collapsed') && details.offsetWidth > 0 && window.innerWidth < 768){"
-            + "  var closeDetails=document.getElementById('legacy-close-details-btn') || details.querySelector('[data-ichat-onclick*=\"close\"], [data-ichat-onclick*=\"toggleDetails\"]');"
-            + "  if(closeDetails){ closeDetails.click(); return 'handled'; }"
+            + "var fp=document.getElementById('fingerprint-modal');"
+            + "if(fp && !fp.classList.contains('hidden')){"
+            + "  if(typeof window.closeFingerprintModal==='function'){ window.closeFingerprintModal(); }"
+            + "  else { fp.classList.add('hidden'); fp.classList.remove('flex'); }"
+            + "  return 'handled';"
             + "}"
-            + "var layout=document.querySelector('.chat-layout.chat-window-active');"
-            + "if(layout && typeof window.backToSidebar === 'function'){"
-            + "  window.backToSidebar(); return 'handled';"
+            + "var modals=document.querySelectorAll('.modal-backdrop:not(.hidden)');"
+            + "if(modals && modals.length>0){"
+            + "  var top=modals[modals.length-1];"
+            + "  var cancel=top.querySelector('[id^=\"close-\"], [id*=\"cancel\"], [data-ichat-onclick*=\"close\"]');"
+            + "  if(cancel){ cancel.click(); }"
+            + "  else { top.classList.add('hidden'); top.classList.remove('flex'); }"
+            + "  return 'handled';"
+            + "}"
+            + "var drawer=document.getElementById('drawer-menu-overlay');"
+            + "if(drawer && !drawer.classList.contains('hidden')){"
+            + "  if(typeof window.toggleDrawer==='function'){ window.toggleDrawer(); }"
+            + "  else { drawer.classList.add('hidden'); }"
+            + "  return 'handled';"
+            + "}"
+            + "var rightPanel=document.getElementById('right-panel');"
+            + "if(rightPanel && !rightPanel.classList.contains('collapsed') && rightPanel.offsetWidth>0){"
+            + "  if(typeof window.toggleRightPanel==='function'){ window.toggleRightPanel(); }"
+            + "  else { rightPanel.classList.add('collapsed'); }"
+            + "  return 'handled';"
+            + "}"
+            + "var chatWin=document.getElementById('chat-window-container');"
+            + "if(window.innerWidth<768 && chatWin && !chatWin.classList.contains('hidden')){"
+            + "  if(window.location.hash==='#chat-open' || window.location.hash==='#ai-assistant-open'){"
+            + "    return 'unhandled';"
+            + "  }"
+            + "  if(typeof window.backToSidebar==='function'){"
+            + "    window.backToSidebar(); return 'handled';"
+            + "  }"
             + "}"
             + "return 'unhandled';"
             + "})();";
@@ -93,7 +131,10 @@ public class MainActivity extends BridgeActivity {
             configureWebView(currentBridge);
         }
 
-        configureSystemBarsAndInsets();
+        // Capacitor 8's built-in SystemBars plugin owns systemBars/cutout/IME
+        // inset padding on decorView; only configure bar icon contrast and
+        // background colors here so insets are never double-applied.
+        applySystemBarAppearance(getResources().getConfiguration());
         registerBackButtonHandler();
     }
 
@@ -130,23 +171,6 @@ public class MainActivity extends BridgeActivity {
         cookieManager.setAcceptThirdPartyCookies(webView, false);
 
         currentBridge.setWebViewClient(new IChatWebViewClient(currentBridge));
-    }
-
-    private void configureSystemBarsAndInsets() {
-        View contentView = findViewById(android.R.id.content);
-        if (contentView != null) {
-            ViewCompat.setOnApplyWindowInsetsListener(contentView, (view, windowInsets) -> {
-                Insets insets = windowInsets.getInsets(
-                    WindowInsetsCompat.Type.systemBars()
-                        | WindowInsetsCompat.Type.displayCutout()
-                        | WindowInsetsCompat.Type.ime()
-                );
-                view.setPadding(insets.left, insets.top, insets.right, insets.bottom);
-                return WindowInsetsCompat.CONSUMED;
-            });
-            ViewCompat.requestApplyInsets(contentView);
-        }
-        applySystemBarAppearance(getResources().getConfiguration());
     }
 
     private void applySystemBarAppearance(Configuration config) {
@@ -218,10 +242,15 @@ public class MainActivity extends BridgeActivity {
             return false;
         }
         WebHistoryItem prevItem = list.getItemAtIndex(prevIndex);
-        if (prevItem == null || prevItem.getUrl() == null) {
+        if (prevItem == null) {
             return false;
         }
-        return !OriginPolicy.isSameOrigin(prevItem.getUrl(), localOrigin);
+        return OriginPolicy.canGoBackWithinServer(
+            webView.getUrl(),
+            prevItem.getUrl(),
+            localOrigin,
+            serverOrigin
+        );
     }
 
     private String loadConfiguredServerOrigin() {
@@ -266,7 +295,7 @@ public class MainActivity extends BridgeActivity {
             return;
         }
         try {
-            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url.trim()));
             intent.addCategory(Intent.CATEGORY_BROWSABLE);
             startActivity(intent);
         } catch (ActivityNotFoundException e) {
@@ -276,6 +305,9 @@ public class MainActivity extends BridgeActivity {
 
     private class IChatWebViewClient extends BridgeWebViewClient {
 
+        private String pendingMainFrameUrl = null;
+        private String lastSslOfflineUrl = null;
+
         IChatWebViewClient(Bridge bridge) {
             super(bridge);
         }
@@ -284,11 +316,48 @@ public class MainActivity extends BridgeActivity {
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             Uri uri = request != null ? request.getUrl() : null;
             String url = uri != null ? uri.toString() : null;
+            boolean isMainFrame = request != null && request.isForMainFrame();
+
             if (OriginPolicy.shouldKeepInWebView(url, localOrigin, serverOrigin)) {
+                if (isMainFrame && serverOrigin != null && OriginPolicy.isSameOrigin(url, serverOrigin)) {
+                    pendingMainFrameUrl = url;
+                    lastSslOfflineUrl = null;
+                }
                 return false;
             }
-            openExternalSafely(url);
+            if (isMainFrame) {
+                openExternalSafely(url);
+            } else {
+                Logger.warn(TAG, "Blocked foreign subframe navigation.");
+            }
             return true;
+        }
+
+        @Override
+        public void onPageStarted(WebView view, String url, Bitmap favicon) {
+            super.onPageStarted(view, url, favicon);
+            if (serverOrigin != null && OriginPolicy.isSameOrigin(url, serverOrigin)) {
+                pendingMainFrameUrl = url;
+                lastSslOfflineUrl = null;
+            } else if (OriginPolicy.isSameOrigin(url, localOrigin)) {
+                pendingMainFrameUrl = null;
+            }
+        }
+
+        @Override
+        public void onPageCommitVisible(WebView view, String url) {
+            super.onPageCommitVisible(view, url);
+            if (serverOrigin != null && OriginPolicy.isSameOrigin(url, serverOrigin)) {
+                pendingMainFrameUrl = null;
+            }
+        }
+
+        @Override
+        public void onPageFinished(WebView view, String url) {
+            super.onPageFinished(view, url);
+            if (serverOrigin != null && OriginPolicy.isSameOrigin(url, serverOrigin)) {
+                pendingMainFrameUrl = null;
+            }
         }
 
         @Override
@@ -301,10 +370,15 @@ public class MainActivity extends BridgeActivity {
             if (serverOrigin == null || !OriginPolicy.isSameOrigin(failingUrl, serverOrigin)) {
                 return;
             }
+            if (failingUrl != null && failingUrl.equals(lastSslOfflineUrl)) {
+                lastSslOfflineUrl = null;
+                return;
+            }
             CharSequence desc = error != null ? error.getDescription() : null;
             if (desc != null && desc.toString().contains("ERR_ABORTED")) {
                 return;
             }
+            pendingMainFrameUrl = null;
             int code = error != null ? error.getErrorCode() : WebViewClient.ERROR_UNKNOWN;
             String offlineUrl = OriginPolicy.buildOfflineUrl(
                 localOrigin,
@@ -332,6 +406,7 @@ public class MainActivity extends BridgeActivity {
             if (!OriginPolicy.isGatewayFailureStatus(statusCode)) {
                 return;
             }
+            pendingMainFrameUrl = null;
             String offlineUrl = OriginPolicy.buildOfflineUrl(
                 localOrigin,
                 "HTTP " + statusCode,
@@ -345,18 +420,25 @@ public class MainActivity extends BridgeActivity {
             // Never bypass TLS verification.
             handler.cancel();
             String failingUrl = error != null ? error.getUrl() : null;
-            if (serverOrigin != null && OriginPolicy.isSameOrigin(failingUrl, serverOrigin)) {
-                String currentUrl = view.getUrl();
-                if (currentUrl == null
-                    || OriginPolicy.isSameOrigin(currentUrl, localOrigin)
-                    || OriginPolicy.isSameOrigin(currentUrl, serverOrigin)) {
-                    String offlineUrl = OriginPolicy.buildOfflineUrl(
-                        localOrigin,
-                        "TLS",
-                        "安全证书校验失败，已拒绝不安全连接"
-                    );
-                    view.loadUrl(offlineUrl);
-                }
+            if (serverOrigin == null || failingUrl == null || !OriginPolicy.isSameOrigin(failingUrl, serverOrigin)) {
+                return;
+            }
+            // Only fall back to the offline screen for main-frame navigations,
+            // never for background subresource/WebSocket TLS blips while the
+            // user is actively chatting.
+            String currentUrl = view.getUrl();
+            boolean isMainFrameTlsFailure = currentUrl == null
+                || OriginPolicy.isSameOrigin(currentUrl, localOrigin)
+                || (pendingMainFrameUrl != null && pendingMainFrameUrl.equals(failingUrl));
+            if (isMainFrameTlsFailure) {
+                pendingMainFrameUrl = null;
+                lastSslOfflineUrl = failingUrl;
+                String offlineUrl = OriginPolicy.buildOfflineUrl(
+                    localOrigin,
+                    "TLS",
+                    "安全证书校验失败，已拒绝不安全连接"
+                );
+                view.loadUrl(offlineUrl);
             }
         }
     }

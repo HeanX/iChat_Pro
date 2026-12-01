@@ -17,9 +17,9 @@
     <!--
       Android shell start & recovery screen. When a service origin is configured
       and the app is online, shell.js navigates directly to <origin>/login/
-      (which redirects authenticated users to /chat/). When the service is
-      unreachable or the build is unconfigured, this local bundled page stays
-      available without any network dependency.
+      (which redirects authenticated users to the root workspace /). When the
+      service is unreachable or the build is unconfigured, this local bundled
+      page stays available without any network dependency.
     -->
     <section class="shell__panel" id="shell-unconfigured" hidden>
       <h2>未配置服务地址</h2>
@@ -45,7 +45,7 @@
         第 3 步同时重写 <code>capacitor.config.json</code>（发布模式仍不含 <code>server</code> 块）；
         第 4 步把 <code>www/</code> 复制进原生工程，漏掉它 APK 里仍是旧资源。
         生成器只读进程环境变量，<strong>不读 <code>mobile/.env</code></strong>；
-        未设置变量时第 3 步以退出码 1 结束，两个文件都不写。
+        未设置变量时第 3 步以退出码 1 结束，不写入配置与环境产物（<code>mobile-env.js</code>、<code>mobile-env.json</code>、<code>capacitor.config.json</code>）。
         生成后的 <code>www/js/mobile-env.js</code> 是构建产物、已被 gitignore，
         形态参考 <code>www/js/mobile-env.example.js</code>。
       </p>

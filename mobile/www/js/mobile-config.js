@@ -50,6 +50,7 @@ function normalizeOrigin(raw) {
     return null;
   }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+  if (u.username || u.password) return null;
   if (!u.hostname) return null;
   let port = u.port;
   if ((u.protocol === 'https:' && port === '443') || (u.protocol === 'http:' && port === '80')) {
@@ -144,7 +145,7 @@ function buildWsUrl(origin) {
 
 /**
  * Derive the entry login URL for a configured origin.
- * Django's /login/ redirects authenticated users straight to /chat/.
+ * Django's /login/ redirects authenticated users straight to the root workspace (/).
  */
 function buildLoginUrl(origin) {
   const normalised = normalizeOrigin(origin);

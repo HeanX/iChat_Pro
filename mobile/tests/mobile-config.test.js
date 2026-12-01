@@ -26,9 +26,11 @@ test('normalizeOrigin lowercases host and drops default ports', () => {
   assert.strictEqual(normalizeOrigin('  https://chat.example.com:8443  '), 'https://chat.example.com:8443');
 });
 
-test('normalizeOrigin rejects non-http schemes and garbage', () => {
+test('normalizeOrigin rejects non-http schemes, userinfo, and garbage', () => {
   assert.strictEqual(normalizeOrigin('ftp://chat.example.com'), null);
   assert.strictEqual(normalizeOrigin('javascript:alert(1)'), null);
+  assert.strictEqual(normalizeOrigin('https://user:pass@chat.example.com:8443/'), null);
+  assert.strictEqual(normalizeOrigin('https://user@chat.example.com/'), null);
   assert.strictEqual(normalizeOrigin('not a url'), null);
   assert.strictEqual(normalizeOrigin(''), null);
   assert.strictEqual(normalizeOrigin(null), null);

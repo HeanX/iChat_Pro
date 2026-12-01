@@ -138,6 +138,8 @@ test('an unconfigured build writes nothing and leaves the committed config intac
       'stderr names the variable: ' + run.stderr);
     assert.strictEqual(fs.existsSync(path.join(scratch, ENV_REL)), false,
       'no mobile-env.js is written when unconfigured');
+    assert.strictEqual(fs.existsSync(path.join(scratch, ENV_JSON_REL)), false,
+      'no mobile-env.json is written when unconfigured');
     assert.strictEqual(
       fs.readFileSync(path.join(scratch, 'capacitor.config.json'), 'utf8'), before,
       'capacitor.config.json is not rewritten');
@@ -205,6 +207,7 @@ test('a remote plain-HTTP origin is rejected before any file is written', () => 
     assert.strictEqual(run.status, 1);
     assert.ok(run.stderr.indexOf('HTTPS') !== -1, 'stderr explains HTTPS: ' + run.stderr);
     assert.strictEqual(fs.existsSync(path.join(scratch, ENV_REL)), false);
+    assert.strictEqual(fs.existsSync(path.join(scratch, ENV_JSON_REL)), false);
   } finally {
     removeScratch(scratch);
   }
@@ -288,6 +291,52 @@ test('a config write failure rolls back the freshly written mobile-env.js', () =
       'mobile-env.json must also be rolled back on config write failure');
     assert.strictEqual(fs.existsSync(path.join(scratch, ENV_REL) + '.tmp'), false,
       'no env .tmp left behind');
+    assert.strictEqual(fs.existsSync(path.join(scratch, ENV_JSON_REL) + '.tmp'), false,
+      'no env json .tmp left behind');
+  } finally {
+    removeScratch(scratch);
+  }
+});
+
+test('a mobile-env.json write failure rolls back the freshly written mobile-env.js', () => {
+  const scratch = makeScratch();
+  try {
+    const jsonPath = path.join(scratch, ENV_JSON_REL);
+    fs.mkdirSync(jsonPath, { recursive: true });
+
+    const run = runGenerator(scratch, {
+      ICHAT_MOBILE_SERVER_URL: 'https://chat.example.com:8443',
+    });
+    assert.strictEqual(run.status, 1, 'a failed mobile-env.json write exits non-zero');
+    assert.ok(run.stderr.indexOf('已回滚') !== -1, 'stderr reports rollback: ' + run.stderr);
+    assert.strictEqual(fs.existsSync(path.join(scratch, ENV_REL)), false,
+      'mobile-env.js is rolled back when mobile-env.json write fails');
+    assert.strictEqual(fs.existsSync(jsonPath + '.tmp'), false,
+      'no mobile-env.json.tmp left behind');
+  } finally {
+    removeScratch(scratch);
+  }
+});
+
+test('a mobile-env.js write failure cleans up a stale mobile-env.json from an earlier build', () => {
+  const scratch = makeScratch();
+  try {
+    const first = runGenerator(scratch, {
+      ICHAT_MOBILE_SERVER_URL: 'https://old.example.com:8443',
+    });
+    assert.strictEqual(first.status, 0, first.stderr);
+    assert.strictEqual(fs.existsSync(path.join(scratch, ENV_JSON_REL)), true);
+
+    const envPath = path.join(scratch, ENV_REL);
+    fs.rmSync(envPath, { force: true });
+    fs.mkdirSync(envPath, { recursive: true });
+
+    const second = runGenerator(scratch, {
+      ICHAT_MOBILE_SERVER_URL: 'https://new.example.com:8443',
+    });
+    assert.strictEqual(second.status, 1);
+    assert.strictEqual(fs.existsSync(path.join(scratch, ENV_JSON_REL)), false,
+      'stale mobile-env.json is removed when mobile-env.js write fails');
   } finally {
     removeScratch(scratch);
   }
@@ -316,6 +365,8 @@ test('an invalid run resets a --live-reload capacitor.config.json to the release
     assert.strictEqual(invalid.status, 1);
     assert.strictEqual(fs.existsSync(path.join(scratch, ENV_REL)), false,
       'stale mobile-env.js is removed');
+    assert.strictEqual(fs.existsSync(path.join(scratch, ENV_JSON_REL)), false,
+      'stale mobile-env.json is removed');
     const afterCfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
     assert.strictEqual(afterCfg.server, undefined,
       'server block must be gone, got: ' + JSON.stringify(afterCfg.server));

@@ -16,7 +16,7 @@ public class OriginPolicyTest {
     public void normalizeOriginLowercasesHostAndDropsDefaultPorts() {
         assertEquals("https://chat.example.com", OriginPolicy.normalizeOrigin("HTTPS://CHAT.Example.COM:443/login/"));
         assertEquals("http://localhost", OriginPolicy.normalizeOrigin("http://localhost:80/"));
-        assertEquals(PROD, OriginPolicy.normalizeOrigin("  https://chat.20060810.xyz:8443/chat/ "));
+        assertEquals(PROD, OriginPolicy.normalizeOrigin("  https://chat.20060810.xyz:8443/ "));
     }
 
     @Test
@@ -38,12 +38,18 @@ public class OriginPolicyTest {
     }
 
     @Test
-    public void shouldKeepInWebViewAllowsExactOriginsAndBlocksForeignOnes() {
+    public void shouldKeepInWebViewAllowsExactOriginsAndSameOriginBlobsOnly() {
         assertTrue(OriginPolicy.shouldKeepInWebView("https://localhost/", LOCAL, PROD));
         assertTrue(OriginPolicy.shouldKeepInWebView("https://chat.20060810.xyz:8443/login/", LOCAL, PROD));
-        assertTrue(OriginPolicy.shouldKeepInWebView("https://chat.20060810.xyz:8443/chat/", LOCAL, PROD));
+        assertTrue(OriginPolicy.shouldKeepInWebView("https://chat.20060810.xyz:8443/", LOCAL, PROD));
         assertTrue(OriginPolicy.shouldKeepInWebView("blob:https://chat.20060810.xyz:8443/abc", LOCAL, PROD));
-        assertTrue(OriginPolicy.shouldKeepInWebView("data:image/png;base64,AAAA", LOCAL, PROD));
+        assertTrue(OriginPolicy.shouldKeepInWebView("blob:https://localhost/abc", LOCAL, PROD));
+
+        // Top-level data: URLs and foreign blob: URLs MUST NOT load in WebView.
+        assertFalse(OriginPolicy.shouldKeepInWebView("data:text/html,<script>alert(1)</script>", LOCAL, PROD));
+        assertFalse(OriginPolicy.shouldKeepInWebView("data:image/svg+xml,<svg/>", LOCAL, PROD));
+        assertFalse(OriginPolicy.shouldKeepInWebView("blob:https://evil.example.com/abc", LOCAL, PROD));
+        assertFalse(OriginPolicy.shouldKeepInWebView("blob:null/abc", LOCAL, PROD));
 
         // Different port or scheme on the same host MUST NOT stay in WebView.
         assertFalse(OriginPolicy.shouldKeepInWebView("https://chat.20060810.xyz/login/", LOCAL, PROD));
@@ -51,6 +57,33 @@ public class OriginPolicyTest {
         assertFalse(OriginPolicy.shouldKeepInWebView("https://evil.example.com/login/", LOCAL, PROD));
         assertFalse(OriginPolicy.shouldKeepInWebView("https://chat.20060810.xyz.evil.com:8443/", LOCAL, PROD));
         assertFalse(OriginPolicy.shouldKeepInWebView("https://chat.20060810.xyz:8443/login/", LOCAL, null));
+    }
+
+    @Test
+    public void canGoBackWithinServerPreventsAuthRedirectAndLocalShellLoops() {
+        // Login -> root workspace: stepping back to /login/ would 302 right back to /.
+        assertFalse(OriginPolicy.canGoBackWithinServer(PROD + "/", PROD + "/login/", LOCAL, PROD));
+        assertFalse(OriginPolicy.canGoBackWithinServer(PROD + "/", PROD + "/register/", LOCAL, PROD));
+        assertFalse(OriginPolicy.canGoBackWithinServer(PROD + "/", PROD + "/logout/", LOCAL, PROD));
+
+        // Mobile chat hash -> root workspace: valid back step to close chat pane.
+        assertTrue(OriginPolicy.canGoBackWithinServer(PROD + "/#chat-open", PROD + "/", LOCAL, PROD));
+        assertTrue(OriginPolicy.canGoBackWithinServer(PROD + "/#ai-assistant-open", PROD + "/", LOCAL, PROD));
+
+        // Logout -> /login/: stepping back to / would bounce back via @login_required.
+        assertFalse(OriginPolicy.canGoBackWithinServer(PROD + "/login/", PROD + "/", LOCAL, PROD));
+        assertFalse(OriginPolicy.canGoBackWithinServer(PROD + "/login/?next=/", PROD + "/", LOCAL, PROD));
+        assertFalse(OriginPolicy.canGoBackWithinServer(PROD + "/login/", PROD + "/settings/", LOCAL, PROD));
+
+        // Normal in-app navigation within serverOrigin is allowed.
+        assertTrue(OriginPolicy.canGoBackWithinServer(PROD + "/settings/", PROD + "/", LOCAL, PROD));
+        assertTrue(OriginPolicy.canGoBackWithinServer(PROD + "/register/", PROD + "/login/", LOCAL, PROD));
+        assertTrue(OriginPolicy.canGoBackWithinServer(PROD + "/password-reset/", PROD + "/login/", LOCAL, PROD));
+
+        // Local shell or foreign origins are never valid history back targets.
+        assertFalse(OriginPolicy.canGoBackWithinServer(PROD + "/", LOCAL + "/", LOCAL, PROD));
+        assertFalse(OriginPolicy.canGoBackWithinServer(PROD + "/", "https://evil.example.com/", LOCAL, PROD));
+        assertFalse(OriginPolicy.canGoBackWithinServer(LOCAL + "/", PROD + "/", LOCAL, PROD));
     }
 
     @Test

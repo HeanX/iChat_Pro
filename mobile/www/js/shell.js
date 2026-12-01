@@ -3,10 +3,11 @@
  *
  * Reads the build-time injected `window.ICHAT_MOBILE_ENV` through the reviewed
  * contract in `mobile-config.js`. When configured, navigates directly to
- * `<origin>/login/` (which redirects authenticated sessions to `/chat/`).
+ * `<origin>/login/` (which redirects authenticated sessions to `/`).
  * When MainActivity intercepts a main-frame transport/gateway/TLS failure, it
  * returns here with `?offline=1&reason=...` so the user gets an explicit retry
- * action and automatic reconnection when network connectivity returns.
+ * action and automatic reconnection when network connectivity transitions back
+ * online.
  */
 (function () {
   'use strict';
@@ -69,21 +70,24 @@
     window.location.replace(loginUrl);
   }
 
-  function watchNetworkRecovery(loginUrl) {
+  function watchNetworkRecovery(loginUrl, allowAutoReconnect) {
     var statusEl = $('offline-network');
     var retrying = false;
     var openedAt = Date.now();
+    var lastConnected = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
 
     function updateLabel(connected) {
       if (!statusEl) return;
       statusEl.textContent = connected ? '已联网（等待服务器响应）' : '无网络连接';
     }
 
-    function tryAutoReconnect(connected) {
+    function handleConnectivityChange(connected) {
+      var wasOffline = lastConnected === false;
+      lastConnected = connected;
       updateLabel(connected);
-      if (!connected || retrying) return;
-      // Avoid tight loops if the device already reports online while the
-      // server itself is down; wait at least 2.5s after landing on offline.
+      // Only auto-retry on a genuine offline -> online transition, never on
+      // repeated capability updates (e.g., RSSI changes) or TLS failures.
+      if (!allowAutoReconnect || !connected || !wasOffline || retrying) return;
       var elapsed = Date.now() - openedAt;
       var delay = elapsed >= 2500 ? 600 : 2500 - elapsed;
       retrying = true;
@@ -92,14 +96,13 @@
       }, delay);
     }
 
-    var initiallyOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
-    updateLabel(initiallyOnline);
+    updateLabel(lastConnected);
 
     window.addEventListener('online', function () {
-      tryAutoReconnect(true);
+      handleConnectivityChange(true);
     });
     window.addEventListener('offline', function () {
-      updateLabel(false);
+      handleConnectivityChange(false);
     });
 
     var cap = window.Capacitor;
@@ -108,6 +111,7 @@
       if (typeof networkPlugin.getStatus === 'function') {
         networkPlugin.getStatus().then(function (status) {
           if (status && typeof status.connected === 'boolean') {
+            lastConnected = status.connected;
             updateLabel(status.connected);
           }
         }).catch(function () {});
@@ -115,11 +119,7 @@
       if (typeof networkPlugin.addListener === 'function') {
         networkPlugin.addListener('networkStatusChange', function (status) {
           if (status && typeof status.connected === 'boolean') {
-            if (status.connected) {
-              tryAutoReconnect(true);
-            } else {
-              updateLabel(false);
-            }
+            handleConnectivityChange(status.connected);
           }
         });
       }
@@ -162,7 +162,7 @@
           navigateToApp(loginUrl);
         });
       }
-      watchNetworkRecovery(loginUrl);
+      watchNetworkRecovery(loginUrl, query.code !== 'TLS');
       return;
     }
 

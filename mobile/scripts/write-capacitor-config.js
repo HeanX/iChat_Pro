@@ -86,12 +86,12 @@ if (resolved.mode !== 'configured') {
   //       It is rewritten to the release shape (no `server`) rather than left
   //       alone, because "unchanged" is only safe if the previous state was a
   //       release build.
-  let hadStaleEnv = false;
+  const removedEnvArtifacts = [];
   let staleEnvStuck = false;
   for (const artifact of [envTarget, envJsonTarget]) {
     try {
       fs.unlinkSync(artifact);
-      hadStaleEnv = true;
+      removedEnvArtifacts.push(artifact);
     } catch (err) {
       if (err.code !== 'ENOENT') {
         // Permissions or a directory in the way: say so loudly, because silently
@@ -149,10 +149,11 @@ if (resolved.mode !== 'configured') {
 
   console.error('[iChat mobile] 配置无效，未写入 ' + target);
   console.error('[iChat mobile] 原因：' + resolved.message);
-  if (hadStaleEnv) {
-    console.error('[iChat mobile] 已删除上一次构建遗留的 ' + envTarget + '（否则旧地址会随 cap sync 进包）。');
+  if (removedEnvArtifacts.length > 0) {
+    console.error('[iChat mobile] 已删除上一次构建遗留的 ' + removedEnvArtifacts.join('、') +
+      '（否则旧地址会随 cap sync 进包）。');
   } else if (!staleEnvStuck) {
-    console.error('[iChat mobile] 未生成 ' + envTarget + '（本次未写入该文件）。');
+    console.error('[iChat mobile] 未生成 ' + envTarget + ' 与 ' + envJsonTarget + '（本次未写入这些文件）。');
   }
   if (configReset) {
     console.error('[iChat mobile] ' + target +
@@ -182,7 +183,13 @@ if (envScript === null || envJson === null) {
 // capacitor.config.json is origin-independent on the release path, so any
 // failure rolls back the generated env artifacts rather than shipping a
 // mismatched set.
-writeAtomic(envTarget, envScript);
+try {
+  writeAtomic(envTarget, envScript);
+} catch (err) {
+  console.error('[iChat mobile] 写入 ' + envTarget + ' 失败：' + err.message);
+  unlinkQuietly(envJsonTarget);
+  process.exit(1);
+}
 try {
   writeAtomic(envJsonTarget, envJson);
 } catch (err) {

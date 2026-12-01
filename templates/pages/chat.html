@@ -4,7 +4,7 @@
 {% block title %}Workspace - iChat Pro{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261026-t19-web-trust">
+<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261201-t19-web-content">
 {% endblock %}
 
 {% block content %}
@@ -224,39 +224,42 @@
 <div id="group-invite-notification-tray" class="group-invite-notification-tray hidden"></div>
 <input id="key-backup-import-input" type="file" accept="application/json" class="hidden">
 
-<!-- REPORT MODAL -->
-<div id="report-modal" class="modal-backdrop fixed inset-0 z-50 bg-black/40 dark:bg-black/60 backdrop-blur-[1.5px] hidden items-center justify-center p-4">
-  <div class="bg-bgSidebar/95 dark:bg-bgSidebar/98 border border-borderColor rounded-[20px] shadow-2xl w-full max-w-[360px] p-6 select-none flex flex-col">
-    <div class="text-base font-bold text-textMain mb-3" data-i18n="report_title">举报会话</div>
-    <div class="text-xs text-textSecondary mb-4" data-i18n="report_reason_prompt">请选择举报原因：</div>
-    <div class="space-y-3 text-sm text-textMain" id="report-reasons-list">
-      <label class="flex items-center space-x-3 cursor-pointer">
-        <input type="radio" name="report-reason" value="spam" checked class="accent-brand-light dark:accent-brand-dark">
-        <span data-i18n="report_spam">垃圾信息</span>
+<dialog id="report-modal" class="report-dialog" aria-labelledby="report-title" aria-describedby="report-storage-note">
+  <form method="post" data-ichat-onsubmit="submitReport(event)">
+    <h2 id="report-title" data-i18n="report_title">Report conversation</h2>
+    <fieldset>
+      <legend data-i18n="report_reason_prompt">Choose a reason</legend>
+      <label>
+        <input type="radio" name="report-reason" value="spam" checked>
+        <span data-i18n="report_spam">Spam</span>
       </label>
-      <label class="flex items-center space-x-3 cursor-pointer">
-        <input type="radio" name="report-reason" value="harassment" class="accent-brand-light dark:accent-brand-dark">
-        <span data-i18n="report_harassment">骚扰</span>
+      <label>
+        <input type="radio" name="report-reason" value="harassment">
+        <span data-i18n="report_harassment">Harassment</span>
       </label>
-      <label class="flex items-center space-x-3 cursor-pointer">
-        <input type="radio" name="report-reason" value="attack" class="accent-brand-light dark:accent-brand-dark">
-        <span data-i18n="report_attack">人身攻击</span>
+      <label>
+        <input type="radio" name="report-reason" value="attack">
+        <span data-i18n="report_attack">Personal attack</span>
       </label>
-      <label class="flex items-center space-x-3 cursor-pointer">
-        <input type="radio" name="report-reason" value="illegal" class="accent-brand-light dark:accent-brand-dark">
-        <span data-i18n="report_illegal">违法内容</span>
+      <label>
+        <input type="radio" name="report-reason" value="illegal">
+        <span data-i18n="report_illegal">Illegal content</span>
       </label>
-      <label class="flex items-center space-x-3 cursor-pointer">
-        <input type="radio" name="report-reason" value="other" class="accent-brand-light dark:accent-brand-dark">
-        <span data-i18n="report_other">其他</span>
+      <label>
+        <input type="radio" name="report-reason" value="other">
+        <span data-i18n="report_other">Other</span>
       </label>
+    </fieldset>
+    <label for="report-details" class="report-details-label" data-i18n="report_details">Details (optional)</label>
+    <textarea id="report-details" name="details" class="report-details" maxlength="2000" rows="3" aria-describedby="report-storage-note"></textarea>
+    <p id="report-storage-note" class="report-note" data-i18n="report_storage_note">The server stores your reason and details in plain text.</p>
+    <p id="report-error" class="hidden report-error" role="alert" data-i18n="report_failed">Could not submit the report. Please try again.</p>
+    <div class="report-actions">
+      <button type="button" data-ichat-onclick="closeReportModal()" data-i18n="cancel_btn">Cancel</button>
+      <button id="report-submit" type="submit" data-i18n="report_submit">Submit report</button>
     </div>
-    <div class="flex items-center justify-end space-x-3 mt-6">
-      <button data-ichat-onclick="closeReportModal()" class="px-4 py-2 text-xs font-semibold text-textSecondary hover:text-textMain hover:bg-bgSearch rounded-custom-md transition-colors" data-i18n="cancel">取消</button>
-      <button data-ichat-onclick="submitReport()" class="px-4 py-2 text-xs font-semibold bg-brand-light dark:bg-brand-dark text-white rounded-custom-md hover:opacity-90 transition-opacity" data-i18n="submit">提交</button>
-    </div>
-  </div>
-</div>
+  </form>
+</dialog>
 
 <!-- DELETE CHAT CONFIRM MODAL -->
 <div id="delete-conversation-modal" class="modal-backdrop fixed inset-0 z-50 bg-black/40 dark:bg-black/60 backdrop-blur-[1.5px] hidden items-center justify-center p-4">
@@ -332,10 +335,10 @@
 <script src="{% static 'js/file-transfer.js' %}?v=20261026-t19-web-trust"></script>
 <script src="{% static 'js/context-menu.js' %}?v=20261003-t20b"></script>
 <script src="{% static 'js/chat-conversation-actions.js' %}?v=20261003-t20b"></script>
-<script src="{% static 'js/chat-message-actions.js' %}?v=20261003-t20b"></script>
+<script src="{% static 'js/chat-message-actions.js' %}?v=20261201-forward"></script>
 <script src="{% static 'js/chat-connection.js' %}?v=20261005-t18a"></script>
 <script src="{% static 'js/chat-notifications.js' %}?v=20261005-t18-review1"></script>
-<script src="{% static 'js/chat.js' %}?v=20261026-t19-web-trust"></script>
+<script src="{% static 'js/chat.js' %}?v=20261201-t19-web-content"></script>
 <script nonce="{{ request.csp_nonce }}">
   function exportLocalKeyBackup() {
     try {

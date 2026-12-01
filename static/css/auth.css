@@ -562,18 +562,6 @@
   text-align: center;
 }
 
-.auth-footer-badges .badge-row {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.auth-footer-badges svg {
-  width: 13px;
-  height: 13px;
-  color: #22c55e;
-}
-
 /* --------------------------------------------------------------------------
    Theme toggle — top-right floating button
    -------------------------------------------------------------------------- */
@@ -991,6 +979,13 @@
   font-size: 0.82rem;
   font-weight: 300;
   flex: 0 0 auto;
+}
+
+.login-key-hint {
+  margin: 12px 0 0;
+  color: var(--color-text-secondary);
+  font-size: 0.78rem;
+  line-height: 1.55;
 }
 
 .login-help-link,

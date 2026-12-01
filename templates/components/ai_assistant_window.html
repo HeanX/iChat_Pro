@@ -20,9 +20,8 @@
           <!-- Identity Name -->
           <div class="chat-header-identity leading-tight">
             <span id="ai-header-title" class="text-sm font-bold text-textMain">AI Assistant</span>
-            <div class="chat-header-subline flex items-center space-x-1.5">
-              <span class="w-2 h-2 rounded-full bg-green-500"></span>
-              <span id="ai-header-model-status" class="text-xs text-textSecondary">AI Assistant • Online</span>
+            <div class="chat-header-subline">
+              <span id="ai-header-model-status" role="status" class="text-xs text-textSecondary" data-i18n="ai_status_checking">Checking model configuration…</span>
             </div>
           </div>
         </div>
@@ -90,15 +89,15 @@
     <!-- Default AI Greeting message -->
     <div class="message-row message-row-peer" id="ai-greeting-bubble">
       <!-- Standard sized message avatar matching other chat messages -->
-      <div id="ai-greeting-avatar" class="message-avatar bg-gradient-to-tr from-brand-light to-purple-500 text-white flex items-center justify-center font-bold text-xs">
+      <div id="ai-greeting-avatar" class="message-avatar ai-default-avatar flex items-center justify-center font-bold text-xs">
         AI
       </div>
-      <div class="message-bubble-custom bubble-peer"><div class="message-text-content">Hello! I am your AI Assistant. I can help you summarize texts, polish message drafts, or answer general questions.<br><br>Please note that I will only process the text you explicitly type and send inside this chat window.</div><div class="message-meta-line"><span id="ai-greeting-time">--:--</span></div></div>
+      <div class="message-bubble-custom bubble-peer"><div class="message-text-content" data-i18n="ai_greeting">Send a message to try the assistant.</div><div class="message-meta-line"><span id="ai-greeting-time">--:--</span></div></div>
     </div>
   </main>
 
   <!-- 3. Suggestion Prompts Row (Aligned with max-w 820px) -->
-  <div class="flex flex-wrap gap-2 px-6 py-1 select-none justify-center flex-shrink-0 max-w-[820px] w-full mx-auto" id="ai-suggestions-row">
+  <div class="hidden flex flex-wrap gap-2 px-6 py-1 select-none justify-center flex-shrink-0 max-w-[820px] w-full mx-auto" id="ai-suggestions-row">
     <button data-ichat-onclick="aiUsePrompt('📝 请帮我总结以下文本：\n', 'summarize')" class="px-3 py-1.5 rounded-full bg-bgSidebar border border-borderColor hover:bg-bgSearch text-xs text-textSecondary hover:text-textMain transition-all flex items-center space-x-1 shadow-sm">
       <span>📝 总结文本</span>
     </button>
@@ -110,14 +109,8 @@
     </button>
   </div>
 
-  <!-- 4. Privacy Warning Banner (Aligned with max-w 820px using mx-auto) -->
-  <div class="mx-auto my-2 px-3.5 py-2.5 rounded-custom-md bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/30 text-[11px] text-amber-800 dark:text-amber-300 flex items-start space-x-2 select-none flex-shrink-0 max-w-[820px] w-full">
-    <i data-lucide="shield-alert" class="w-4 h-4 text-amber-500 mt-0.5 flex-shrink-0"></i>
-    <span><strong>数据安全与隐私边界说明</strong>：AI 助手不会自动读取、抓取或分析您的 E2EE 私密聊天内容。只有当您在此窗口主动输入并提交文本时，对应的明文数据才会通过安全通道发送给大模型处理。</span>
-  </div>
-
-  <!-- 5. Input Composition Area -->
   <footer class="chat-footer select-none flex-shrink-0 z-10 w-full">
+    <p id="ai-data-note" class="ai-data-note" data-i18n="ai_data_note">Your message and recent history in this AI chat go to the iChat server. With a model configured, the server also sends them to that model provider.</p>
     <div id="ai-input-wrapper" class="w-full flex flex-col items-center">
       
       <div class="chat-input-capsule telegram-composer">
@@ -128,7 +121,7 @@
         
         <!-- Auto-Growing Messaging Input Area -->
         <div class="telegram-composer-field flex-1 bg-bgSearch border border-borderColor/50 rounded-custom-lg px-4 py-2 flex items-end space-x-2">
-          <textarea id="ai-input-textarea" rows="1" data-ichat-oninput="adjustTextareaHeight(this)"
+          <textarea id="ai-input-textarea" rows="1" aria-describedby="ai-data-note" data-ichat-oninput="adjustTextareaHeight(this)"
             class="flex-1 bg-transparent text-textMain placeholder-textSecondary/70 focus:outline-none resize-none max-h-[160px] text-sm py-1 font-sans custom-scrollbar"
             placeholder="Ask AI Assistant..."></textarea>
         </div>

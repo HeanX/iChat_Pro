@@ -1,11 +1,17 @@
 import json
+import os
 import socket
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase
 
-from chat.llm import OpenAICompatibleProvider, _content_to_text, normalize_chat_completions_endpoint
+from chat.llm import (
+    ANTHROPIC_DEFAULT_MODEL,
+    OpenAICompatibleProvider,
+    _content_to_text,
+    normalize_chat_completions_endpoint,
+)
 from chat.models import UserLLMConfig
 
 
@@ -64,6 +70,50 @@ class AiConfigViewTests(TestCase):
             password="test-pass",
         )
         self.client.login(username="llm-user", password="test-pass")
+
+    def test_status_uses_the_effective_server_fallback_model(self):
+        for anthropic_key, openai_key, model, mock_mode in (
+            ("", "", "local-mock-llm", True),
+            ("", "test-openai-key", "test-openai-model", False),
+            ("test-anthropic-key", "test-openai-key", ANTHROPIC_DEFAULT_MODEL, False),
+        ):
+            with self.subTest(model=model), patch.dict(os.environ, {
+                "ANTHROPIC_API_KEY": anthropic_key,
+                "OPENAI_API_KEY": openai_key,
+                "OPENAI_MODEL": "test-openai-model",
+            }):
+                response = self.client.post(
+                    "/api/ai/status/",
+                    {"model_config": {"model": "browser-preference"}},
+                    content_type="application/json",
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json()["mock_mode"], mock_mode)
+                self.assertEqual(response.json()["active_model"], model)
+
+    @patch.dict(os.environ, {"ANTHROPIC_API_KEY": "", "OPENAI_API_KEY": ""})
+    def test_status_only_uses_saved_credentials_for_the_requested_assistant(self):
+        config = UserLLMConfig.objects.create(
+            user=self.user,
+            assistant_id="configured-assistant",
+            api_url="https://api.openai.com/v1/chat/completions",
+        )
+        config.set_api_key("test-key")
+        config.save(update_fields=["api_key", "updated_at"])
+
+        for assistant_id, model, mock_mode in (
+            ("configured-assistant", "gpt-5.4", False),
+            ("another-assistant", "local-mock-llm", True),
+        ):
+            with self.subTest(assistant_id=assistant_id):
+                response = self.client.post(
+                    "/api/ai/status/",
+                    {"model_config": {"assistant_id": assistant_id, "model": "gpt-5.4"}},
+                    content_type="application/json",
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json()["mock_mode"], mock_mode)
+                self.assertEqual(response.json()["active_model"], model)
 
     @patch("chat.llm._resolve_host", return_value=PUBLIC_ADDR_INFO)
     def test_save_config_stores_endpoint_without_changing_path(self, _mock_getaddrinfo):

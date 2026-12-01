@@ -534,9 +534,8 @@ function setE2EEKeyError(message) {
   if (banner) {
     const span = banner.querySelector("span");
     if (span) {
-      span.textContent = currentLanguage === 'zh'
-        ? "本机缺少匹配的端到端加密私钥，请导入密钥备份。"
-        : "Matching local E2EE private key is missing. Import your key backup.";
+      span.dataset.i18n = "e2ee_key_missing";
+      span.textContent = window.t("e2ee_key_missing");
     }
   }
 
@@ -559,9 +558,8 @@ function clearE2EEKeyError() {
   if (banner) {
     const span = banner.querySelector("span");
     if (span) {
-      span.textContent = currentLanguage === 'zh'
-        ? "🔒 消息已通过端到端加密保护。"
-        : "🔒 Messages are secured with end-to-end encryption.";
+      span.dataset.i18n = "e2ee_banner";
+      span.textContent = window.t("e2ee_banner");
     }
   }
 }
@@ -1060,7 +1058,7 @@ function appendChatItemToSidebar(conv) {
             ${conv.is_ai_assistant ? `<span class="user-role-badge badge-agent">${currentLanguage === 'zh' ? '智能助理' : 'Assistant'}</span>` : ''}
             ${conv.peer_user_type === 'agent' ? `<span class="user-role-badge badge-agent">${currentLanguage === 'zh' ? '智能代理' : 'Agent'}</span>` : ''}
             ${conv.peer_user_type === 'bot' ? `<span class="user-role-badge badge-bot">${currentLanguage === 'zh' ? '机器人' : 'Bot'}</span>` : ''}
-            ${conv.is_secure ? '<i data-lucide="lock" class="w-3.5 h-3.5 text-brand-light dark:text-brand-dark inline-block flex-shrink-0" title="End-to-End Encrypted" data-i18n-title="e2ee_badge"></i>' : ''}
+            ${conv.is_secure ? `<i data-lucide="lock" class="w-3.5 h-3.5 text-brand-light dark:text-brand-dark inline-block flex-shrink-0" title="${escapeHtml(window.t('e2ee_badge', 'Chat messages are end-to-end encrypted'))}" data-i18n-title="e2ee_badge"></i>` : ''}
           </h3>
           <span id="chat-time-${safeId}" class="chat-item-time telegram-chat-time">${safeLastTime}</span>
         </div>
@@ -2643,7 +2641,7 @@ async function selectChat(chatId) {
     ? _t4(`${conv.member_count || 0} members`, `${conv.member_count || 0} 位成员`, `${conv.member_count || 0} 位成員`, `${conv.member_count || 0} メンバー`)
     : _t4('Contact', '联系人', '聯絡人', '連絡先');
   if (conv.is_secure) {
-    const e2eeText = _t4('🔒 End-to-end encrypted', '🔒 端到端加密', '🔒 端對端加密', '🔒 エンドツーエンド暗号化');
+    const e2eeText = window.t('e2ee_badge', 'Chat messages are end-to-end encrypted');
     document.getElementById("chat-header-status").innerHTML = `${statusText} &middot; <span class='text-brand-light dark:text-brand-dark font-semibold'>${e2eeText}</span>`;
   } else {
     document.getElementById("chat-header-status").textContent = statusText;
@@ -2652,8 +2650,6 @@ async function selectChat(chatId) {
   // E2EE UI
   const securityBanner = document.getElementById("chat-input-security-banner");
   if (securityBanner) securityBanner.classList.toggle("hidden", !conv.is_secure);
-  const lockBtn = document.getElementById("chat-header-lock");
-  if (lockBtn) lockBtn.classList.toggle("hidden", !conv.is_secure);
 
   // Show chat, hide empty state
   document.getElementById("active-chat-window").classList.remove("hidden");
@@ -2796,21 +2792,27 @@ async function updateDetailsPanelRich(conv) {
 
   // Restore any AI details panel modifications
   setDetailsHidden("right-panel-username-row", false);
+  setDetailsHidden("right-panel-summary-card", false);
   setDetailsHidden("right-panel-bio-row", false);
   setDetailsHidden("right-panel-notify-row", false);
-  setDetailsHidden("right-panel-action-media", false);
-  setDetailsHidden("right-panel-action-files", false);
+  setDetailsHidden("right-panel-actions-card", false);
   setDetailsHidden("right-panel-qr-btn", kind === "group");
   setDetailsHidden("right-panel-ai-settings-card", true);
+  setDetailsHidden("right-panel-encryption-card", false);
 
   const verifyFpBtn = document.querySelector("#right-panel-fingerprint-wrapper .chat-details-verify-btn");
-  if (verifyFpBtn) verifyFpBtn.classList.remove("hidden");
+  const hasPeerFingerprint = conv.is_secure && conv.type === "single" && !!conv.peer_id;
+  if (verifyFpBtn) verifyFpBtn.classList.toggle("hidden", !hasPeerFingerprint);
+  setDetailsHidden("right-panel-verification-row", !hasPeerFingerprint);
 
   const encTitle = document.querySelector("#right-panel-encryption-card .chat-details-section-title");
   if (encTitle) encTitle.textContent = currentLanguage === 'zh' ? '加密详情' : 'Encryption Details';
 
   const fpLabel = document.querySelector("#right-panel-fingerprint-wrapper span");
-  if (fpLabel) fpLabel.textContent = currentLanguage === 'zh' ? '加密指纹' : 'Cryptographic Fingerprint';
+  if (fpLabel) {
+    fpLabel.dataset.i18n = kind === "group" ? "group_message_encryption_label" : "cryptographic_fingerprint";
+    fpLabel.textContent = window.t(fpLabel.dataset.i18n, "Encryption");
+  }
 
   if (avatar) {
     if (conv.avatar_url) {
@@ -2877,7 +2879,7 @@ async function updateDetailsPanelRich(conv) {
     if (verificationStatus) setVerificationStatus(verificationStatus, "untrusted");
     if (fp) fp.textContent = "正在加载真实指纹...";
 
-    if (conv.type === "single" && conv.peer_id) {
+    if (hasPeerFingerprint) {
       const contactStatus = await fetchContactKeyStatus(conv.peer_id);
       if (requestId !== detailsPanelRequestId) return;
       const activeKey = getActiveKeyStatus(contactStatus);
@@ -2889,8 +2891,7 @@ async function updateDetailsPanelRich(conv) {
       }
       setVerificationStatus(verificationStatus, activeKey ? activeKey.trust_status : "missing", keyChanged);
     } else if (fp) {
-      fp.textContent = "群聊消息会使用每位成员的当前公钥分别加密。";
-      setVerificationStatus(verificationStatus, "verified");
+      fp.textContent = window.t("group_message_encryption", "Group messages are encrypted separately for each recipient.");
     }
   } else if (fpWrapper) {
     fpWrapper.classList.add("hidden");
@@ -3292,7 +3293,7 @@ function backToSidebar() {
 }
 
 function handleMobileNavigation() {
-  if (window.location.hash !== '#chat-open' && window.innerWidth < 768) {
+  if (window.innerWidth < 768 && !['#chat-open', '#ai-assistant-open'].includes(window.location.hash)) {
     document.getElementById("chat-window-container").classList.add("hidden");
     document.getElementById("sidebar-container").classList.remove("hidden");
     document.getElementById("sidebar-container").classList.add("w-full");
@@ -8380,6 +8381,10 @@ function getSystemMessageTranslation(text) {
   const isTW = currentLanguage === 'zh-TW';
   const isJa = currentLanguage === 'ja';
 
+  if (trimmed.includes("Channel secured with ECDH + HKDF")) {
+    return window.t("e2ee_banner", "Chat messages are end-to-end encrypted.");
+  }
+
   if (isZh || isJa) {
     if (trimmed === 'Today') return isJa ? '今日' : (isTW ? '今天' : '今天');
     if (trimmed === 'Yesterday') return isJa ? '昨日' : (isTW ? '昨天' : '昨天');
@@ -8393,10 +8398,6 @@ function getSystemMessageTranslation(text) {
   }
 
   if (isZh) {
-    if (trimmed.includes("Channel secured with ECDH + HKDF")) {
-      return isTW ? "🔒 通道已通過 ECDH + HKDF 加密。零知識保護已啟用。" : "🔒 通道已通过 ECDH + HKDF 加密。零知识保护已启用。";
-    }
-
     let match = trimmed.match(/^(.+?)\s+created group\s+\"(.+?)\"$/);
     if (match) {
       const creator = match[1] === "You" ? (isTW ? "你" : "你") : match[1];
@@ -8425,10 +8426,6 @@ function getSystemMessageTranslation(text) {
   }
 
   if (isJa) {
-    if (trimmed.includes("Channel secured with ECDH + HKDF")) {
-      return "🔒 チャンネルは ECDH + HKDF で暗号化されました。ゼロ知識保護が有効です。";
-    }
-
     let match = trimmed.match(/^(.+?)\s+created group\s+\"(.+?)\"$/);
     if (match) {
       const creator = match[1] === "You" ? "あなた" : match[1];
@@ -8838,51 +8835,56 @@ window.triggerReportAction = function(e) {
   if (dropdown) dropdown.classList.add("hidden");
   const btn = document.getElementById("chat-header-more-btn");
   if (btn) btn.classList.remove("active");
-  
   const modal = document.getElementById("report-modal");
-  if (modal) {
-    modal.classList.remove("hidden");
-    modal.classList.add("flex");
-  }
+  const submit = document.getElementById("report-submit");
+  if (!modal || modal.open || !activeChatId || submit.disabled) return;
+
+  modal.dataset.conversationId = activeChatId;
+  modal.querySelector("form").reset();
+  document.getElementById("report-error").classList.add("hidden");
+  modal.addEventListener("close", () => btn?.focus(), { once: true });
+  modal.showModal();
 };
 
 window.closeReportModal = function() {
-  const modal = document.getElementById("report-modal");
-  if (modal) {
-    modal.classList.remove("flex");
-    modal.classList.add("hidden");
-  }
+  document.getElementById("report-modal")?.close();
 };
 
-window.submitReport = async function() {
-  const selectedReason = document.querySelector('input[name="report-reason"]:checked');
-  const reason = selectedReason ? selectedReason.value : "other";
-  
+window.submitReport = async function(event) {
+  event.preventDefault();
+  const modal = document.getElementById("report-modal");
+  const submit = document.getElementById("report-submit");
+  if (!modal.open || submit.disabled) return;
+
+  const fields = new FormData(event.target);
+  const error = document.getElementById("report-error");
+  error.classList.add("hidden");
+  submit.disabled = true;
   try {
-    const response = await fetch(`/api/reports/`, {
+    const response = await fetch('/api/reports/', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'X-CSRFToken': getCookie('csrftoken') || ''
       },
       body: JSON.stringify({
-        conversation_id: activeChatId,
-        reason: reason
+        conversation_id: modal.dataset.conversationId,
+        reason: fields.get("report-reason"),
+        details: fields.get("details").trim()
       })
     });
-    if (!response.ok) {
-      throw new Error('report_endpoint_unavailable');
+    if (response.status !== 201) throw new Error('Report was not created');
+    modal.close();
+    window.showToast(window.t("report_submitted", "Report submitted"));
+  } catch (_) {
+    if (modal.open) {
+      error.classList.remove("hidden");
+    } else {
+      window.showToast(error.textContent);
     }
-  } catch (err) {
-    window.showToast(currentLanguage === 'zh'
-      ? '举报接口尚未接入，未提交'
-      : 'Report API is not available yet. Nothing was submitted.');
-    return;
+  } finally {
+    submit.disabled = false;
   }
-  
-  window.closeReportModal();
-  const toastMsg = _t4("Report has been submitted", "举报已提交", "檢舉已提交", "報告が送信されました");
-  window.showToast(toastMsg);
 };
 
 window.triggerDeleteChatAction = function(e) {
@@ -9435,6 +9437,7 @@ const AI_HISTORY_KEY = 'ichat_ai_history';
 const AI_CONVERSATION_ID = 'ai-assistant';
 const AI_ASSISTANTS_KEY = 'ichat_ai_assistants';
 const AI_ENDPOINT_HISTORY_KEY = 'ichat_ai_endpoint_history';
+let aiServiceStatus = { label: 'ai_status_checking', model: '' };
 const AI_DEFAULT_MODEL_SETTINGS = {
   endpoint: 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',
   apiKey: '',
@@ -9505,12 +9508,11 @@ function setAiHistory(history, sessionId = activeAiAssistantId) {
   secureKvWrite(getAiHistoryKey(sessionId), history || []);
 }
 
-function getAiDisplayModel() {
-  return getAiModelSettings().model || AI_DEFAULT_MODEL_SETTINGS.model;
+function getAiDisplayModel(sessionId = activeAiAssistantId) {
+  return sessionId === activeSpecialChatId ? aiServiceStatus.model : '';
 }
 
-function getAiProviderInfo(model) {
-  const modelId = model || getAiDisplayModel();
+function getAiProviderInfo(modelId = getAiDisplayModel()) {
   const key = String(modelId || '').toLowerCase();
   if (key.includes('claude')) {
     return {
@@ -9563,7 +9565,7 @@ function renderAiAvatarHtml(className = 'message-avatar', extraClass = '') {
   const info = getAiProviderInfo();
   const classes = info.iconUrl
     ? `${className} ai-model-avatar ${extraClass}`
-    : `${className} bg-gradient-to-tr from-brand-light to-purple-500 text-white flex items-center justify-center font-bold text-xs ${extraClass}`;
+    : `${className} ai-default-avatar flex items-center justify-center font-bold text-xs ${extraClass}`;
   return `<div class="${classes}" title="${escapeHtml(info.displayName)}">${renderAiAvatarInner(info)}</div>`;
 }
 
@@ -9572,18 +9574,20 @@ window.renderAiAvatarHtml = renderAiAvatarHtml;
 function applyAiAvatarToElement(el, sizeClass) {
   if (!el) return;
   const info = getAiProviderInfo();
+  el.style.removeProperty("background-color");
   el.className = sizeClass + (info.iconUrl
     ? ' ai-model-avatar flex items-center justify-center'
-    : ' bg-gradient-to-tr from-brand-light to-purple-500 text-white flex items-center justify-center font-bold shadow-sm');
+    : ' ai-default-avatar flex items-center justify-center font-bold shadow-sm');
   el.innerHTML = renderAiAvatarInner(info);
   el.title = info.displayName;
 }
 
 function updateAiHeaderModel() {
-  const model = getAiDisplayModel();
-  const info = getAiProviderInfo(model);
+  const info = getAiProviderInfo();
   const headerTitle = document.getElementById("ai-header-title");
-  if (headerTitle) headerTitle.textContent = info.displayName;
+  if (headerTitle) headerTitle.textContent = info.iconUrl
+    ? info.displayName
+    : window.t("menu_ai_assistant", "AI Assistant");
   applyAiAvatarToElement(
     document.getElementById("ai-header-avatar"),
     "chat-header-avatar overflow-hidden"
@@ -9594,15 +9598,40 @@ function updateAiHeaderModel() {
   );
   const headerStatus = document.getElementById("ai-header-model-status");
   if (headerStatus) {
-    headerStatus.textContent = `${model} • Online`;
+    headerStatus.dataset.i18n = aiServiceStatus.label;
+    headerStatus.textContent = window.t(aiServiceStatus.label);
   }
-  const detailsStatus = document.getElementById("details-status");
-  if (detailsStatus && activeSpecialChatId === activeAiAssistantId) {
-    const settings = getAiModelSettings();
-    detailsStatus.textContent = currentLanguage === 'zh'
-      ? `${model} • ${settings.apiKeyConfigured ? '已配置' : '未配置 API Key'}`
-      : `${model} • ${settings.apiKeyConfigured ? 'Configured' : 'API key missing'}`;
+  setDetailsHidden("ai-suggestions-row", aiServiceStatus.label !== "ai_status_configured");
+  if (activeSpecialChatId === activeAiAssistantId) {
+    updateAiModelSummary();
   }
+}
+
+async function refreshAiServiceStatus() {
+  const sessionId = activeAiAssistantId;
+  const pending = { label: 'ai_status_checking', model: '' };
+  aiServiceStatus = pending;
+  updateAiHeaderModel();
+
+  let status = { label: 'ai_status_unknown', model: '' };
+  try {
+    const data = await apiFetch('/api/ai/status/', {
+      method: 'POST',
+      body: JSON.stringify({ model_config: getAiRequestConfigForSend() }),
+    });
+    if (data.mock_mode === true) {
+      status = { label: 'ai_status_mock', model: '' };
+    } else if (data.mock_mode === false && typeof data.active_model === 'string' && data.active_model) {
+      status = { label: 'ai_status_configured', model: data.active_model };
+    }
+  } catch (_) {
+    // The service can still accept requests if the status lookup fails.
+  }
+
+  if (aiServiceStatus !== pending || activeSpecialChatId !== sessionId) return;
+  aiServiceStatus = status;
+  updateAiHeaderModel();
+  refreshAiConversationListItem();
 }
 
 function getAiConversationListItem(sessionId = activeAiAssistantId) {
@@ -9610,8 +9639,7 @@ function getAiConversationListItem(sessionId = activeAiAssistantId) {
   const history = getAiHistory(sessionId);
   const lastTurn = history.length ? history[history.length - 1] : null;
   const lastDate = lastTurn && lastTurn.created_at ? new Date(lastTurn.created_at) : null;
-  const model = getAiModelSettings(sessionId).model || AI_DEFAULT_MODEL_SETTINGS.model;
-  const info = getAiProviderInfo(model);
+  const info = getAiProviderInfo(getAiDisplayModel(sessionId));
   return {
     id: sessionId,
     type: 'ai',
@@ -9620,13 +9648,13 @@ function getAiConversationListItem(sessionId = activeAiAssistantId) {
     model_display_name: info.displayName,
     initials: info.shortLabel,
     avatar_url: info.iconUrl,
-    avatar_fit: 'contain',
+    avatar_fit: info.iconUrl ? 'contain' : '',
     avatar_color: '#5b6ee1',
     is_secure: false,
     unread: 0,
     last_message_preview: lastTurn
       ? (lastTurn.role === 'user' ? `${currentLanguage === 'zh' ? '你' : 'You'}: ${lastTurn.content}` : lastTurn.content)
-      : `${model} • ${currentLanguage === 'zh' ? '在线' : 'Online'}`,
+      : "",
     last_message_at: lastDate && !Number.isNaN(lastDate.getTime()) ? lastDate.toISOString() : null,
   };
 }
@@ -9966,9 +9994,8 @@ function syncAiModelSettingsForm() {
     modelSelect.value = settings.model || AI_DEFAULT_MODEL_SETTINGS.model;
   }
   if (status) {
-    status.textContent = settings.apiKeyConfigured
-      ? (currentLanguage === 'zh' ? '已保存模型设置，发送消息时将使用该配置。' : 'Model settings saved. New messages will use this configuration.')
-      : (currentLanguage === 'zh' ? '未保存 API Key 时将使用本地 Mock 响应。' : 'Without an API key, the local mock response is used.');
+    status.dataset.i18n = settings.apiKeyConfigured ? "ai_key_saved" : "ai_key_missing";
+    status.textContent = window.t(status.dataset.i18n);
   }
 }
 
@@ -9992,11 +10019,8 @@ async function syncAiServerModelConfig(sessionId = activeAiAssistantId) {
       next.endpoint = body.endpoint;
     }
     const settings = setAiModelSettings(next, normalizedSessionId);
-    if (normalizedSessionId === activeAiAssistantId) {
+    if (normalizedSessionId === activeSpecialChatId) {
       syncAiModelSettingsForm();
-      updateAiModelSummary(settings);
-      updateAiHeaderModel();
-      refreshAiConversationListItem();
     }
     return settings;
   } catch (_) {
@@ -10013,6 +10037,7 @@ function normalizeAiApiKeyInput(value) {
 }
 
 async function saveAiModelSettings() {
+  const sessionId = activeAiAssistantId;
   const endpointInput = document.getElementById("ai-model-endpoint");
   const apiKeyInput = document.getElementById("ai-model-api-key");
   const modelSelect = document.getElementById("ai-model-name");
@@ -10032,7 +10057,7 @@ async function saveAiModelSettings() {
         'X-CSRFToken': getCookie('csrftoken') || ''
       },
       body: JSON.stringify({
-        assistant_id: activeAiAssistantId,
+        assistant_id: sessionId,
         endpoint: nextSettings.endpoint,
         api_key: nextSettings.apiKey
       })
@@ -10041,14 +10066,16 @@ async function saveAiModelSettings() {
     if (!resp.ok) {
       throw new Error(body.error || 'Save failed (' + resp.status + ')');
     }
-    const settings = setAiModelSettings(Object.assign({}, nextSettings, {
-      endpoint: body.endpoint || nextSettings.endpoint
-    }));
+    const settings = setAiModelSettings({
+      endpoint: body.endpoint || nextSettings.endpoint,
+      model: nextSettings.model,
+      apiKeyConfigured: Boolean(body.has_api_key),
+    }, sessionId);
     rememberAiEndpoint(settings.endpoint);
-    syncAiModelSettingsForm();
-    updateAiModelSummary(settings);
-    updateAiHeaderModel();
-    refreshAiConversationListItem();
+    if (sessionId === activeSpecialChatId) {
+      syncAiModelSettingsForm();
+      refreshAiServiceStatus();
+    }
     window.showToast && window.showToast(currentLanguage === 'zh' ? 'AI 模型设置已保存。' : 'AI model settings saved.');
   } catch (err) {
     // Keep existing localStorage settings on failure — do not overwrite.
@@ -10059,8 +10086,7 @@ async function saveAiModelSettings() {
 }
 
 async function clearAiModelSettings() {
-  // Clear server-side config first so we don't lose sync.
-  let serverCleared = true;
+  const sessionId = activeAiAssistantId;
   try {
     const resp = await fetch('/api/ai/config/', {
       method: 'POST',
@@ -10068,23 +10094,20 @@ async function clearAiModelSettings() {
         'Content-Type': 'application/json',
         'X-CSRFToken': getCookie('csrftoken') || ''
       },
-      body: JSON.stringify({ assistant_id: activeAiAssistantId, endpoint: '', api_key: '' })
+      body: JSON.stringify({ assistant_id: sessionId, endpoint: '', api_key: '' })
     });
-    if (!resp.ok) serverCleared = false;
+    if (!resp.ok) throw new Error("Could not clear AI configuration");
   } catch (_) {
-    serverCleared = false;
+    window.showToast(window.t("ai_clear_failed", "Could not clear the model settings. Please try again."));
+    return;
   }
 
-  localStorage.removeItem(getAiModelSettingsKey(activeAiAssistantId));
-  syncAiModelSettingsForm();
-  updateAiModelSummary(getAiModelSettings());
-  updateAiHeaderModel();
-  refreshAiConversationListItem();
-
-  const msg = currentLanguage === 'zh'
-    ? (serverCleared ? 'AI 模型设置已清空。' : '本地设置已清空，但服务端清除失败。')
-    : (serverCleared ? 'AI model settings cleared.' : 'Local settings cleared, but server clear failed.');
-  window.showToast && window.showToast(msg);
+  localStorage.removeItem(getAiModelSettingsKey(sessionId));
+  if (sessionId === activeSpecialChatId) {
+    syncAiModelSettingsForm();
+    refreshAiServiceStatus();
+  }
+  window.showToast(window.t("ai_cleared", "Model settings cleared."));
 }
 
 function getAiRequestConfigForSend() {
@@ -10097,14 +10120,16 @@ function getAiRequestConfigForSend() {
   };
 }
 
-function updateAiModelSummary(settings) {
-  const config = settings || getAiModelSettings();
-  setDetailsText("right-panel-username", config.model || AI_DEFAULT_MODEL_SETTINGS.model);
+function updateAiModelSummary() {
+  const info = getAiProviderInfo();
+  const model = getAiDisplayModel();
+  applyAiAvatarToElement(document.getElementById("details-avatar"), "chat-details-avatar");
+  setDetailsText("details-name", info.iconUrl ? info.displayName : window.t("menu_ai_assistant", "AI Assistant"));
+  setDetailsText("right-panel-username", model);
+  setDetailsHidden("right-panel-summary-card", !model);
   const status = document.getElementById("details-status");
   if (status) {
-    status.textContent = currentLanguage === 'zh'
-      ? `${config.model || 'Qwen'} • ${config.apiKeyConfigured ? '已配置' : '未配置 API Key'}`
-      : `${config.model || 'Qwen'} • ${config.apiKeyConfigured ? 'Configured' : 'API key missing'}`;
+    status.textContent = window.t(aiServiceStatus.label);
   }
 }
 
@@ -10118,6 +10143,7 @@ function openAiAssistant(sessionId = AI_CONVERSATION_ID) {
   // De-select active chat item
   document.querySelectorAll(".chat-item-btn").forEach(item => item.classList.remove("active"));
   activeChatId = null;
+  detailsPanelRequestId += 1;
   activeSpecialChatId = activeAiAssistantId;
   const aiListItem = document.getElementById(`chat-item-${activeAiAssistantId}`);
   if (aiListItem) aiListItem.classList.add("active");
@@ -10132,17 +10158,16 @@ function openAiAssistant(sessionId = AI_CONVERSATION_ID) {
   const aiWindow = document.getElementById("ai-assistant-window");
   if (aiWindow) aiWindow.classList.remove("hidden");
 
-  // Close details panel if open
-  if (window.rightPanelOpen) {
-    window.toggleRightPanel();
-  }
+  document.getElementById("right-panel")?.classList.add("collapsed");
+  showRightPanelMainView();
 
-  // Load and render history from localStorage
+  refreshAiServiceStatus();
+
+  // Load and render stored history.
   const history = getAiHistory();
   syncAiMessagesForActions(history);
   renderAiHistory(history);
   bindAiMessageActionHandlers();
-  updateAiHeaderModel();
   syncAiServerModelConfig(activeAiAssistantId);
 
   // Set greeting time to current system time
@@ -10256,6 +10281,7 @@ async function sendAiMessage() {
   if (!textarea) return;
   const text = textarea.value.trim();
   if (!text) return;
+  const sessionId = activeAiAssistantId;
 
   // Clear text input
   textarea.value = "";
@@ -10278,9 +10304,9 @@ async function sendAiMessage() {
   scrollAiToBottom();
 
   // 2. Fetch history and update local history
-  let aiHistory = getAiHistory();
+  const aiHistory = getAiHistory(sessionId);
   aiHistory.push({ role: 'user', content: text, id: userMsgId, created_at: now.toISOString() });
-  setAiHistory(aiHistory);
+  setAiHistory(aiHistory, sessionId);
   syncAiMessagesForActions(aiHistory);
   refreshAiConversationListItem();
 
@@ -10307,7 +10333,7 @@ async function sendAiMessage() {
       body: JSON.stringify({
         message: text,
         mode: requestMode,
-        history: aiHistory.slice(0, -1).map(h => ({ role: h.role, content: h.content })),
+        history: aiHistory.slice(-11, -1).map(h => ({ role: h.role, content: h.content })),
         model_config: getAiRequestConfigForSend(),
         stream: true
       })
@@ -10317,9 +10343,9 @@ async function sendAiMessage() {
     const replyMsgId = 'ai-msg-assistant-' + Date.now();
     const replyCreatedAt = new Date();
     const replyTimeStr = formatClockTime(replyCreatedAt);
+    let reply = "";
 
     if (response.ok && response.body && (response.headers.get('Content-Type') || '').includes('text/event-stream')) {
-      let reply = "";
       let displayedReply = "";
       if (typingBubble) {
         typingBubble.outerHTML = `
@@ -10341,20 +10367,18 @@ async function sendAiMessage() {
         if (renderScheduled) return;
         renderScheduled = true;
         try {
-          while (displayedReply.length < reply.length) {
+          while (replyBubble?.isConnected && displayedReply.length < reply.length) {
             const remaining = reply.length - displayedReply.length;
             const step = remaining > 120 ? 6 : remaining > 40 ? 3 : 1;
             displayedReply = reply.slice(0, displayedReply.length + step);
-            if (replyBubble) {
-              replyBubble.innerHTML = renderMarkdownText(displayedReply);
-            }
+            replyBubble.innerHTML = renderMarkdownText(displayedReply);
             scrollAiToBottom();
             await sleep(18);
           }
         } finally {
           renderScheduled = false;
           // If new data arrived while we were finishing, re-schedule immediately
-          if (displayedReply.length < reply.length) {
+          if (replyBubble?.isConnected && displayedReply.length < reply.length) {
             scheduleRender();
           }
         }
@@ -10385,7 +10409,7 @@ async function sendAiMessage() {
         }
       }
 
-      while (displayedReply.length < reply.length || renderScheduled) {
+      while (replyBubble?.isConnected && (displayedReply.length < reply.length || renderScheduled)) {
         await sleep(18);
       }
       if (replyBubble) {
@@ -10396,19 +10420,11 @@ async function sendAiMessage() {
         throw new Error("AI assistant returned an empty response.");
       }
 
-      aiHistory.push({ role: 'assistant', content: reply, id: replyMsgId, created_at: replyCreatedAt.toISOString() });
-      setAiHistory(aiHistory);
-      syncAiMessagesForActions(aiHistory);
-      refreshAiConversationListItem();
     } else {
       const data = await response.json();
 
       if (response.ok && data.response) {
-        const reply = data.response;
-        aiHistory.push({ role: 'assistant', content: reply, id: replyMsgId, created_at: replyCreatedAt.toISOString() });
-        setAiHistory(aiHistory);
-        syncAiMessagesForActions(aiHistory);
-        refreshAiConversationListItem();
+        reply = data.response;
 
         if (typingBubble) {
           typingBubble.outerHTML = `
@@ -10423,6 +10439,23 @@ async function sendAiMessage() {
         throw new Error(serverMessage);
       }
     }
+
+    const history = getAiHistory(sessionId);
+    const promptIndex = history.findIndex(turn => turn.id === userMsgId);
+    if (promptIndex !== -1) {
+      history.splice(promptIndex + 1, 0, {
+        role: 'assistant', content: reply, id: replyMsgId, created_at: replyCreatedAt.toISOString()
+      });
+      setAiHistory(history, sessionId);
+      if (activeSpecialChatId === sessionId) {
+        if (container.querySelector(`[data-message-id="${replyMsgId}"]`)) {
+          syncAiMessagesForActions(history);
+        } else {
+          renderAiHistory(history);
+        }
+      }
+      refreshAiConversationListItem();
+    }
   } catch (err) {
     console.error("AI Assistant service failed:", err);
     const typingBubble = document.getElementById(typingId);
@@ -10435,39 +10468,10 @@ async function sendAiMessage() {
       `;
     }
   }
-  scrollAiToBottom();
+  if (sessionId === activeSpecialChatId) scrollAiToBottom();
   if (typeof lucide !== 'undefined') {
     lucide.createIcons();
   }
-}
-
-function getAiModelDescription(settings) {
-  const config = settings || getAiModelSettings();
-  const model = config.model || AI_DEFAULT_MODEL_SETTINGS.model;
-  const info = getAiProviderInfo(model);
-  const key = info.key;
-  if (currentLanguage === 'zh') {
-    if (key === 'gpt') {
-      return '基于 GPT 系列模型，适合通用问答、复杂推理、代码辅助、文本润色与结构化内容生成。当前 AI 对话数据独立存储，仅处理您主动提交到此窗口的内容，不读取 E2EE 私密消息。';
-    }
-    if (key === 'claude') {
-      return '基于 Claude 系列模型，擅长长文本理解、稳健推理、写作润色、摘要归纳和安全边界清晰的对话协作。当前 AI 对话数据独立存储，仅处理您主动提交到此窗口的内容，不读取 E2EE 私密消息。';
-    }
-    if (key === 'qwen') {
-      return '基于通义千问 Qwen 系列模型，适合中文场景下的知识问答、文本总结、草稿润色、多轮对话和实用任务处理。当前 AI 对话数据独立存储，仅处理您主动提交到此窗口的内容，不读取 E2EE 私密消息。';
-    }
-    return '基于您配置的大语言模型提供 AI 助理能力，可用于问答、总结、草稿润色和文本处理。当前 AI 对话数据独立存储，仅处理您主动提交到此窗口的内容，不读取 E2EE 私密消息。';
-  }
-  if (key === 'gpt') {
-    return 'Powered by a GPT-series model, suited for general Q&A, complex reasoning, coding help, rewriting, and structured content generation. AI conversations are stored separately and only process text you explicitly submit here; E2EE private messages are not read.';
-  }
-  if (key === 'claude') {
-    return 'Powered by a Claude-series model, strong at long-context understanding, careful reasoning, writing, summarization, and safety-conscious collaboration. AI conversations are stored separately and only process text you explicitly submit here; E2EE private messages are not read.';
-  }
-  if (key === 'qwen') {
-    return 'Powered by a Qwen-series model, well suited for Chinese-language Q&A, summarization, drafting, multi-turn chat, and practical assistant tasks. AI conversations are stored separately and only process text you explicitly submit here; E2EE private messages are not read.';
-  }
-  return 'Powered by your configured large language model for Q&A, summarization, drafting, and text processing. AI conversations are stored separately and only process text you explicitly submit here; E2EE private messages are not read.';
 }
 
 window.forwardMessagesToAiAssistant = async function(items, targetAiId) {
@@ -10508,18 +10512,11 @@ function toggleAiRightPanel() {
   const rightPanel = document.getElementById("right-panel");
   if (!rightPanel) return;
 
-  // Populate right panel with AI Info
-  updateDetailsPanelForAi();
-
-  // Toggle collapse class if it is collapsed
-  if (rightPanel.classList.contains("collapsed")) {
-    window.toggleRightPanel();
-  } else {
-    // Toggle close if already showing AI Model Info
-    const panelTitle = document.getElementById("right-panel-title");
-    if (panelTitle && panelTitle.textContent === (currentLanguage === 'zh' ? '模型信息' : 'Model Info')) {
-      window.toggleRightPanel();
-    }
+  const opening = rightPanel.classList.contains("collapsed");
+  if (opening) updateDetailsPanelForAi();
+  window.toggleRightPanel();
+  if (opening) {
+    document.getElementById("right-panel-main-view").scrollTop = 0;
   }
 }
 
@@ -10534,45 +10531,15 @@ function toggleAiMoreMenu(e) {
   }
 }
 
-async function updateDetailsPanelForAi() {
-  const avatar = document.getElementById("details-avatar");
-  const name = document.getElementById("details-name");
-  const status = document.getElementById("details-status");
-  const fp = document.getElementById("details-fingerprint");
-  const fpWrapper = document.getElementById("right-panel-fingerprint-wrapper");
-  const groupSection = document.getElementById("right-panel-group-section");
-  const protocol = document.getElementById("right-panel-protocol");
-  const resetKeyBtn = document.getElementById("right-panel-reset-key-btn");
-  const verificationStatus = document.getElementById("right-panel-verification-status");
-  const settings = getAiModelSettings();
-  const model = settings.model || AI_DEFAULT_MODEL_SETTINGS.model;
-  const info = getAiProviderInfo(model);
-
+function updateDetailsPanelForAi() {
   setDetailsText("right-panel-title", currentLanguage === 'zh' ? '模型信息' : 'Model Info');
   setDetailsHidden("right-panel-ai-settings-card", false);
   syncAiModelSettingsForm();
-
-  if (avatar) {
-    applyAiAvatarToElement(avatar, "chat-details-avatar");
-  }
-
-  if (name) {
-    name.innerHTML = `<span>${escapeHtml(info.displayName)}</span><span class="user-role-badge badge-agent">${escapeHtml(info.providerName)}</span>`;
-  }
-  if (status) {
-    status.textContent = currentLanguage === 'zh'
-      ? `${info.providerName} 大语言模型 • ${settings.apiKeyConfigured ? '已配置' : '未配置 API Key'}`
-      : `${info.providerName} AI Model • ${settings.apiKeyConfigured ? 'Configured' : 'API key missing'}`;
-  }
-
   updateAiModelSummary();
-  setDetailsText("right-panel-username-label", currentLanguage === 'zh' ? '运行模型' : 'Running Model');
+  setDetailsText("right-panel-username-label", window.t("ai_configured_model", "Configured model"));
   setDetailsHidden("right-panel-username-row", false);
 
-  setDetailsText("right-panel-bio", getAiModelDescription(settings));
-  setDetailsText("right-panel-bio-label", currentLanguage === 'zh' ? '模型简介' : 'Model Description');
-  setDetailsHidden("right-panel-bio-row", false);
-
+  setDetailsHidden("right-panel-bio-row", true);
   setDetailsHidden("right-panel-email-row", true);
   setDetailsHidden("right-panel-phone-row", true);
   setDetailsHidden("right-panel-location-row", true);
@@ -10580,34 +10547,9 @@ async function updateDetailsPanelForAi() {
   setDetailsHidden("right-panel-notify-row", true);
   setDetailsHidden("right-panel-qr-btn", true);
 
-  setDetailsHidden("right-panel-action-media", true);
-  setDetailsHidden("right-panel-action-files", true);
-
-  const encTitle = document.querySelector("#right-panel-encryption-card .chat-details-section-title");
-  if (encTitle) encTitle.textContent = currentLanguage === 'zh' ? '安全与隐私边界' : 'Security & Sandbox';
-
-  if (protocol) protocol.textContent = "HTTPS / TLS 1.3";
-  if (resetKeyBtn) resetKeyBtn.classList.add("hidden");
-
-  if (verificationStatus) {
-    verificationStatus.className = "font-semibold text-green-500 flex items-center space-x-1";
-    verificationStatus.innerHTML = '<i data-lucide="shield-check" class="w-3.5 h-3.5 mr-0.5 inline-block text-green-500"></i><span>' + (currentLanguage === 'zh' ? '已安全隔离' : 'Sandbox Isolated') + '</span>';
-  }
-
-  if (fpWrapper) fpWrapper.classList.remove("hidden");
-  const fpLabel = fpWrapper.querySelector("span");
-  if (fpLabel) fpLabel.textContent = currentLanguage === 'zh' ? '沙箱说明' : 'Sandbox Info';
-
-  if (fp) {
-    fp.textContent = currentLanguage === 'zh'
-      ? "AI 助手对话在本地沙箱内处理。除了您在输入框主动提交给 AI 的内容外，任何私聊、群聊消息或密钥等敏感数据均不会被上传或访问。"
-      : "AI Chat is processed in a local sandbox. No private key, E2EE conversation message, or contact list will be accessed or sent to the model.";
-  }
-
-  const verifyFpBtn = fpWrapper.querySelector(".chat-details-verify-btn");
-  if (verifyFpBtn) verifyFpBtn.classList.add("hidden");
-
-  if (groupSection) groupSection.classList.add("hidden");
+  setDetailsHidden("right-panel-actions-card", true);
+  setDetailsHidden("right-panel-encryption-card", true);
+  setDetailsHidden("right-panel-group-section", true);
 
   if (window.lucide) window.lucide.createIcons();
 }

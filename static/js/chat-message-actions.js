@@ -289,7 +289,7 @@
           avatarInner = escapeForwardText(target.initials || '??');
         }
         var label = isAiTarget
-          ? (t('assistantLabel', 'Assistant') || 'Assistant')
+          ? t('ai_forward_data_note', 'Send the selected text to the AI service')
           : target.type === 'group'
           ? t('groupChat', 'Group')
           : (target.peer_user_type === 'bot'

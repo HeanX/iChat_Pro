@@ -2,7 +2,6 @@ import copy
 import hashlib
 import json
 import logging
-import os
 import shutil
 import uuid as uuid_lib
 from datetime import timedelta
@@ -4435,6 +4434,8 @@ def _trusted_ai_model_config(user, client_model_config):
 
 
 def _server_ai_config_status(user, assistant_id='ai-assistant'):
+    from .llm import MockProvider, get_environment_provider_config
+
     try:
         user_config = UserLLMConfig.objects.get(
             user=user,
@@ -4445,13 +4446,15 @@ def _server_ai_config_status(user, assistant_id='ai-assistant'):
 
     user_has_endpoint = bool(user_config and (user_config.api_url or '').strip())
     user_has_api_key = bool(user_config and _normalize_ai_api_key(user_config.get_api_key()))
-    env_has_api_key = bool(os.environ.get("ANTHROPIC_API_KEY"))
+    _, environment_config = get_environment_provider_config()
+    env_has_api_key = bool(environment_config)
 
     return {
         'user_endpoint_configured': user_has_endpoint,
         'user_api_key_configured': user_has_api_key,
         'env_api_key_configured': env_has_api_key,
         'server_configured': env_has_api_key,
+        'fallback_model': environment_config.get('model', MockProvider.model),
     }
 
 
@@ -4585,9 +4588,7 @@ def ai_status_view(request):
             for mode_id, mode_config in AI_SUPPORTED_MODES.items()
         ],
         'default_mode': AI_DEFAULT_MODE,
-        'active_model': trusted_model_config.get('model') or client_model_config.get('model') or (
-            'anthropic-env-default' if server_status['env_api_key_configured'] else 'local-mock-llm'
-        ),
+        'active_model': trusted_model_config.get('model') or server_status['fallback_model'],
         'configuration': {
             'client_model_configured': client_configured,
             'server_configured': server_status['server_configured'],
@@ -4629,8 +4630,6 @@ def ai_chat_view(request):
     client_model_config = _normalize_ai_model_config(raw_model_config)
     model_config = _trusted_ai_model_config(request.user, client_model_config)
     mode = raw_mode if raw_mode in AI_SUPPORTED_MODES else AI_DEFAULT_MODE
-    configured_model = model_config.get('model') or client_model_config.get('model') or 'local-mock-llm'
-    system_prompt = _ai_system_prompt(mode, configured_model)
 
     # Format history (role: user/assistant, content: text)
     formatted_messages = []
@@ -4654,6 +4653,7 @@ def ai_chat_view(request):
         except ValueError:
             logger.warning("AI assistant rejected an invalid model endpoint")
             return JsonResponse({'error': 'Invalid model endpoint.'}, status=400)
+        system_prompt = _ai_system_prompt(mode, provider.model)
         if stream_requested:
             stream_end = object()
 

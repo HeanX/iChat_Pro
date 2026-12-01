@@ -148,7 +148,7 @@
             <span>清空</span>
           </button>
         </div>
-        <p id="ai-model-settings-status" class="ai-model-settings-status">未保存 API Key 时将使用本地 Mock 响应。</p>
+        <p id="ai-model-settings-status" class="ai-model-settings-status"></p>
       </div>
     </section>
 
@@ -159,11 +159,9 @@
           <span data-i18n="protocol">加密协议</span>
           <strong id="right-panel-protocol">ECDH + HKDF + AES-GCM</strong>
         </div>
-        <div class="chat-details-mini-row">
+        <div id="right-panel-verification-row" class="chat-details-mini-row hidden">
           <span data-i18n="verification">验证状态</span>
-          <strong id="right-panel-verification-status" class="chat-details-verification">
-            <i data-lucide="shield-check"></i><span data-i18n="verified">已验证</span>
-          </strong>
+          <strong id="right-panel-verification-status" class="chat-details-verification"></strong>
         </div>
         <div id="right-panel-fingerprint-wrapper" class="chat-details-fingerprint-wrap">
           <span data-i18n="cryptographic_fingerprint">安全密钥</span>

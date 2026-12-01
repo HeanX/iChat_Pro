@@ -2,6 +2,7 @@ package com.ichat.pro;
 
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -19,19 +20,28 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Toast;
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
 import androidx.annotation.NonNull;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
+import androidx.webkit.WebMessageCompat;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
 import com.getcapacitor.Logger;
+import com.google.zxing.client.android.Intents;
+import com.journeyapps.barcodescanner.ScanContract;
+import com.journeyapps.barcodescanner.ScanOptions;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -41,6 +51,34 @@ public class MainActivity extends BridgeActivity {
     private static final String ENV_JSON_ASSET = "public/js/mobile-env.json";
     private static final int BG_LIGHT = Color.parseColor("#F8FAFC");
     private static final int BG_DARK = Color.parseColor("#0F172A");
+    private static final String QR_LOGIN_BRIDGE = "IChatQrLogin";
+    private static final String QR_LOGIN_MENU_JS = """
+        (() => {
+            const bridge = window.IChatQrLogin;
+            const menuItem = document.querySelector('#main-menu-dropdown .main-menu-item-custom');
+            if (!bridge || !menuItem || document.getElementById('menu-scan-qr-btn')) return;
+
+            const button = document.createElement('button');
+            button.id = 'menu-scan-qr-btn';
+            button.type = 'button';
+            button.className = menuItem.className;
+
+            const icon = document.createElement('i');
+            icon.setAttribute('data-lucide', 'scan-line');
+            icon.setAttribute('aria-hidden', 'true');
+            const label = document.createElement('span');
+            label.textContent = typeof window._t4 === 'function'
+                ? window._t4('Scan to sign in', '扫一扫', '掃一掃', 'QRコードでログイン')
+                : '扫一扫';
+            button.append(icon, label);
+            button.addEventListener('click', event => {
+                if (typeof window.toggleMainMenu === 'function') window.toggleMainMenu(event);
+                bridge.postMessage('scan');
+            });
+            menuItem.after(button);
+            if (window.lucide) window.lucide.createIcons();
+        })();
+        """;
 
     /**
      * In-page back handler aligned with templates/pages/chat.html,
@@ -115,6 +153,22 @@ public class MainActivity extends BridgeActivity {
 
     private String localOrigin = "https://localhost";
     private String serverOrigin = null;
+    private final ActivityResultLauncher<ScanOptions> qrScanner =
+        registerForActivityResult(new ScanContract(), result -> {
+            String contents = result.getContents();
+            if (contents == null) {
+                return;
+            }
+            String confirmationUrl = OriginPolicy.qrLoginConfirmationUrl(contents, serverOrigin);
+            if (confirmationUrl == null) {
+                Toast.makeText(this, R.string.qr_login_scan_invalid_code, Toast.LENGTH_LONG).show();
+                return;
+            }
+            Bridge currentBridge = getBridge();
+            if (currentBridge != null && currentBridge.getWebView() != null) {
+                currentBridge.getWebView().loadUrl(confirmationUrl);
+            }
+        });
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -170,7 +224,39 @@ public class MainActivity extends BridgeActivity {
         cookieManager.setAcceptCookie(true);
         cookieManager.setAcceptThirdPartyCookies(webView, false);
 
+        registerQrLoginBridge(webView);
         currentBridge.setWebViewClient(new IChatWebViewClient(currentBridge));
+    }
+
+    private void registerQrLoginBridge(WebView webView) {
+        if (serverOrigin == null || !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            return;
+        }
+        WebViewCompat.addWebMessageListener(webView, QR_LOGIN_BRIDGE, Collections.singleton(serverOrigin),
+            (view, message, sourceOrigin, isMainFrame, replyProxy) -> {
+                if (isMainFrame && OriginPolicy.isSameOrigin(sourceOrigin.toString(), serverOrigin)
+                    && OriginPolicy.isSameOrigin(view.getUrl(), serverOrigin)
+                    && message.getType() == WebMessageCompat.TYPE_STRING && "scan".equals(message.getData())) {
+                    openQrLoginScanner();
+                }
+            });
+    }
+
+    private void openQrLoginScanner() {
+        if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) {
+            Toast.makeText(this, R.string.qr_login_scan_unavailable, Toast.LENGTH_LONG).show();
+            return;
+        }
+        ScanOptions options = new ScanOptions()
+            .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            .setPrompt(getString(R.string.qr_login_scan_prompt))
+            .setOrientationLocked(false)
+            .setBeepEnabled(false)
+            .setBarcodeImageEnabled(false);
+        options.addExtra(Intents.Scan.MISSING_CAMERA_PERMISSION_DIALOG_MESSAGE,
+            getString(R.string.qr_login_scan_permission));
+        options.addExtra(Intents.Scan.SCAN_TYPE, Intents.Scan.MIXED_SCAN);
+        qrScanner.launch(options);
     }
 
     private void applySystemBarAppearance(Configuration config) {
@@ -357,6 +443,7 @@ public class MainActivity extends BridgeActivity {
             super.onPageFinished(view, url);
             if (serverOrigin != null && OriginPolicy.isSameOrigin(url, serverOrigin)) {
                 pendingMainFrameUrl = null;
+                view.evaluateJavascript(QR_LOGIN_MENU_JS, null);
             }
         }
 

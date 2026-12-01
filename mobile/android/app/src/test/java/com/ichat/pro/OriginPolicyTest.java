@@ -11,6 +11,31 @@ public class OriginPolicyTest {
 
     private static final String LOCAL = "https://localhost";
     private static final String PROD = "https://chat.20060810.xyz:8443";
+    private static final String QR_CONFIRM_PATH =
+        "/login/qr/confirm/abcdefghijklmnopqrstuvwxyzABCDEF01234567_-Z/";
+
+    @Test
+    public void qrLoginOnlyOpensExactConfirmationUrlOnConfiguredServer() {
+        assertEquals(PROD + QR_CONFIRM_PATH, OriginPolicy.qrLoginConfirmationUrl(PROD + QR_CONFIRM_PATH, PROD));
+        assertEquals(PROD + QR_CONFIRM_PATH, OriginPolicy.qrLoginConfirmationUrl(
+            "HTTPS://CHAT.20060810.XYZ:8443" + QR_CONFIRM_PATH, PROD
+        ));
+        assertNull(OriginPolicy.qrLoginConfirmationUrl("https://chat.20060810.xyz" + QR_CONFIRM_PATH, PROD));
+        assertNull(OriginPolicy.qrLoginConfirmationUrl("https://example.com:8443" + QR_CONFIRM_PATH, PROD));
+        assertNull(OriginPolicy.qrLoginConfirmationUrl("http://chat.20060810.xyz:8443" + QR_CONFIRM_PATH, PROD));
+        assertNull(OriginPolicy.qrLoginConfirmationUrl("https://name@chat.20060810.xyz:8443" + QR_CONFIRM_PATH, PROD));
+        assertNull(OriginPolicy.qrLoginConfirmationUrl("javascript:alert(1)", PROD));
+        assertNull(OriginPolicy.qrLoginConfirmationUrl(PROD + QR_CONFIRM_PATH, null));
+    }
+
+    @Test
+    public void qrLoginRejectsOtherPathsAndUrlParameters() {
+        assertNull(OriginPolicy.qrLoginConfirmationUrl(PROD + "/login/", PROD));
+        assertNull(OriginPolicy.qrLoginConfirmationUrl(PROD + "/login/qr/confirm/short/", PROD));
+        assertNull(OriginPolicy.qrLoginConfirmationUrl(PROD + QR_CONFIRM_PATH.replace("_", "%5F"), PROD));
+        assertNull(OriginPolicy.qrLoginConfirmationUrl(PROD + QR_CONFIRM_PATH + "?next=/", PROD));
+        assertNull(OriginPolicy.qrLoginConfirmationUrl(PROD + QR_CONFIRM_PATH + "#fragment", PROD));
+    }
 
     @Test
     public void normalizeOriginLowercasesHostAndDropsDefaultPorts() {

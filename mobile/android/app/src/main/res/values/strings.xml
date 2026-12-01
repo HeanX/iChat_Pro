@@ -4,4 +4,8 @@
     <string name="title_activity_main">iChat Pro</string>
     <string name="package_name">com.ichat.pro</string>
     <string name="custom_url_scheme">com.ichat.pro</string>
+    <string name="qr_login_scan_prompt">对准电脑上的 iChat Pro 登录二维码</string>
+    <string name="qr_login_scan_permission">请在系统设置中允许 iChat Pro 使用相机，然后重试。</string>
+    <string name="qr_login_scan_unavailable">当前设备无法使用相机扫码。</string>
+    <string name="qr_login_scan_invalid_code">请扫描同一服务器的 iChat Pro 登录二维码。</string>
 </resources>

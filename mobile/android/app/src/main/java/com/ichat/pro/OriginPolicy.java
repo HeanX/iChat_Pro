@@ -4,6 +4,7 @@ import java.io.UnsupportedEncodingException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /**
  * Pure-Java URL, origin, and history policy shared by MainActivity and JVM unit tests.
@@ -16,6 +17,10 @@ import java.util.Locale;
  *     against the Capacitor local origin and the configured iChat Pro origin.
  */
 public final class OriginPolicy {
+
+    // Django accounts/qr_login.py generates a URL-safe token from 32 bytes.
+    private static final Pattern QR_LOGIN_CONFIRM_PATH =
+        Pattern.compile("/login/qr/confirm/[A-Za-z0-9_-]{43}/");
 
     private OriginPolicy() {}
 
@@ -101,6 +106,21 @@ public final class OriginPolicy {
         }
         String candidate = normalizeOrigin(candidateUrl);
         return candidate != null && candidate.equals(allowed);
+    }
+
+    /** A scan may only open the configured server's login confirmation route. */
+    public static String qrLoginConfirmationUrl(String scannedText, String serverOrigin) {
+        String allowed = validateServerOrigin(serverOrigin);
+        if (allowed == null || !isSameOrigin(scannedText, allowed)) {
+            return null;
+        }
+        URI uri = URI.create(scannedText.trim());
+        String path = uri.getRawPath();
+        if (uri.getRawQuery() != null || uri.getRawFragment() != null
+            || path == null || !QR_LOGIN_CONFIRM_PATH.matcher(path).matches()) {
+            return null;
+        }
+        return allowed + path;
     }
 
     /**

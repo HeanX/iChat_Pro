@@ -2659,7 +2659,8 @@ body.sidebar-resizing .sidebar-resize-handle::after {
   backdrop-filter: blur(2px);
 }
 
-.modal-backdrop.active {
+.modal-backdrop.active,
+.modal-backdrop.flex:not(.hidden) {
   opacity: 1;
   pointer-events: auto;
 }
@@ -2676,8 +2677,80 @@ body.sidebar-resizing .sidebar-resize-handle::after {
   border: 1px solid var(--color-border);
 }
 
-.modal-backdrop.active .modal-card {
+.modal-backdrop.active .modal-card,
+.modal-backdrop.flex:not(.hidden) .modal-card {
   transform: scale(1);
+}
+
+#logout-confirm-modal {
+  padding: 16px;
+}
+
+#logout-confirm-modal > div {
+  background-color: var(--color-sidebar-bg);
+  border: 1px solid var(--color-border);
+  border-radius: 18px;
+  box-shadow: 0 20px 44px rgba(15, 23, 42, 0.24);
+  color: var(--color-text-main);
+  padding: 24px;
+  width: 100%;
+  max-width: 340px;
+}
+
+[data-theme="dark"] #logout-confirm-modal > div {
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.55);
+}
+
+#logout-confirm-modal [data-i18n="logout_confirm_title"] {
+  color: var(--color-text-main);
+  font-size: 1rem;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+#logout-confirm-modal [data-i18n="logout_confirm_desc"] {
+  color: var(--color-text-secondary);
+  font-size: 0.84rem;
+  line-height: 1.5;
+  margin-bottom: 22px;
+}
+
+#logout-confirm-modal > div > div:last-child {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+#logout-confirm-modal button[data-i18n="cancel"] {
+  padding: 8px 16px;
+  border-radius: 10px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  background-color: transparent;
+  cursor: pointer;
+}
+
+#logout-confirm-modal button[data-i18n="cancel"]:hover {
+  color: var(--color-text-main);
+  background-color: var(--color-search-bg);
+}
+
+#logout-confirm-modal a[data-i18n="logout_confirm_btn"] {
+  padding: 8px 18px;
+  border-radius: 10px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  background-color: #ef4444;
+  color: #ffffff;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+#logout-confirm-modal a[data-i18n="logout_confirm_btn"]:hover {
+  background-color: #dc2626;
+  text-decoration: none;
 }
 
 .modal-header {
@@ -6205,9 +6278,15 @@ input:checked + .slider:before {
 }
 
 #settings-home-more-dropdown {
+  min-width: 156px;
+  width: max-content !important;
   background: #ffffff !important;
   border: 0 !important;
   box-shadow: 0 4px 16px rgba(15, 23, 42, 0.16) !important;
+}
+
+#settings-home-more-dropdown .menu-item-custom {
+  white-space: nowrap;
 }
 
 [data-theme="dark"] #settings-home-more-dropdown {

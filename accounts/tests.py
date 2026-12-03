@@ -385,6 +385,113 @@ class RegistrationViewTests(TestCase):
         response = self.client.post(self.REGISTER_URL, data)
         self.assertEqual(response.status_code, 200)
 
+    def test_check_registration_password_rejects_common_and_accepts_strong(self):
+        url = reverse('register-check-password')
+        common_resp = self.client.post(url, {
+            'username': 'heanx',
+            'email': 'heanx@example.com',
+            'password': 'password1',
+        })
+        self.assertEqual(common_resp.status_code, 200)
+        common_body = common_resp.json()
+        self.assertFalse(common_body['valid'])
+        self.assertIn('该密码过于常见，请更换更复杂的密码。', common_body['errors'])
+
+        similar_resp = self.client.post(url, {
+            'username': 'HeanX',
+            'email': 'heanx@example.com',
+            'password': 'HeanX2026!',
+        })
+        self.assertEqual(similar_resp.status_code, 200)
+        self.assertFalse(similar_resp.json()['valid'])
+
+        oversized_resp = self.client.post(url, {
+            'username': 'HeanX',
+            'email': 'heanx@example.com',
+            'password': 'a1' * 600,
+        })
+        self.assertEqual(oversized_resp.status_code, 400)
+
+        strong_resp = self.client.post(url, {
+            'username': 'HeanX',
+            'email': 'heanx@example.com',
+            'password': 'K9m#Qp7!vL2x',
+        })
+        self.assertEqual(strong_resp.status_code, 200)
+        self.assertEqual(strong_resp.json(), {'valid': True, 'errors': []})
+
+    def test_register_html_preserves_email_code_on_common_password_error(self):
+        data = {
+            **self.VALID_DATA,
+            'code': '009588',
+            'password1': 'password1',
+            'password2': 'password1',
+        }
+        response = self.client.post(self.REGISTER_URL, data)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'value="009588"')
+        self.assertContains(response, 'id="terms" checked')
+
+    def test_register_json_common_password_preserves_code_for_retry(self):
+        from unittest.mock import patch
+
+        from django.core.cache import cache
+
+        cache.clear()
+        with patch('accounts.email_auth.randbelow', return_value=321):
+            code_resp = self.client.post(
+                reverse('register-email-code'),
+                {'email': self.VALID_DATA['email']},
+            )
+        self.assertEqual(code_resp.status_code, 200)
+
+        bad_resp = self.client.post(
+            self.REGISTER_URL,
+            {
+                **self.VALID_DATA,
+                'code': '000321',
+                'password1': 'password1',
+                'password2': 'password1',
+            },
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(bad_resp.status_code, 400)
+        bad_body = bad_resp.json()
+        self.assertFalse(bad_body['ok'])
+        self.assertIn('该密码过于常见，请更换更复杂的密码。', bad_body['errors'])
+        self.assertFalse(User.objects.filter(username=self.VALID_DATA['username']).exists())
+
+        # Verification code must still be unconsumed so retrying with a stronger password works immediately.
+        ok_resp = self.client.post(
+            self.REGISTER_URL,
+            {
+                **self.VALID_DATA,
+                'code': '000321',
+                'password1': 'K9m#Qp7!vL2x',
+                'password2': 'K9m#Qp7!vL2x',
+            },
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(ok_resp.status_code, 200)
+        self.assertEqual(ok_resp.json(), {'ok': True, 'redirect_url': self.INDEX_URL})
+        self.assertTrue(User.objects.filter(username=self.VALID_DATA['username']).exists())
+
+    def test_register_json_rejects_invalid_code_with_field_error(self):
+        resp = self.client.post(
+            self.REGISTER_URL,
+            {
+                **self.VALID_DATA,
+                'code': '999999',
+                'password1': 'K9m#Qp7!vL2x',
+                'password2': 'K9m#Qp7!vL2x',
+            },
+            HTTP_ACCEPT='application/json',
+        )
+        self.assertEqual(resp.status_code, 400)
+        body = resp.json()
+        self.assertFalse(body['ok'])
+        self.assertIn('code', body['field_errors'])
+
     # ── T27: profile auto-creation ─────────────────────────────────
 
     def test_register_creates_profile(self):

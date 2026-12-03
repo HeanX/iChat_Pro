@@ -551,6 +551,18 @@
   text-align: right;
 }
 
+.auth-password-feedback {
+  margin: 5px 0 0;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--auth-error);
+}
+
+.auth-password-feedback[hidden] {
+  display: none;
+}
+
 /* --------------------------------------------------------------------------
    Options Row (Remember me + Forgot password) & Checkboxes
    -------------------------------------------------------------------------- */

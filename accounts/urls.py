@@ -11,6 +11,7 @@ urlpatterns = [
     path('login/qr/confirm/<str:token>/', qr_login.confirm, name='qr-login-confirm'),
     path('register/', views.register_view, name='register'),
     path('register/email-code/', email_auth.send_registration_code, name='register-email-code'),
+    path('register/check-password/', views.check_registration_password_view, name='register-check-password'),
     path('profile/verify-email/', email_auth.verify_account_email, name='verify-account-email'),
     path('profile/verify-email/code/', email_auth.send_account_email_code, name='account-email-code'),
     path('password-reset/', email_auth.VerifiedPasswordResetView.as_view(), name='password_reset'),

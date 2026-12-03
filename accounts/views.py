@@ -16,6 +16,8 @@ from django.contrib.auth import authenticate, get_user_model, login, logout
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.models import User
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, models, transaction
 from django.core.files.base import ContentFile
 from django.http import JsonResponse
@@ -115,9 +117,115 @@ def _ensure_single_conversation(user, peer):
     return conversation, True
 
 
+_REGISTER_ERROR_MAP = {
+    'This password is too common.': '该密码过于常见，请更换更复杂的密码。',
+    'This password is entirely numeric.': '密码不能全为数字，需同时包含字母和数字。',
+    'Password must be at least 8 characters long.': '密码至少需要 8 位字符。',
+    'Password must contain at least one letter.': '密码必须包含至少一个字母。',
+    'Password must contain at least one digit.': '密码必须包含至少一个数字。',
+    'Password cannot be too similar to your username.': '密码不能与用户名过于相似。',
+    'The two password fields didn’t match.': '两次输入的密码不一致。',
+    "The two password fields didn't match.": '两次输入的密码不一致。',
+    'Username must be at least 3 characters long.': '用户名至少需要 3 个字符。',
+    'Username may only contain letters, digits, and @/./+/-/_ characters.': '用户名只能包含字母、数字以及 @/./+/-/_ 字符。',
+    'A user with that username already exists.': '该用户名已被使用，请换一个。',
+    'A user with that email address already exists.': '该邮箱已注册账号，请直接登录或更换邮箱。',
+    'Email address is required.': '请输入邮箱地址。',
+    'Please enter a valid email address.': '请输入有效的邮箱地址。',
+    'This field is required.': '请填写必填项。',
+}
+
+
+def _localize_register_error(message):
+    text = str(message).strip()
+    if text in _REGISTER_ERROR_MAP:
+        return _REGISTER_ERROR_MAP[text]
+    if text.startswith('This password is too short.'):
+        return '密码至少需要 8 位字符。'
+    if text.startswith('The password is too similar to'):
+        return '密码不能与用户名或邮箱过于相似。'
+    return text
+
+
+def _wants_json(request):
+    return (
+        request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+        or 'application/json' in request.headers.get('Accept', '')
+    )
+
+
+def _serialize_register_errors(form):
+    field_errors = {}
+    flat = []
+    seen = set()
+    preferred_order = ('username', 'email', 'code', 'password1', 'password2', '__all__')
+    ordered_fields = [f for f in preferred_order if f in form.errors] + [
+        f for f in form.errors if f not in preferred_order
+    ]
+    for field in ordered_fields:
+        localized_list = []
+        for raw in form.errors[field]:
+            msg = _localize_register_error(raw)
+            localized_list.append(msg)
+            if msg not in seen:
+                seen.add(msg)
+                flat.append(msg)
+        field_errors[field] = localized_list
+    return field_errors, flat
+
+
+@never_cache
+@require_POST
+def check_registration_password_view(request):
+    """Validate candidate registration password against Django's password validators."""
+    if request.content_type and 'application/json' in request.content_type:
+        data = _json_body(request)
+        if not isinstance(data, dict):
+            return JsonResponse({'valid': False, 'errors': ['请求格式错误。']}, status=400)
+        password = data.get('password', '')
+        username = data.get('username', '')
+        email = data.get('email', '')
+    else:
+        password = request.POST.get('password', '')
+        username = request.POST.get('username', '')
+        email = request.POST.get('email', '')
+
+    if not isinstance(password, str) or not isinstance(username, str) or not isinstance(email, str):
+        return JsonResponse({'valid': False, 'errors': ['请求参数类型错误。']}, status=400)
+    if len(password) > 1024:
+        return JsonResponse({'valid': False, 'errors': ['密码长度超出限制。']}, status=400)
+
+    username = username.strip()[:150]
+    email = email.strip()[:254]
+    errors = []
+
+    if len(password) < 8:
+        errors.append('密码至少需要 8 位字符。')
+    if not re.search(r'[A-Za-z]', password):
+        errors.append('密码必须包含至少一个字母。')
+    if not re.search(r'\d', password):
+        errors.append('密码必须包含至少一个数字。')
+    if username and username.lower() in password.lower():
+        errors.append('密码不能与用户名过于相似。')
+
+    if not errors:
+        candidate_user = User(username=username, email=email)
+        try:
+            validate_password(password, user=candidate_user)
+        except ValidationError as exc:
+            for msg in exc.messages:
+                localized = _localize_register_error(msg)
+                if localized not in errors:
+                    errors.append(localized)
+
+    return JsonResponse({'valid': len(errors) == 0, 'errors': errors})
+
+
 @never_cache
 def register_view(request):
     if request.user.is_authenticated:
+        if _wants_json(request):
+            return JsonResponse({'ok': True, 'redirect_url': reverse('index')})
         return redirect('index')
 
     if request.method == 'POST':
@@ -141,7 +249,15 @@ def register_view(request):
                     request,
                     'Registration successful! Welcome to iChat Pro.',
                 )
+                if _wants_json(request):
+                    return JsonResponse({'ok': True, 'redirect_url': reverse('index')})
                 return redirect('index')
+        if _wants_json(request):
+            field_errors, flat_errors = _serialize_register_errors(form)
+            return JsonResponse(
+                {'ok': False, 'errors': flat_errors, 'field_errors': field_errors},
+                status=400,
+            )
     else:
         form = RegistrationForm()
 

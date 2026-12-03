@@ -32,7 +32,7 @@
     <span id="validation-error-text"></span>
   </div>
 
-  <form id="register-form" method="POST" action="" data-ichat-onsubmit="return handleRegisterSubmit(event)">
+  <form id="register-form" method="POST" action="" data-password-check-url="{% url 'register-check-password' %}" data-ichat-onsubmit="return handleRegisterSubmit(event)">
     {% csrf_token %}
 
     <div class="auth-field-grid">
@@ -216,10 +216,11 @@
         <div class="auth-strength-bar" id="sb3"></div>
         <span class="auth-strength-label" id="strength-text">弱</span>
       </div>
+      <p class="auth-password-feedback" id="password-feedback" hidden role="status"></p>
     </div>
 
     <div class="auth-agreement">
-      <input type="checkbox" id="terms" required>
+      <input type="checkbox" id="terms" {% if form.is_bound %}checked{% endif %} required>
       <label for="terms">
         我已知晓隐私说明：解密历史消息需原设备的端到端加密密钥或对应备份。
       </label>
@@ -245,8 +246,14 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/email-code.js' %}?v=20261201-auth-v2" defer></script>
+<script src="{% static 'js/email-code.js' %}?v=20261203-auth-v3" defer></script>
 <script nonce="{{ request.csp_nonce }}">
+  let passwordCheckTimer = null;
+  let passwordCheckSeq = 0;
+  let lastPasswordCheckKey = '';
+  let lastPasswordCheckErrors = [];
+  let isRegisterSubmitting = false;
+
   function togglePw(fieldId, buttonId) {
     const input = document.getElementById(fieldId);
     const button = document.getElementById(buttonId);
@@ -256,50 +263,161 @@
     button.setAttribute('aria-pressed', String(show));
   }
 
-  function checkStrength() {
-    const pw = document.getElementById('password1').value;
-    const hint = document.getElementById('strength-hint');
-    const meter = document.getElementById('strength-meter');
+  function setPasswordFeedback(message) {
+    const feedback = document.getElementById('password-feedback');
+    if (!feedback) return;
+    if (message) {
+      feedback.textContent = message;
+      feedback.hidden = false;
+    } else {
+      feedback.textContent = '';
+      feedback.hidden = true;
+    }
+  }
+
+  function getLocalPasswordError(pw, username, email) {
+    if (pw.length < 8) {
+      return '密码至少需要 8 位字符。';
+    }
+    if (!/[A-Za-z]/.test(pw)) {
+      return '密码必须包含至少一个字母。';
+    }
+    if (!/\d/.test(pw)) {
+      return '密码必须包含至少一个数字。';
+    }
+    const lowerPw = pw.toLowerCase();
+    if (username && username.length >= 3 && lowerPw.includes(username.toLowerCase())) {
+      return '密码不能与用户名过于相似。';
+    }
+    const emailLocal = (email || '').split('@')[0].trim();
+    if (emailLocal.length >= 3 && lowerPw.includes(emailLocal.toLowerCase())) {
+      return '密码不能与邮箱地址过于相似。';
+    }
+    return '';
+  }
+
+  function applyStrengthState(level, labelText, colorVar) {
     const bars = [
       document.getElementById('sb1'),
       document.getElementById('sb2'),
       document.getElementById('sb3'),
     ];
     const label = document.getElementById('strength-text');
-
     bars.forEach(function (b) { b.className = 'auth-strength-bar'; });
+    if (level === 'weak') {
+      bars[0].classList.add('weak');
+    } else if (level === 'medium') {
+      bars[0].classList.add('medium');
+      bars[1].classList.add('medium');
+    } else if (level === 'strong') {
+      bars.forEach(function (b) { b.classList.add('strong'); });
+    }
+    label.textContent = labelText;
+    label.style.color = colorVar;
+  }
+
+  async function runServerPasswordCheck(pw, username, email) {
+    const form = document.getElementById('register-form');
+    const url = form ? form.dataset.passwordCheckUrl : '';
+    const csrfInput = form ? form.elements.namedItem('csrfmiddlewaretoken') : null;
+    if (!url || !csrfInput || window.location.protocol === 'file:') {
+      return [];
+    }
+
+    const checkKey = JSON.stringify([username, email, pw]);
+    const seq = ++passwordCheckSeq;
+
+    try {
+      const payload = new URLSearchParams({
+        csrfmiddlewaretoken: csrfInput.value,
+        password: pw,
+        username: username,
+        email: email,
+      });
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Accept': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: payload,
+        credentials: 'same-origin',
+      });
+      if (!response.ok) return [];
+      const data = await response.json();
+      if (seq !== passwordCheckSeq) return [];
+      const errors = Array.isArray(data.errors) ? data.errors : [];
+      lastPasswordCheckKey = checkKey;
+      lastPasswordCheckErrors = errors;
+      if (errors.length > 0) {
+        applyStrengthState('weak', '弱', 'var(--auth-error)');
+        setPasswordFeedback(errors[0]);
+      } else {
+        setPasswordFeedback('');
+      }
+      return errors;
+    } catch {
+      return [];
+    }
+  }
+
+  function checkStrength() {
+    const pw = document.getElementById('password1').value;
+    const username = document.getElementById('username').value.trim();
+    const email = document.getElementById('email').value.trim();
+    const hint = document.getElementById('strength-hint');
+    const meter = document.getElementById('strength-meter');
+
+    window.clearTimeout(passwordCheckTimer);
+    passwordCheckSeq += 1;
 
     if (pw.length === 0) {
       hint.hidden = false;
       meter.hidden = true;
-      label.style.color = '';
+      lastPasswordCheckKey = '';
+      lastPasswordCheckErrors = [];
+      setPasswordFeedback('');
       return;
     }
 
     hint.hidden = true;
     meter.hidden = false;
 
-    const hasLetter = /[A-Za-z]/.test(pw);
-    const hasDigit = /\d/.test(pw);
+    const localError = getLocalPasswordError(pw, username, email);
     const hasSymbol = /[^A-Za-z0-9]/.test(pw);
 
-    if (pw.length < 8 || !hasLetter || !hasDigit) {
-      bars[0].classList.add('weak');
-      label.textContent = '弱';
-      label.style.color = 'var(--auth-error)';
-    } else if (pw.length < 11 && !hasSymbol) {
-      bars[0].classList.add('medium');
-      bars[1].classList.add('medium');
-      label.textContent = '一般';
-      label.style.color = 'var(--auth-warning)';
-    } else {
-      bars.forEach(function (b) { b.classList.add('strong'); });
-      label.textContent = '强';
-      label.style.color = 'var(--auth-success)';
+    if (localError) {
+      applyStrengthState('weak', '弱', 'var(--auth-error)');
+      setPasswordFeedback(localError);
+      lastPasswordCheckKey = '';
+      lastPasswordCheckErrors = [];
+      return;
     }
+
+    setPasswordFeedback('');
+    if (pw.length < 11 && !hasSymbol) {
+      applyStrengthState('medium', '一般', 'var(--auth-warning)');
+    } else {
+      applyStrengthState('strong', '强', 'var(--auth-success)');
+    }
+
+    const checkKey = JSON.stringify([username, email, pw]);
+    if (checkKey === lastPasswordCheckKey) {
+      if (lastPasswordCheckErrors.length > 0) {
+        applyStrengthState('weak', '弱', 'var(--auth-error)');
+        setPasswordFeedback(lastPasswordCheckErrors[0]);
+      }
+      return;
+    }
+
+    passwordCheckTimer = window.setTimeout(function () {
+      runServerPasswordCheck(pw, username, email);
+    }, 320);
   }
 
   function showError(msg) {
+    const serverBox = document.getElementById('server-error-box');
+    if (serverBox) serverBox.classList.remove('is-visible');
     const box = document.getElementById('validation-error-box');
     const text = document.getElementById('validation-error-text');
     text.textContent = msg;
@@ -311,11 +429,40 @@
   }
 
   function hideError() {
-    document.getElementById('validation-error-box').classList.remove('is-visible');
+    const box = document.getElementById('validation-error-box');
+    if (box) box.classList.remove('is-visible');
+    const serverBox = document.getElementById('server-error-box');
+    if (serverBox) serverBox.classList.remove('is-visible');
   }
 
-  function handleRegisterSubmit(event) {
+  function focusFirstErrorField(fieldErrors) {
+    if (!fieldErrors || typeof fieldErrors !== 'object') return;
+    const fieldMap = {
+      username: 'username',
+      email: 'email',
+      code: 'email-code',
+      password1: 'password1',
+      password2: 'password1',
+    };
+    const order = ['username', 'email', 'code', 'password1', 'password2'];
+    for (let i = 0; i < order.length; i += 1) {
+      const key = order[i];
+      if (Array.isArray(fieldErrors[key]) && fieldErrors[key].length > 0) {
+        const el = document.getElementById(fieldMap[key]);
+        if (el) el.focus();
+        return;
+      }
+    }
+  }
+
+  async function handleRegisterSubmit(event) {
+    event.preventDefault();
+    if (isRegisterSubmitting) return false;
+
+    const form = document.getElementById('register-form');
     const username = document.getElementById('username').value.trim();
+    const email = document.getElementById('email').value.trim();
+    const code = (document.getElementById('email-code')?.value || '').trim();
     const password = document.getElementById('password1').value;
     const confirm = document.getElementById('password2').value;
     const submitBtn = document.getElementById('submit-btn');
@@ -324,51 +471,123 @@
     hideError();
 
     if (username.length < 3) {
-      event.preventDefault();
       showError('用户名至少需要 3 个字符。');
+      document.getElementById('username')?.focus();
       return false;
     }
 
-    if (password.length < 8) {
-      event.preventDefault();
-      showError('密码至少需要 8 个字符。');
+    if (!/^[0-9]{6}$/.test(code)) {
+      showError('请输入 6 位数字邮箱验证码。');
+      document.getElementById('email-code')?.focus();
       return false;
     }
 
-    if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) {
-      event.preventDefault();
-      showError('密码必须包含至少一个字母和一个数字。');
+    const localPwError = getLocalPasswordError(password, username, email);
+    if (localPwError) {
+      showError(localPwError);
+      setPasswordFeedback(localPwError);
+      document.getElementById('password1')?.focus();
       return false;
     }
 
     if (password !== confirm) {
-      event.preventDefault();
       showError('两次输入的密码不一致！');
+      document.getElementById('password2')?.focus();
       return false;
     }
 
-    if (username && password.toLowerCase().includes(username.toLowerCase())) {
-      event.preventDefault();
-      showError('密码不能与用户名过于相似。');
+    const checkKey = JSON.stringify([username, email, password]);
+    if (checkKey === lastPasswordCheckKey && lastPasswordCheckErrors.length > 0) {
+      showError(lastPasswordCheckErrors[0]);
+      setPasswordFeedback(lastPasswordCheckErrors[0]);
+      document.getElementById('password1')?.focus();
       return false;
     }
 
-    event.preventDefault();
+    if (window.location.protocol === 'file:') {
+      window.location.href = 'login.html';
+      return false;
+    }
+
+    isRegisterSubmitting = true;
+    submitBtn.disabled = true;
     submitBtn.style.display = 'none';
     keygen.classList.add('is-visible');
     window.lucide?.createIcons();
 
-    window.setTimeout(function () {
-      if (window.location.protocol === 'file:') {
-        window.location.href = 'login.html';
-      } else {
-        submitBtn.disabled = true;
-        document.getElementById('register-form').submit();
-      }
-    }, 380);
+    try {
+      const response = await fetch(form.action || window.location.href, {
+        method: 'POST',
+        headers: {
+          'Accept': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: new FormData(form),
+        credentials: 'same-origin',
+      });
 
-    return false;
+      const contentType = response.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        if (response.redirected && response.url) {
+          window.location.href = response.url;
+          return false;
+        }
+        throw new Error('non-json-response');
+      }
+
+      const data = await response.json();
+      if (response.ok && data.ok) {
+        try {
+          const codeBtn = form.querySelector('[data-email-code-url]');
+          if (codeBtn) {
+            window.sessionStorage.removeItem(`ichat_email_code_cd:${codeBtn.dataset.emailCodeUrl || ''}`);
+          }
+        } catch {}
+        window.location.href = data.redirect_url || '/';
+        return false;
+      }
+
+      const errors = Array.isArray(data.errors) && data.errors.length > 0
+        ? data.errors
+        : ['注册信息校验未通过，请检查后重试。'];
+      const fieldErrors = data.field_errors || {};
+      const pwErrors = []
+        .concat(Array.isArray(fieldErrors.password1) ? fieldErrors.password1 : [])
+        .concat(Array.isArray(fieldErrors.password2) ? fieldErrors.password2 : []);
+      if (pwErrors.length > 0) {
+        lastPasswordCheckKey = checkKey;
+        lastPasswordCheckErrors = pwErrors;
+        applyStrengthState('weak', '弱', 'var(--auth-error)');
+        setPasswordFeedback(pwErrors[0]);
+      }
+
+      keygen.classList.remove('is-visible');
+      submitBtn.style.display = '';
+      submitBtn.disabled = false;
+      isRegisterSubmitting = false;
+      showError(errors[0]);
+      focusFirstErrorField(fieldErrors);
+      return false;
+    } catch {
+      keygen.classList.remove('is-visible');
+      submitBtn.style.display = '';
+      submitBtn.disabled = false;
+      isRegisterSubmitting = false;
+      showError('提交失败，请检查网络或刷新页面后重试。');
+      return false;
+    }
   }
+
+  ['username', 'email'].forEach(function (id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('input', function () {
+      const pwInput = document.getElementById('password1');
+      if (pwInput && pwInput.value.length > 0) {
+        checkStrength();
+      }
+    });
+  });
 
   if (window.location.protocol === 'file:') {
     const link = document.getElementById('login-link');

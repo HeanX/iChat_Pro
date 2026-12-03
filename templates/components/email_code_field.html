@@ -14,6 +14,7 @@
         autocomplete="one-time-code"
         pattern="[0-9]{6}"
         maxlength="6"
+        value="{{ form.code.value|default:'' }}"
         placeholder="输入 6 位验证码"
         required
       >

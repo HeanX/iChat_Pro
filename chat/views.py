@@ -5,16 +5,18 @@ import logging
 import shutil
 import uuid as uuid_lib
 from datetime import timedelta
+from functools import partial, wraps
 
 from asgiref.sync import async_to_sync, sync_to_async
 from channels.layers import get_channel_layer
+from accounts.e2ee_access import error_response, request_session, unlocked_device_id
 from django.conf import settings as django_settings
 from django.contrib.auth import get_user_model, logout
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
 from django.core.paginator import Paginator
 from django.db import IntegrityError, OperationalError, transaction
-from django.db.models import F, Q
+from django.db.models import Q
 from django.http import FileResponse, HttpResponse, JsonResponse, RawPostDataException
 from django.http.multipartparser import MultiPartParser, MultiPartParserError
 from django.shortcuts import render
@@ -42,6 +44,7 @@ from .models import (
     UserMessageDeletion,
     UserPresence,
     UserLLMConfig,
+    V3_MESSAGE_ALGORITHM,
 )
 
 User = get_user_model()
@@ -208,6 +211,16 @@ def _can_initiate_conversation(sender, receiver):
         return True, None
 
     return False, 'Private chats are limited to contacts.'
+
+
+def _message_payload_error(error):
+    response = JsonResponse(
+        {'error': error.code, 'detail': error.message},
+        status=get_error(error.code).http_status,
+    )
+    if error.code == 'device_revoked':
+        response._caller_session_revoked = True
+    return response
 
 
 def _can_send_private_message(sender, receiver):
@@ -462,6 +475,7 @@ def conversations_list_view(request):
     )
 
     conversations = []
+    device_id = _request_device_id(request)
     for membership in memberships:
         _apply_auto_delete_for_member(membership)
         conversation = membership.conversation
@@ -474,7 +488,7 @@ def conversations_list_view(request):
         if conversation.type == Conversation.Type.SINGLE:
             last_msg = _visible_private_messages_queryset(membership).order_by('-created_at', '-id').first()
             if last_msg:
-                last_message_data = _private_message_payload_for_viewer(last_msg, request.user.pk)
+                last_message_data = _private_message_payload_for_viewer(last_msg, request.user.pk, device_id=device_id)
         else:
             last_msg = (
                 _visible_group_recipients_queryset(membership)
@@ -492,7 +506,7 @@ def conversations_list_view(request):
                     'message_type': gm.message_type,
                     'file_id': gm.file_id_id,
                     'membership_version': last_msg.membership_version or 0,
-                    **messaging.group_recipient_envelope(last_msg, request.user.pk),
+                    **messaging.group_recipient_envelope(last_msg, request.user.pk, device_id),
                 }
 
         item = {
@@ -731,15 +745,30 @@ def hide_conversation_view(request, conversation_id):
 @require_POST
 def clear_conversation_view(request, conversation_id):
     """Clear chat history for the current user (sets cleared_at)."""
-    member = _get_active_member(conversation_id, request.user)
-    if not member:
-        return JsonResponse({'error': 'Conversation not found or not a member.'}, status=404)
-
-    now = timezone.now()
-    member.cleared_at = now
-    member.unread_count = 0
-    member.save(update_fields=['cleared_at', 'unread_count'])
+    try:
+        with transaction.atomic():
+            _, member = _lock_chat_member(request, conversation_id)
+            now = timezone.now()
+            member.cleared_at = now
+            member.unread_count = 0
+            member.save(update_fields=['cleared_at', 'unread_count'])
+    except messaging.PayloadError as error:
+        return _chat_mutation_error(error)
     return JsonResponse({'status': 'ok', 'cleared_at': now.isoformat()})
+
+
+def _lock_chat_member(request, conversation_id):
+    conversation, member = messaging.lock_message_mutation(
+        conversation_id, request.user.pk, request_session(request),
+    )
+    member.conversation = conversation
+    return conversation, member
+
+
+def _chat_mutation_error(error):
+    if error.code == 'conversation_forbidden':
+        return JsonResponse({'error': str(error)}, status=404)
+    return error_response(error.code, caller_session_revoked=error.code == 'device_revoked')
 
 
 @login_required(login_url='login')
@@ -763,15 +792,9 @@ def read_conversation_view(request, conversation_id):
             return JsonResponse({'error': 'invalid_payload'}, status=400)
 
         with transaction.atomic():
-            conversation = Conversation.objects.select_for_update().filter(pk=conversation_id).first()
-            member = ConversationMember.objects.select_for_update().filter(
-                pk=member.pk, status=ConversationMember.Status.ACTIVE,
-            ).first()
-            if not conversation or not member:
-                return JsonResponse({'error': 'conversation_not_found'}, status=404)
+            conversation, member = _lock_chat_member(request, conversation_id)
             latest_id = conversation.last_message_id
             if through_id is not None:
-                member.conversation = conversation
                 if conversation.type == Conversation.Type.GROUP:
                     latest_id = (
                         _visible_group_recipients_queryset(member)
@@ -789,6 +812,8 @@ def read_conversation_view(request, conversation_id):
             if latest_id:
                 member.last_read_message_id = max(member.last_read_message_id or 0, latest_id)
             member.save(update_fields=['unread_count', 'last_read_message_id'])
+    except messaging.PayloadError as error:
+        return _chat_mutation_error(error)
     except OperationalError:
         return JsonResponse(
             {'error': 'storage_unavailable', 'detail': 'Database is busy. Please retry shortly.'},
@@ -824,9 +849,43 @@ def _client_payload_error_response(error, status=400):
     return JsonResponse({'error': error.code, 'detail': error.message}, status=status)
 
 
-def _should_push_http_group_copy(receiver_id, sender_id, algorithm):
-    # Legacy clients can count their own background echoes as unread.
-    return receiver_id != sender_id or algorithm == messaging.authenticated_message_algorithm
+def _request_device_id(request):
+    context = request_session(request)
+    return unlocked_device_id(request.user.pk, context.key) if context.v3 else None
+
+
+def _push_http_message(message, *, file=None, forwarded=False):
+    layer = get_channel_layer()
+    if layer is None:
+        return
+    if message.algorithm == V3_MESSAGE_ALGORITHM:
+        ChatConsumer.push_committed_message(layer, message)
+        return
+
+    if isinstance(message, EncryptedMessage):
+        recipients = [message.receiver_id]
+        if forwarded or file is not None:
+            recipients.append(message.sender_id)
+        for uid in recipients:
+            data = (
+                _serialize_file_private_message(message, _build_file_sub_object(file, uid), viewer_id=uid)
+                if file else ChatConsumer.serialize_private_message_by_id(message.pk, viewer_id=uid)
+            )
+            async_to_sync(layer.group_send)(ChatConsumer.user_group(uid), {'type': 'message.single.new', 'data': data})
+        return
+
+    for recipient in message.recipients.select_related('group_message__sender__profile'):
+        uid = recipient.receiver_id
+        # Legacy uploads render the sender's attachment card from their echo.
+        if (forwarded or file is None) and uid == message.sender_id and (
+            recipient.algorithm != messaging.authenticated_message_algorithm
+        ):
+            continue
+        data = (
+            _serialize_file_group_recipient(message, recipient, _build_file_sub_object(file, uid))
+            if file else ChatConsumer.serialize_group_recipient(recipient, viewer_id=uid)
+        )
+        async_to_sync(layer.group_send)(ChatConsumer.user_group(uid), {'type': 'message.group.new', 'data': data})
 
 
 @login_required(login_url='login')
@@ -834,13 +893,36 @@ def _should_push_http_group_copy(receiver_id, sender_id, algorithm):
 def forward_message_view(request, conversation_id):
     """Forward an encrypted message using the same validation as WebSocket sends."""
     data = _json_body(request)
+    is_v3 = data.get('algorithm') == V3_MESSAGE_ALGORITHM
     original_message_id = data.get('original_message_id')
     original_conversation_id = data.get('original_conversation_id')
-    if original_message_id not in (None, ''):
+    if is_v3:
+        references = (original_message_id, original_conversation_id)
+        if references != (None, None) and not all(type(value) is int and 0 < value < 2**63 for value in references):
+            return _message_payload_error(PayloadError(
+                'invalid_reply_reference', 'original_message_id and original_conversation_id must be a valid pair.',
+            ))
+        expected = original_message_id if original_conversation_id != conversation_id else None
+        reply_id = data.get('reply_to_message_id')
+        if (
+            'reply_to_message_id' not in data or (reply_id is not None and type(reply_id) is not int)
+            or reply_id != expected
+        ):
+            return _message_payload_error(PayloadError(
+                'invalid_reply_reference', 'reply_to_message_id does not match the forwarded reference.',
+            ))
+    elif original_message_id is not None or original_conversation_id is not None:
+        references = (original_message_id, original_conversation_id)
         try:
-            original_message_id = int(original_message_id)
-        except (TypeError, ValueError):
-            return JsonResponse({'error': 'invalid_payload', 'detail': 'original_message_id must be an integer.'}, status=400)
+            original_message_id, original_conversation_id = (
+                int(value) if isinstance(value, str) and value.isascii() and value.isdecimal() else value
+                for value in references
+            )
+        except ValueError:
+            return JsonResponse({'error': 'invalid_payload'}, status=400)
+        if not all(type(value) is int and 0 < value < 2**63
+                   for value in (original_message_id, original_conversation_id)):
+            return JsonResponse({'error': 'invalid_payload'}, status=400)
 
     forward_file = None
     file_id = data.get('file_id')
@@ -854,29 +936,49 @@ def forward_message_view(request, conversation_id):
         if forward_file.status != EncryptedFile.Status.AVAILABLE:
             return JsonResponse({'error': 'file_unavailable'}, status=410)
 
+    try:
+        with transaction.atomic():
+            return _forward_message(
+                request, conversation_id, data, original_conversation_id, original_message_id, forward_file,
+            )
+    except OperationalError:
+        return JsonResponse(
+            {'error': 'storage_unavailable', 'detail': 'Database is busy. Please retry shortly.'},
+            status=get_error('storage_unavailable').http_status,
+        )
+
+
+def _forward_message(request, conversation_id, data, original_conversation_id, original_message_id, forward_file):
+    is_v3 = data.get('algorithm') == V3_MESSAGE_ALGORITHM
+    lock_ids = {conversation_id}
+    if original_message_id and original_conversation_id:
+        lock_ids.add(original_conversation_id)
+    locked = {conversation.pk: conversation for conversation in Conversation.objects.select_for_update()
+              .filter(pk__in=sorted(lock_ids)).order_by('pk')}
     if original_message_id and original_conversation_id:
         source_member = _get_active_member(original_conversation_id, request.user)
-        if not source_member:
+        source = locked.get(original_conversation_id)
+        if not source_member or source is None or source.status != Conversation.Status.ACTIVE:
+            if is_v3:
+                return _message_payload_error(PayloadError('invalid_reply_reference', 'Original message is unavailable.'))
             return JsonResponse({'error': 'Original conversation not found or not a member.'}, status=403)
-        if source_member.conversation.type == Conversation.Type.SINGLE:
-            source_exists = EncryptedMessage.objects.filter(
-                pk=original_message_id,
-                conversation_id=original_conversation_id,
-            ).exists()
+        source_member.conversation = source
+        if source.type == Conversation.Type.SINGLE:
+            source_exists = _visible_private_messages_queryset(source_member).filter(pk=original_message_id).exists()
         else:
-            source_exists = GroupMessageRecipient.objects.filter(
+            source_exists = _visible_group_recipients_queryset(source_member).filter(
                 group_message_id=original_message_id,
-                group_message__conversation_id=original_conversation_id,
-                receiver=request.user,
             ).exists()
         if not source_exists:
+            if is_v3:
+                return _message_payload_error(PayloadError('invalid_reply_reference', 'Original message is unavailable.'))
             return JsonResponse({'error': 'Original message not found or not accessible.'}, status=404)
 
     member = _get_active_member(conversation_id, request.user)
-    if not member:
+    conversation = locked.get(conversation_id)
+    if not member or conversation is None:
         return JsonResponse({'error': 'Target conversation not found or not a member.'}, status=404)
 
-    conversation = member.conversation
     if conversation.status != Conversation.Status.ACTIVE:
         return JsonResponse({'error': 'Target conversation is not active.'}, status=400)
     forwarded_reply_to_id = (
@@ -916,7 +1018,7 @@ def forward_message_view(request, conversation_id):
         payload = dict(data)
         payload['conversation_id'] = conversation.id
         payload['receiver_id'] = peer_id
-        if forwarded_reply_to_id:
+        if not is_v3 and forwarded_reply_to_id:
             payload['reply_to_message_id'] = forwarded_reply_to_id
 
         # T32 review fix: forwards go through the unified service, so a
@@ -926,42 +1028,13 @@ def forward_message_view(request, conversation_id):
         try:
             result = messaging.send_private_message(
                 request.user.pk, payload,
+                session=request_session(request),
                 enforce_file_conversation=False,
+                on_created=partial(_push_http_message, file=forward_file, forwarded=True),
             )
         except PayloadError as error:
-            return JsonResponse(
-                {'error': error.code, 'detail': error.message},
-                status=get_error(error.code).http_status,
-            )
-        except OperationalError:
-            return JsonResponse(
-                {'error': 'storage_unavailable', 'detail': 'Database is busy. Please retry shortly.'},
-                status=get_error('storage_unavailable').http_status,
-            )
+            return _message_payload_error(error)
         message = result.message
-
-        if result.created:
-            channel_layer = get_channel_layer()
-            async_to_sync(channel_layer.group_send)(
-                f'user_{peer_id}',
-                {
-                    'type': 'message.single.new',
-                    'data': (
-                        _serialize_file_private_message(message, _build_file_sub_object(forward_file, peer_id), viewer_id=peer_id)
-                        if forward_file else ChatConsumer.serialize_private_message(message, viewer_id=peer_id)
-                    ),
-                },
-            )
-            async_to_sync(channel_layer.group_send)(
-                f'user_{request.user.pk}',
-                {
-                    'type': 'message.single.new',
-                    'data': (
-                        _serialize_file_private_message(message, _build_file_sub_object(forward_file, request.user.pk), viewer_id=request.user.pk)
-                        if forward_file else ChatConsumer.serialize_private_message(message, viewer_id=request.user.pk)
-                    ),
-                },
-            )
 
         return JsonResponse({
             'status': 'ok',
@@ -971,20 +1044,9 @@ def forward_message_view(request, conversation_id):
         }, status=201 if result.created else 200)
 
     if conversation.type == Conversation.Type.GROUP:
-        if conversation.muted_until and conversation.muted_until > timezone.now():
-            if member.role not in (ConversationMember.Role.OWNER, ConversationMember.Role.ADMIN):
-                return JsonResponse({'error': 'This group is muted.'}, status=403)
-
-        active_member_ids = set(
-            ConversationMember.objects.filter(
-                conversation=conversation,
-                status=ConversationMember.Status.ACTIVE,
-            ).values_list('user_id', flat=True)
-        )
-
         payload = dict(data)
         payload['group_id'] = conversation.id
-        if forwarded_reply_to_id:
+        if not is_v3 and forwarded_reply_to_id:
             payload['reply_to_message_id'] = forwarded_reply_to_id
 
         # Same unified service as the normal group send: idempotency digest,
@@ -992,40 +1054,13 @@ def forward_message_view(request, conversation_id):
         try:
             result = messaging.send_group_message(
                 request.user.pk, payload,
+                session=request_session(request),
                 enforce_file_conversation=False,
+                on_created=partial(_push_http_message, file=forward_file, forwarded=True),
             )
         except PayloadError as error:
-            return JsonResponse(
-                {'error': error.code, 'detail': error.message},
-                status=get_error(error.code).http_status,
-            )
-        except OperationalError:
-            return JsonResponse(
-                {'error': 'storage_unavailable', 'detail': 'Database is busy. Please retry shortly.'},
-                status=get_error('storage_unavailable').http_status,
-            )
+            return _message_payload_error(error)
         group_message = result.message
-
-        if result.created:
-            channel_layer = get_channel_layer()
-            for recipient_data in ChatConsumer._build_recipients_payload(group_message, conversation):
-                if not _should_push_http_group_copy(
-                    recipient_data['receiver_id'], request.user.pk, recipient_data['algorithm'],
-                ):
-                    continue
-                if forward_file:
-                    recipient_data = _serialize_file_group_recipient(
-                        group_message,
-                        GroupMessageRecipient.objects.get(
-                            group_message=group_message,
-                            receiver_id=recipient_data['receiver_id'],
-                        ),
-                        _build_file_sub_object(forward_file, recipient_data['receiver_id']),
-                    )
-                async_to_sync(channel_layer.group_send)(
-                    f"user_{recipient_data['receiver_id']}",
-                    {'type': 'message.group.new', 'data': recipient_data},
-                )
 
         return JsonResponse({
             'status': 'ok',
@@ -1043,44 +1078,26 @@ def delete_message_view(request, conversation_id, message_id):
     if request.method != 'DELETE':
         return JsonResponse({'error': 'Method not allowed.'}, status=405)
 
-    member = _get_active_member(conversation_id, request.user)
-    if not member:
-        return JsonResponse({'error': 'Conversation not found or not a member.'}, status=404)
-
-    conversation = member.conversation
-    if conversation.type == Conversation.Type.SINGLE:
-        try:
-            EncryptedMessage.objects.get(pk=message_id, conversation_id=conversation_id)
-        except EncryptedMessage.DoesNotExist:
-            return JsonResponse({'error': 'Message not found.'}, status=404)
-        message_type = UserMessageDeletion.MessageType.PRIVATE
-    else:
-        try:
-            GroupMessage.objects.get(pk=message_id, conversation_id=conversation_id)
-        except GroupMessage.DoesNotExist:
-            return JsonResponse({'error': 'Message not found.'}, status=404)
-        message_type = UserMessageDeletion.MessageType.GROUP
-
-    _, created = UserMessageDeletion.objects.get_or_create(
-        user=request.user,
-        message_type=message_type,
-        message_id=message_id,
-        defaults={'conversation': conversation},
-    )
-
-    # Notify the user's own sessions via WebSocket
-    channel_layer = get_channel_layer()
-    async_to_sync(channel_layer.group_send)(
-        f'user_{request.user.pk}',
-        {
-            'type': 'message.deleted',
-            'data': {
+    try:
+        with transaction.atomic():
+            conversation, _ = _lock_chat_member(request, conversation_id)
+            if conversation.type == Conversation.Type.SINGLE:
+                model, message_type = EncryptedMessage, UserMessageDeletion.MessageType.PRIVATE
+            else:
+                model, message_type = GroupMessage, UserMessageDeletion.MessageType.GROUP
+            if not model.objects.filter(pk=message_id, conversation=conversation).exists():
+                return JsonResponse({'error': 'Message not found.'}, status=404)
+            _, created = UserMessageDeletion.objects.get_or_create(
+                user=request.user, message_type=message_type, message_id=message_id,
+                defaults={'conversation': conversation},
+            )
+            messaging.publish_message_event('message.deleted', {
                 'conversation_id': conversation_id,
                 'message_id': message_id,
                 'message_type': message_type,
-            },
-        },
-    )
+            }, (request.user.pk,))
+    except messaging.PayloadError as error:
+        return _chat_mutation_error(error)
 
     return JsonResponse({
         'status': 'ok',
@@ -1089,117 +1106,25 @@ def delete_message_view(request, conversation_id, message_id):
     })
 
 
-RECALL_LIMIT_MINUTES = 30
-
-
 @login_required(login_url='login')
 @require_POST
 def recall_message_view(request, conversation_id, message_id):
-    """Recall a sent message. Sender only, 30-minute time limit."""
-    member = _get_active_member(conversation_id, request.user)
-    if not member:
-        return JsonResponse({'error': 'Conversation not found or not a member.'}, status=404)
-
-    conversation = member.conversation
-
-    if conversation.type == Conversation.Type.SINGLE:
-        try:
-            message = EncryptedMessage.objects.get(pk=message_id, conversation_id=conversation_id)
-        except EncryptedMessage.DoesNotExist:
-            return JsonResponse({'error': 'Message not found.'}, status=404)
-
-        if message.sender_id != request.user.pk:
-            return JsonResponse({'error': 'Only the sender can recall this message.'}, status=403)
-        if message.status == EncryptedMessage.Status.RECALLED:
-            return JsonResponse({'error': 'Message already recalled.'}, status=409)
-
-        elapsed = (timezone.now() - message.created_at).total_seconds()
-        if elapsed > RECALL_LIMIT_MINUTES * 60:
-            return JsonResponse(
-                {'error': f'Recall time limit exceeded ({RECALL_LIMIT_MINUTES} minutes).'},
-                status=400,
-            )
-
-        message.status = EncryptedMessage.Status.RECALLED
-        message.recalled_at = timezone.now()
-        message.save(update_fields=['status', 'recalled_at', 'updated_at'])
-
-        # Broadcast recall via WebSocket
-        channel_layer = get_channel_layer()
-        recall_data = {
-            'conversation_type': 'single',
-            'message_id': message.pk,
-            'conversation_id': conversation_id,
-            'sender_id': message.sender_id,
-            'other_user_id': message.receiver_id,
-            'recalled_at': message.recalled_at.isoformat(),
-        }
-        for uid in (message.sender_id, message.receiver_id):
-            async_to_sync(channel_layer.group_send)(
-                f'user_{uid}',
-                {'type': 'message.recalled', 'data': recall_data},
-            )
-
-        return JsonResponse({
-            'status': 'recalled',
-            'message_id': message.pk,
-            'recalled_at': message.recalled_at.isoformat(),
-        })
-
-    else:  # Group
-        with transaction.atomic():
-            try:
-                group_message = GroupMessage.objects.select_for_update().get(
-                    pk=message_id, conversation_id=conversation_id,
-                )
-            except GroupMessage.DoesNotExist:
-                return JsonResponse({'error': 'Message not found.'}, status=404)
-
-            if group_message.sender_id != request.user.pk:
-                return JsonResponse({'error': 'Only the sender can recall this message.'}, status=403)
-            if group_message.status == GroupMessage.Status.RECALLED:
-                return JsonResponse({'error': 'Message already recalled.'}, status=409)
-
-            elapsed = (timezone.now() - group_message.created_at).total_seconds()
-            if elapsed > RECALL_LIMIT_MINUTES * 60:
-                return JsonResponse(
-                    {'error': f'Recall time limit exceeded ({RECALL_LIMIT_MINUTES} minutes).'},
-                    status=400,
-                )
-
-            group_message.status = GroupMessage.Status.RECALLED
-            group_message.recalled_at = timezone.now()
-            group_message.save(update_fields=['status', 'recalled_at', 'updated_at'])
-            GroupMessageRecipient.objects.filter(
-                group_message=group_message,
-            ).update(status=GroupMessageRecipient.Status.RECALLED)
-
-        # Broadcast to all active group members
-        channel_layer = get_channel_layer()
-        member_ids = list(
-            ConversationMember.objects.filter(
-                conversation_id=conversation_id,
-                status=ConversationMember.Status.ACTIVE,
-            ).values_list('user_id', flat=True)
+    """Recall a sent message within the sender's 30-minute window."""
+    try:
+        recall = messaging.recall_message(
+            request.user.pk, message_id, request_session(request), conversation_id=conversation_id,
         )
-        recall_data = {
-            'conversation_type': 'group',
-            'message_id': group_message.pk,
-            'conversation_id': conversation_id,
-            'sender_id': group_message.sender_id,
-            'recalled_at': group_message.recalled_at.isoformat(),
-        }
-        for uid in member_ids:
-            async_to_sync(channel_layer.group_send)(
-                f'user_{uid}',
-                {'type': 'message.recalled', 'data': recall_data},
-            )
-
-        return JsonResponse({
-            'status': 'recalled',
-            'message_id': group_message.pk,
-            'recalled_at': group_message.recalled_at.isoformat(),
-        })
+    except messaging.PayloadError as error:
+        if error.code in {'device_revoked', 'device_vmk_locked', 'device_not_bound', 'unsupported_protocol_version',
+                          'vault_setup_required'}:
+            return error_response(error.code, caller_session_revoked=error.code == 'device_revoked')
+        status = {'conversation_forbidden': 404, 'recall_forbidden': 403, 'recall_timeout': 400}.get(
+            error.code, messaging.get_error(error.code).http_status,
+        )
+        return JsonResponse({'error': str(error)}, status=status)
+    return JsonResponse({
+        'status': 'recalled', 'message_id': recall['message_id'], 'recalled_at': recall['recalled_at'],
+    })
 
 
 @login_required(login_url='login')
@@ -1267,7 +1192,32 @@ def _get_member(conversation_id, user):
         return None
 
 
+def group_invitation_denial(actor, target):
+    if _is_blocked_by(target, actor) or _is_blocked_by(actor, target):
+        return 'Blocked users cannot invite each other to groups.'
+    policy = _privacy_settings_for(target).who_can_add_me_to_groups
+    if policy == 'nobody':
+        return 'This user does not allow group invitations.'
+    if policy == 'contacts' and not _are_contacts(target, actor):
+        return 'This user only allows contacts to invite them.'
+    return None
+
+
+def _group_write(view):
+    @wraps(view)
+    def dispatch(request, *args, **kwargs):
+        if request.method in ('GET', 'HEAD', 'OPTIONS'):
+            return view(request, *args, **kwargs)
+        try:
+            with transaction.atomic():
+                return view(request, *args, **kwargs)
+        except PayloadError as error:
+            return _chat_mutation_error(error)
+    return dispatch
+
+
 @login_required(login_url='login')
+@_group_write
 def create_group_view(request):
     """Create a group conversation. Creator becomes owner automatically.
     T32: Accepts optional initial_member_ids list for member pre-selection."""
@@ -1278,6 +1228,12 @@ def create_group_view(request):
     name = data.get("name", "").strip()
     if not name:
         return JsonResponse({"error": "Group name is required."}, status=400)
+
+    initial_ids = data.get("initial_member_ids", [])
+    unique_ids = {
+        uid for uid in initial_ids if type(uid) is int and 0 < uid < 2**63 and uid != request.user.pk
+    } if isinstance(initial_ids, list) else set()
+    messaging.check_locked_actor(request.user.pk, request_session(request), affected_user_ids=unique_ids)
 
     import re
     import base64
@@ -1302,46 +1258,39 @@ def create_group_view(request):
     else:
         avatar_url = avatar_data
 
-    with transaction.atomic():
-        conversation = Conversation.objects.create(
-            type=Conversation.Type.GROUP,
-            name=name,
-            avatar=avatar_url,
-            created_by=request.user,
-        )
-        ConversationMember.objects.create(
-            conversation=conversation,
-            user=request.user,
-            role=ConversationMember.Role.OWNER,
-        )
+    conversation = Conversation.objects.create(
+        type=Conversation.Type.GROUP,
+        name=name,
+        avatar=avatar_url,
+        created_by=request.user,
+    )
+    ConversationMember.objects.create(
+        conversation=conversation,
+        user=request.user,
+        role=ConversationMember.Role.OWNER,
+    )
 
-        # T32: Add initial members (contacts only)
-        initial_ids = data.get("initial_member_ids", [])
-        if isinstance(initial_ids, list):
-            # Deduplicate and exclude self
-            unique_ids = list(dict.fromkeys(
-                uid for uid in initial_ids
-                if isinstance(uid, int) and uid != request.user.pk
-            ))
-            valid_users = []
-            for target in User.objects.filter(id__in=unique_ids, is_active=True):
-                privacy = _privacy_settings_for(target)
-                invite_policy = privacy.who_can_add_me_to_groups
-                if invite_policy == 'nobody':
-                    continue
-                if invite_policy == 'contacts' and not _are_contacts(target, request.user):
-                    continue
-                valid_users.append(target.id)
-            members_to_create = [
-                ConversationMember(
-                    conversation=conversation,
-                    user_id=uid,
-                    role=ConversationMember.Role.MEMBER,
-                )
-                for uid in valid_users
-            ]
-            if members_to_create:
-                ConversationMember.objects.bulk_create(members_to_create)
+    # T32: Add initial members (contacts only)
+    if unique_ids:
+        valid_users = []
+        for target in User.objects.filter(id__in=unique_ids, is_active=True):
+            privacy = _privacy_settings_for(target)
+            invite_policy = privacy.who_can_add_me_to_groups
+            if invite_policy == 'nobody':
+                continue
+            if invite_policy == 'contacts' and not _are_contacts(target, request.user):
+                continue
+            valid_users.append(target.id)
+        members_to_create = [
+            ConversationMember(
+                conversation=conversation,
+                user_id=uid,
+                role=ConversationMember.Role.MEMBER,
+            )
+            for uid in valid_users
+        ]
+        if members_to_create:
+            ConversationMember.objects.bulk_create(members_to_create)
 
     return JsonResponse({
         "id": conversation.id,
@@ -1355,22 +1304,20 @@ def create_group_view(request):
 
 
 @login_required(login_url='login')
+@_group_write
 def update_group_view(request, conversation_id):
     """Update group name / avatar. Owner only."""
     if request.method != "PUT":
         return JsonResponse({"error": "Method not allowed."}, status=405)
 
+    conversation = _lock_group_for_write(request, conversation_id)
     member = _get_member(conversation_id, request.user)
     if not member or member.status != ConversationMember.Status.ACTIVE:
         return JsonResponse({"error": "Not an active member of this group."}, status=403)
     if member.role != ConversationMember.Role.OWNER:
         return JsonResponse({"error": "Only the group owner can update the group."}, status=403)
 
-    try:
-        conversation = Conversation.objects.get(
-            id=conversation_id, type=Conversation.Type.GROUP, status=Conversation.Status.ACTIVE,
-        )
-    except Conversation.DoesNotExist:
+    if conversation is None or conversation.status != Conversation.Status.ACTIVE:
         return JsonResponse({"error": "Group not found or not active."}, status=404)
 
     data = _json_body(request)
@@ -1388,6 +1335,7 @@ def update_group_view(request, conversation_id):
 
 
 @login_required(login_url='login')
+@_group_write
 def invite_member_view(request, conversation_id):
     """Create a two-step group invitation.
 
@@ -1397,20 +1345,22 @@ def invite_member_view(request, conversation_id):
     if request.method != "POST":
         return JsonResponse({"error": "Method not allowed."}, status=405)
 
+    data = _json_body(request)
+    raw_user_id = data.get("user_id")
+    try:
+        user_id = int(raw_user_id)
+    except (TypeError, ValueError, OverflowError):
+        user_id = 0
+    target_ids = (user_id,) if 0 < user_id < 2**63 else ()
+    conversation = _lock_group_for_write(request, conversation_id, affected_user_ids=target_ids)
     actor = _get_member(conversation_id, request.user)
     if not actor or actor.status != ConversationMember.Status.ACTIVE:
         return JsonResponse({"error": "Not an active member of this group."}, status=403)
 
-    try:
-        conversation = Conversation.objects.get(
-            id=conversation_id, type=Conversation.Type.GROUP, status=Conversation.Status.ACTIVE,
-        )
-    except Conversation.DoesNotExist:
+    if conversation is None or conversation.status != Conversation.Status.ACTIVE:
         return JsonResponse({"error": "Group not found or not active."}, status=404)
 
-    data = _json_body(request)
-    user_id = data.get("user_id")
-    if not user_id:
+    if not target_ids:
         return JsonResponse({"error": "user_id is required."}, status=400)
 
     try:
@@ -1418,12 +1368,8 @@ def invite_member_view(request, conversation_id):
     except User.DoesNotExist:
         return JsonResponse({"error": "User not found."}, status=404)
 
-    privacy, _ = UserPrivacySettings.objects.get_or_create(user=target)
-    invite_policy = privacy.who_can_add_me_to_groups
-    if invite_policy == 'nobody':
-        return JsonResponse({"error": "This user does not allow group invitations."}, status=403)
-    if invite_policy == 'contacts' and not _are_contacts(target, request.user):
-        return JsonResponse({"error": "This user only allows contacts to invite them."}, status=403)
+    if denial := group_invitation_denial(request.user, target):
+        return JsonResponse({'error': denial}, status=403)
 
     if ConversationMember.objects.filter(
         conversation=conversation, user=target, status=ConversationMember.Status.ACTIVE,
@@ -1487,15 +1433,15 @@ def invite_member_view(request, conversation_id):
         return JsonResponse({"error": "Invitation already exists."}, status=409)
 
     # Send WebSocket push notification
-    channel_layer = get_channel_layer()
     if invitation.status == GroupInvitation.Status.PENDING_INVITEE:
-        async_to_sync(ChatConsumer.broadcast_group_invitation)(
-            channel_layer, _group_invitation_push_payload(invitation), target.id,
-        )
+        payload = _group_invitation_push_payload(invitation)
+        transaction.on_commit(lambda: async_to_sync(ChatConsumer.broadcast_group_invitation)(
+            get_channel_layer(), payload, target.id,
+        ), robust=True)
     elif invitation.status == GroupInvitation.Status.PENDING_ADMIN:
-        async_to_sync(ChatConsumer.broadcast_group_invitation_to_admins)(
-            channel_layer, conversation.id,
-        )
+        transaction.on_commit(lambda: async_to_sync(ChatConsumer.broadcast_group_invitation_to_admins)(
+            get_channel_layer(), conversation.id,
+        ), robust=True)
 
     return JsonResponse({
         "status": invitation.status,
@@ -1656,31 +1602,41 @@ def pending_group_invitations_view(request):
     })
 
 
-def _activate_group_invitation(invitation, actor):
-    conversation = invitation.conversation
-    member, _ = ConversationMember.objects.update_or_create(
+def _lock_group_invitation(request, invitation_id):
+    conversation_id = GroupInvitation.objects.filter(pk=invitation_id).values_list(
+        'conversation_id', flat=True,
+    ).first()
+    conversation = _lock_group_for_write(request, conversation_id)
+    if conversation is None or conversation.status != Conversation.Status.ACTIVE:
+        return None, None
+    invitation = GroupInvitation.objects.select_for_update().filter(
+        pk=invitation_id, conversation=conversation,
+    ).first()
+    return conversation, invitation
+
+
+def _activate_group_invitation(conversation, invitation, actor_id):
+    invitation.status = GroupInvitation.Status.ACCEPTED
+    invitation.responded_at = timezone.now()
+    invitation.save(update_fields=["status", "responded_at", "updated_at"])
+    activate_group_member(conversation, invitation.invitee_id, actor_id)
+
+
+def activate_group_member(conversation, user_id, actor_id):
+    """Activate a member while holding the conversation row lock."""
+    if _get_active_member(conversation.pk, user_id):
+        return False
+    ConversationMember.objects.update_or_create(
         conversation=conversation,
-        user=invitation.invitee,
+        user_id=user_id,
         defaults={
             "role": ConversationMember.Role.MEMBER,
             "status": ConversationMember.Status.ACTIVE,
             "left_at": None,
         },
     )
-    invitation.status = GroupInvitation.Status.ACCEPTED
-    invitation.responded_at = timezone.now()
-    invitation.save(update_fields=["status", "responded_at", "updated_at"])
-    conversation.membership_version = F('membership_version') + 1
-    conversation.save(update_fields=['membership_version', 'updated_at'])
-    conversation.refresh_from_db(fields=['membership_version'])
-    _broadcast_member_change(
-        group_id=conversation.pk,
-        change='member_added',
-        actor_id=actor.pk,
-        affected_user_id=member.user_id,
-        membership_version=conversation.membership_version,
-    )
-    return member
+    _publish_group_membership_change(conversation, actor_id, 'member_added', user_id)
+    return True
 
 
 def _group_invitation_push_payload(invitation):
@@ -1703,10 +1659,9 @@ def _group_invitation_push_payload(invitation):
 
 @login_required(login_url='login')
 @require_POST
+@_group_write
 def group_invitation_approve_view(request, invitation_id):
-    invitation = GroupInvitation.objects.select_related(
-        "conversation", "invitee", "inviter",
-    ).filter(pk=invitation_id).first()
+    conversation, invitation = _lock_group_invitation(request, invitation_id)
     if not invitation:
         return JsonResponse({"error": "Invitation not found."}, status=404)
     actor = _get_member(invitation.conversation_id, request.user)
@@ -1721,19 +1676,20 @@ def group_invitation_approve_view(request, invitation_id):
     invitation.reviewed_at = timezone.now()
     invitation.save(update_fields=["status", "reviewed_by", "reviewed_at", "updated_at"])
 
-    # Notify the invitee via WebSocket
-    channel_layer = get_channel_layer()
-    async_to_sync(ChatConsumer.broadcast_group_invitation)(
-        channel_layer, _group_invitation_push_payload(invitation), invitation.invitee_id,
-    )
+    invitation.conversation = conversation
+    payload = _group_invitation_push_payload(invitation)
+    transaction.on_commit(lambda: async_to_sync(ChatConsumer.broadcast_group_invitation)(
+        get_channel_layer(), payload, invitation.invitee_id,
+    ), robust=True)
 
     return JsonResponse({"status": invitation.status, "invitation_id": invitation.id})
 
 
 @login_required(login_url='login')
 @require_POST
+@_group_write
 def group_invitation_reject_view(request, invitation_id):
-    invitation = GroupInvitation.objects.select_related("conversation").filter(pk=invitation_id).first()
+    _, invitation = _lock_group_invitation(request, invitation_id)
     if not invitation:
         return JsonResponse({"error": "Invitation not found."}, status=404)
     actor = _get_member(invitation.conversation_id, request.user)
@@ -1758,30 +1714,70 @@ def group_invitation_reject_view(request, invitation_id):
 
 @login_required(login_url='login')
 @require_POST
+@_group_write
 def group_invitation_accept_view(request, invitation_id):
-    invitation = GroupInvitation.objects.select_related("conversation", "invitee").filter(pk=invitation_id).first()
+    conversation, invitation = _lock_group_invitation(request, invitation_id)
     if not invitation:
         return JsonResponse({"error": "Invitation not found."}, status=404)
     if invitation.invitee_id != request.user.pk:
         return JsonResponse({"error": "Only the invited user can accept this invitation."}, status=403)
     if invitation.status != GroupInvitation.Status.PENDING_INVITEE:
         return JsonResponse({"error": "Invitation is not ready for invitee approval."}, status=409)
-    member = _activate_group_invitation(invitation, request.user)
+    _activate_group_invitation(conversation, invitation, request.user.pk)
     return JsonResponse({
         "status": invitation.status,
         "invitation_id": invitation.id,
         "group_id": invitation.conversation_id,
-        "user_id": member.user_id,
+        "user_id": invitation.invitee_id,
     })
 
 
+def _lock_group(conversation_id):
+    return Conversation.objects.select_for_update().filter(
+        pk=conversation_id, type=Conversation.Type.GROUP,
+    ).first()
+
+
+def _lock_group_for_write(request, conversation_id, *, affected_user_ids=()):
+    conversation = _lock_group(conversation_id)
+    if conversation is not None:
+        messaging.check_locked_actor(
+            request.user.pk, request_session(request), affected_user_ids=affected_user_ids,
+        )
+    return conversation
+
+
+def _commit_group_membership_change(conversation, actor_id, member, change, *,
+                                    status=ConversationMember.Status.REMOVED):
+    """Persist a change while holding the conversation row lock."""
+    if member is not None:
+        member.status = status
+        member.left_at = timezone.now()
+        member.save(update_fields=['status', 'left_at'])
+    affected_id = member.user_id if member and change != 'group_dissolved' else None
+    _publish_group_membership_change(conversation, actor_id, change, affected_id)
+
+
+def _publish_group_membership_change(conversation, actor_id, change, affected_id):
+    conversation.membership_version += 1
+    conversation.save(update_fields=['status', 'membership_version', 'updated_at'])
+    group_id, version = conversation.pk, conversation.membership_version
+    transaction.on_commit(
+        lambda: _broadcast_member_change(group_id, change, actor_id, affected_id, version), robust=True,
+    )
+
+
 @login_required(login_url='login')
+@_group_write
 def remove_member_view(request, conversation_id):
     """Remove a member from a group. Owner / admin only.
     Only the owner can remove admins; admins can only remove regular members."""
     if request.method != "POST":
         return JsonResponse({"error": "Method not allowed."}, status=405)
 
+    conversation = _lock_group_for_write(request, conversation_id)
+    if conversation is None:
+        return JsonResponse({"error": "You are not an active member of this group."}, status=403)
     actor = _get_member(conversation_id, request.user)
     if not actor or actor.status != ConversationMember.Status.ACTIVE:
         return JsonResponse({"error": "You are not an active member of this group."}, status=403)
@@ -1804,80 +1800,49 @@ def remove_member_view(request, conversation_id):
     if target_member.role == ConversationMember.Role.ADMIN and actor.role != ConversationMember.Role.OWNER:
         return JsonResponse({"error": "Only the group owner can remove admins."}, status=403)
 
-    target_member.status = ConversationMember.Status.REMOVED
-    target_member.left_at = timezone.now()
-    target_member.save(update_fields=["status", "left_at"])
-
-    try:
-        conversation = Conversation.objects.get(
-            id=conversation_id, type=Conversation.Type.GROUP
-        )
-    except Conversation.DoesNotExist:
-        return JsonResponse({"error": "Group not found."}, status=404)
-    conversation.membership_version = F('membership_version') + 1
-    conversation.save(update_fields=['membership_version', 'updated_at'])
-    conversation.refresh_from_db(fields=['membership_version'])
-    _broadcast_member_change(
-        group_id=conversation.pk,
-        change='member_removed',
-        actor_id=request.user.pk,
-        affected_user_id=user_id,
-        membership_version=conversation.membership_version,
-    )
+    if target_member.status == ConversationMember.Status.ACTIVE:
+        _commit_group_membership_change(conversation, request.user.pk, target_member, 'member_removed')
 
     return JsonResponse({"status": "ok", "user_id": user_id})
 
 
 @login_required(login_url='login')
+@_group_write
 def disband_group_view(request, conversation_id):
     """Disband a group. Owner only."""
     if request.method != "POST":
         return JsonResponse({"error": "Method not allowed."}, status=405)
 
+    conversation = _lock_group_for_write(request, conversation_id)
+    if conversation is None:
+        return JsonResponse({"error": "Group not found."}, status=404)
     member = _get_member(conversation_id, request.user)
     if not member or member.status != ConversationMember.Status.ACTIVE:
         return JsonResponse({"error": "Not an active member of this group."}, status=403)
     if member.role != ConversationMember.Role.OWNER:
         return JsonResponse({"error": "Only the group owner can disband the group."}, status=403)
 
-    try:
-        conversation = Conversation.objects.get(
-            id=conversation_id, type=Conversation.Type.GROUP, status=Conversation.Status.ACTIVE,
-        )
-    except Conversation.DoesNotExist:
+    if conversation.status != Conversation.Status.ACTIVE:
         return JsonResponse({"error": "Group not found or not active."}, status=404)
-
     conversation.status = Conversation.Status.DELETED
-    conversation.membership_version = F('membership_version') + 1
-    conversation.save(update_fields=["status", "membership_version", "updated_at"])
-    conversation.refresh_from_db(fields=['membership_version'])
-    _broadcast_member_change(
-        group_id=conversation.pk,
-        change='group_dissolved',
-        actor_id=request.user.pk,
-        affected_user_id=None,
-        membership_version=conversation.membership_version,
-    )
+    _commit_group_membership_change(conversation, request.user.pk, None, 'group_dissolved')
 
     return JsonResponse({"status": "ok"})
 
 
 @login_required(login_url='login')
+@_group_write
 def leave_group_view(request, conversation_id):
     """Leave a group. Any active member can leave."""
     if request.method != "POST":
         return JsonResponse({"error": "Method not allowed."}, status=405)
 
+    conversation = _lock_group_for_write(request, conversation_id)
+    if conversation is None:
+        return JsonResponse({"error": "Group not found."}, status=404)
     member = _get_member(conversation_id, request.user)
     if not member or member.status != ConversationMember.Status.ACTIVE:
         return JsonResponse({"error": "You are not a member of this group."}, status=403)
-
-    try:
-        conversation = Conversation.objects.get(
-            id=conversation_id, type=Conversation.Type.GROUP
-        )
-    except Conversation.DoesNotExist:
-        return JsonResponse({"error": "Group not found."}, status=404)
 
     # If owner and has other members, require transfer first
     if member.role == ConversationMember.Role.OWNER:
@@ -1892,32 +1857,10 @@ def leave_group_view(request, conversation_id):
             )
         # Owner is the only member - disband instead
         conversation.status = Conversation.Status.DELETED
-        conversation.membership_version = F('membership_version') + 1
-        conversation.save(update_fields=["status", "membership_version", "updated_at"])
-        conversation.refresh_from_db(fields=['membership_version'])
-        _broadcast_member_change(
-            group_id=conversation.pk,
-            change='group_dissolved',
-            actor_id=request.user.pk,
-            affected_user_id=None,
-            membership_version=conversation.membership_version,
-        )
+        _commit_group_membership_change(conversation, request.user.pk, member, 'group_dissolved')
         return JsonResponse({"status": "ok", "group_dissolved": True})
 
-    member.status = ConversationMember.Status.LEFT
-    member.left_at = timezone.now()
-    member.save(update_fields=["status", "left_at"])
-
-    conversation.membership_version = F('membership_version') + 1
-    conversation.save(update_fields=['membership_version', 'updated_at'])
-    conversation.refresh_from_db(fields=['membership_version'])
-    _broadcast_member_change(
-        group_id=conversation.pk,
-        change='member_left',
-        actor_id=request.user.pk,
-        affected_user_id=request.user.pk,
-        membership_version=conversation.membership_version,
-    )
+    _commit_group_membership_change(conversation, request.user.pk, member, 'member_left')
 
     return JsonResponse({"status": "ok"})
 
@@ -2001,6 +1944,7 @@ def group_messages_view(request, conversation_id):
     paginator = Paginator(recipient_queryset, per_page)
     page_obj = paginator.get_page(page_number)
 
+    device_id = _request_device_id(request)
     messages_data = [
         {
             "id": r.group_message.id,
@@ -2013,12 +1957,15 @@ def group_messages_view(request, conversation_id):
             "sender_avatar_color": _avatar_color(_display_name(r.group_message.sender)),
             "sender_avatar_url": _avatar_url(request, r.group_message.sender),
             "message_type": r.group_message.message_type,
-            **messaging.group_recipient_envelope(r, request.user.pk),
+            **messaging.group_recipient_envelope(r, request.user.pk, device_id),
             "reply_to_message_id": r.group_message.reply_to_message_id,
             "membership_version": r.membership_version or 0,
-            "file_id": r.group_message.file_id_id,
+            "file_id": (
+                r.group_message.body_file_id if r.group_message.algorithm == V3_MESSAGE_ALGORITHM
+                else r.group_message.file_id_id
+            ),
             "file": (
-                _build_file_sub_object(r.group_message.file_id, request.user.pk)
+                _build_file_sub_object(r.group_message.file_id, request.user.pk, device_id=device_id)
                 if r.group_message.file_id_id else None
             ),
             "status": r.status,
@@ -2090,8 +2037,9 @@ def conversation_messages_view(request, conversation_id):
     paginator = Paginator(queryset, per_page)
     page_obj = paginator.get_page(page_number)
 
+    device_id = _request_device_id(request)
     messages_data = [
-        _private_message_payload_for_viewer(msg, request.user.pk, request=request)
+        _private_message_payload_for_viewer(msg, request.user.pk, request=request, device_id=device_id)
         for msg in page_obj
     ]
 
@@ -2241,35 +2189,20 @@ def send_private_message_view(request, conversation_id):
     # Receiver existence/activity, self-send and block rules live in the
     # messaging service now (single source for HTTP and WS, T32 review fix).
     try:
-        result = messaging.send_private_message(request.user.pk, data)
-    except PayloadError as error:
-        return JsonResponse(
-            {'error': error.code, 'detail': error.message},
-            status=get_error(error.code).http_status,
+        result = messaging.send_private_message(
+            request.user.pk, data, session=request_session(request), on_created=_push_http_message,
         )
+    except PayloadError as error:
+        return _message_payload_error(error)
     except OperationalError:
         return JsonResponse(
             {'error': 'storage_unavailable', 'detail': 'Database is busy. Please retry shortly.'},
             status=get_error('storage_unavailable').http_status,
         )
 
-    # T36/R-03/R-04: same projection rules as the WebSocket path — the
-    # receiver gets their own viewer-serialized copy of NEW messages only,
-    # the sender gets the sender-view response plus created/replayed.
-    if result.created:
-        receiver_message = ChatConsumer.serialize_private_message_by_id(
-            result.message.pk,
-            viewer_id=result.message.receiver_id,
-        )
-        channel_layer = get_channel_layer()
-        async_to_sync(channel_layer.group_send)(
-            ChatConsumer.user_group(result.message.receiver_id),
-            {'type': 'message.single.new', 'data': receiver_message},
-        )
-
     sender_message = ChatConsumer.serialize_private_message_by_id(
         result.message.pk,
-        viewer_id=request.user.pk,
+        viewer_id=request.user.pk, device_id=_request_device_id(request),
     )
     sender_message['created'] = result.created
     return JsonResponse(sender_message, status=201 if result.created else 200)
@@ -2288,12 +2221,11 @@ def send_group_message_view(request, conversation_id):
     data['group_id'] = conversation_id
 
     try:
-        result = messaging.send_group_message(request.user.pk, data)
-    except PayloadError as error:
-        return JsonResponse(
-            {'error': error.code, 'detail': error.message},
-            status=get_error(error.code).http_status,
+        result = messaging.send_group_message(
+            request.user.pk, data, session=request_session(request), on_created=_push_http_message,
         )
+    except PayloadError as error:
+        return _message_payload_error(error)
     except OperationalError:
         return JsonResponse(
             {'error': 'storage_unavailable', 'detail': 'Database is busy. Please retry shortly.'},
@@ -2310,17 +2242,11 @@ def send_group_message_view(request, conversation_id):
         'created': result.created,
     }
 
-    if result.created:
-        channel_layer = get_channel_layer()
-        for recipient_data in ChatConsumer._build_recipients_payload(result.message, conversation=None):
-            if not _should_push_http_group_copy(
-                recipient_data['receiver_id'], request.user.pk, recipient_data['algorithm'],
-            ):
-                continue
-            async_to_sync(channel_layer.group_send)(
-                ChatConsumer.user_group(recipient_data['receiver_id']),
-                {'type': 'message.group.new', 'data': recipient_data},
-            )
+    if result.message.algorithm == V3_MESSAGE_ALGORITHM:
+        accepted.update(ChatConsumer.serialize_group_recipient(
+            result.message.recipients.get(receiver=request.user), viewer_id=request.user.pk,
+            device_id=_request_device_id(request),
+        ))
 
     return JsonResponse(accepted, status=201 if result.created else 200)
 
@@ -2754,6 +2680,7 @@ def blocked_users_list_view(request):
 
 
 @login_required(login_url='login')
+@_group_write
 def block_user_view(request):
     """Block a user. Also removes any existing Contact relationship."""
     if request.method != 'POST':
@@ -2772,39 +2699,31 @@ def block_user_view(request):
     if target == request.user:
         return JsonResponse({'error': 'Cannot block yourself.'}, status=400)
 
-    # Create block if not exists
-    block_entry, created = BlockedUser.objects.get_or_create(
-        blocker=request.user,
-        blocked=target,
-    )
+    # Acquire shared group rows in a stable order before changing memberships.
+    admin_groups = ConversationMember.objects.filter(
+        user=request.user, status=ConversationMember.Status.ACTIVE,
+        role__in=(ConversationMember.Role.OWNER, ConversationMember.Role.ADMIN),
+    ).values('conversation_id')
+    groups = list(Conversation.objects.select_for_update().filter(
+        type=Conversation.Type.GROUP, pk__in=admin_groups,
+    ).order_by('pk'))
 
-    # Remove any existing Contact in either direction
+    messaging.check_locked_actor(request.user.pk, request_session(request), affected_user_ids=(target.pk,))
+
+    _, created = BlockedUser.objects.get_or_create(blocker=request.user, blocked=target)
     Contact.objects.filter(
         (Q(user=request.user) & Q(contact=target))
         | (Q(user=target) & Q(contact=request.user)),
     ).delete()
 
-    # Only remove the blocked user from shared groups where the current
-    # user is an OWNER or ADMIN.  Cannot remove a group OWNER.  Regular
-    # members blocking each other does NOT affect group membership.
-    my_admin_groups = ConversationMember.objects.filter(
-        user=request.user,
-        status=ConversationMember.Status.ACTIVE,
-        conversation__type=Conversation.Type.GROUP,
-        role__in=(ConversationMember.Role.OWNER, ConversationMember.Role.ADMIN),
-    ).values_list('conversation_id', flat=True)
-
-    if my_admin_groups:
-        shared_memberships = ConversationMember.objects.filter(
-            user=target,
-            conversation_id__in=my_admin_groups,
-            status=ConversationMember.Status.ACTIVE,
-        ).exclude(role=ConversationMember.Role.OWNER)
-
-        for membership in shared_memberships:
-            membership.status = ConversationMember.Status.REMOVED
-            membership.left_at = timezone.now()
-            membership.save(update_fields=['status', 'left_at'])
+    for conversation in groups:
+        actor = _get_member(conversation.pk, request.user)
+        membership = _get_member(conversation.pk, target)
+        if (actor and actor.status == ConversationMember.Status.ACTIVE
+                and actor.role in (ConversationMember.Role.OWNER, ConversationMember.Role.ADMIN)
+                and membership and membership.status == ConversationMember.Status.ACTIVE
+                and membership.role != ConversationMember.Role.OWNER):
+            _commit_group_membership_change(conversation, request.user.pk, membership, 'member_removed')
 
     return JsonResponse({
         'status': 'ok',
@@ -3030,34 +2949,18 @@ def search_unified_view(request):
 
 # ──── T37: Advanced group management ──────────────────────────────────────────────────────────────────────
 
-def _require_admin(conversation_id, user):
-    """Return (member, conversation) if user is admin/owner, else (None, error_response)."""
-    member = _get_member(conversation_id, user)
-    if not member or member.status != ConversationMember.Status.ACTIVE:
-        return None, JsonResponse({'error': 'Not a member.'}, status=403)
-    if member.role not in (ConversationMember.Role.OWNER, ConversationMember.Role.ADMIN):
-        return None, JsonResponse({'error': 'Admin permission required.'}, status=403)
-    try:
-        conv = Conversation.objects.get(id=conversation_id, type=Conversation.Type.GROUP)
-    except Conversation.DoesNotExist:
-        return None, JsonResponse({'error': 'Group not found.'}, status=404)
-    return (member, conv), None
-
-
 @login_required(login_url='login')
 @require_POST
+@_group_write
 def group_promote_view(request, conversation_id, user_id):
     """Promote a member to admin. Owner only."""
+    conv = _lock_group_for_write(request, conversation_id)
     member = _get_member(conversation_id, request.user)
     if not member or member.status != ConversationMember.Status.ACTIVE:
         return JsonResponse({'error': 'Not an active member of this group.'}, status=403)
     if member.role != ConversationMember.Role.OWNER:
         return JsonResponse({'error': 'Only the group owner can set admins.'}, status=403)
-    try:
-        conv = Conversation.objects.get(
-            id=conversation_id, type=Conversation.Type.GROUP, status=Conversation.Status.ACTIVE,
-        )
-    except Conversation.DoesNotExist:
+    if conv is None or conv.status != Conversation.Status.ACTIVE:
         return JsonResponse({'error': 'Group not found or not active.'}, status=404)
     target = _get_member(conversation_id, user_id)
     if not target or target.status != ConversationMember.Status.ACTIVE:
@@ -3066,25 +2969,23 @@ def group_promote_view(request, conversation_id, user_id):
         return JsonResponse({'error': 'Already an admin or owner.'}, status=409)
     target.role = ConversationMember.Role.ADMIN
     target.save(update_fields=['role'])
-    conv.membership_version = F('membership_version') + 1
+    conv.membership_version += 1
     conv.save(update_fields=['membership_version', 'updated_at'])
     return JsonResponse({'status': 'ok', 'user_id': user_id, 'role': 'admin'})
 
 
 @login_required(login_url='login')
 @require_POST
+@_group_write
 def group_demote_view(request, conversation_id, user_id):
     """Demote an admin to member. Owner only."""
+    conv = _lock_group_for_write(request, conversation_id)
     member = _get_member(conversation_id, request.user)
     if not member or member.status != ConversationMember.Status.ACTIVE:
         return JsonResponse({'error': 'Not an active member of this group.'}, status=403)
     if member.role != ConversationMember.Role.OWNER:
         return JsonResponse({'error': 'Only the owner can demote admins.'}, status=403)
-    try:
-        conv = Conversation.objects.get(
-            id=conversation_id, type=Conversation.Type.GROUP, status=Conversation.Status.ACTIVE,
-        )
-    except Conversation.DoesNotExist:
+    if conv is None or conv.status != Conversation.Status.ACTIVE:
         return JsonResponse({'error': 'Group not found or not active.'}, status=404)
     target = _get_member(conversation_id, user_id)
     if not target or target.status != ConversationMember.Status.ACTIVE:
@@ -3093,26 +2994,24 @@ def group_demote_view(request, conversation_id, user_id):
         return JsonResponse({'error': 'Target is not an admin.'}, status=409)
     target.role = ConversationMember.Role.MEMBER
     target.save(update_fields=['role'])
-    conv.membership_version = F('membership_version') + 1
+    conv.membership_version += 1
     conv.save(update_fields=['membership_version', 'updated_at'])
     return JsonResponse({'status': 'ok', 'user_id': user_id, 'role': 'member'})
 
 
 @login_required(login_url='login')
+@_group_write
 def group_transfer_view(request, conversation_id):
     """Transfer ownership to another member. Owner only."""
     if request.method != 'POST':
         return JsonResponse({'error': 'Method not allowed.'}, status=405)
+    conv = _lock_group_for_write(request, conversation_id)
     member = _get_member(conversation_id, request.user)
     if not member or member.status != ConversationMember.Status.ACTIVE:
         return JsonResponse({'error': 'Not an active member of this group.'}, status=403)
     if member.role != ConversationMember.Role.OWNER:
         return JsonResponse({'error': 'Only the owner can transfer ownership.'}, status=403)
-    try:
-        conv = Conversation.objects.get(
-            id=conversation_id, type=Conversation.Type.GROUP, status=Conversation.Status.ACTIVE,
-        )
-    except Conversation.DoesNotExist:
+    if conv is None or conv.status != Conversation.Status.ACTIVE:
         return JsonResponse({'error': 'Group not found or not active.'}, status=404)
     data = _json_body(request)
     new_owner_id = data.get('user_id')
@@ -3127,22 +3026,26 @@ def group_transfer_view(request, conversation_id):
     member.save(update_fields=['role'])
     target.role = ConversationMember.Role.OWNER
     target.save(update_fields=['role'])
-    conv.membership_version = F('membership_version') + 1
+    conv.membership_version += 1
     conv.save(update_fields=['membership_version', 'updated_at'])
     return JsonResponse({'status': 'ok', 'new_owner_id': new_owner_id})
 
 
 @login_required(login_url='login')
+@_group_write
 def group_announcement_view(request, conversation_id):
     """GET: get active announcement (all members).
     POST: create/replace (admin+). DELETE: remove (admin+)."""
+    if request.method not in ('GET', 'POST', 'DELETE'):
+        return JsonResponse({'error': 'Method not allowed.'}, status=405)
+    if request.method == 'GET':
+        conv = Conversation.objects.filter(pk=conversation_id, type=Conversation.Type.GROUP).first()
+    else:
+        conv = _lock_group_for_write(request, conversation_id)
     member = _get_member(conversation_id, request.user)
     if not member or member.status != ConversationMember.Status.ACTIVE:
         return JsonResponse({'error': 'Not a member.'}, status=403)
-
-    try:
-        conv = Conversation.objects.get(id=conversation_id, type=Conversation.Type.GROUP)
-    except Conversation.DoesNotExist:
+    if conv is None:
         return JsonResponse({'error': 'Group not found.'}, status=404)
 
     # GET allowed for any active member; mutation methods require admin+
@@ -3180,30 +3083,33 @@ def group_announcement_view(request, conversation_id):
                 'created_at': ann.created_at.isoformat(),
             },
         }, status=201)
-    elif request.method == 'DELETE':
-        GroupAnnouncement.objects.filter(conversation=conv, is_active=True).update(is_active=False)
-        return JsonResponse({'status': 'ok'})
-    return JsonResponse({'error': 'Method not allowed.'}, status=405)
+    GroupAnnouncement.objects.filter(conversation=conv, is_active=True).update(is_active=False)
+    return JsonResponse({'status': 'ok'})
 
 
 @login_required(login_url='login')
+@_group_write
 def group_mute_view(request, conversation_id):
     """Mute a group (prevent non-admin sends). Owner/admin only."""
-    result, err = _require_admin(conversation_id, request.user)
-    if err:
-        return err
-    _, conv = result
+    if request.method not in ('POST', 'DELETE'):
+        return JsonResponse({'error': 'Method not allowed.'}, status=405)
+    conv = _lock_group_for_write(request, conversation_id)
+    member = _get_member(conversation_id, request.user)
+    if not member or member.status != ConversationMember.Status.ACTIVE:
+        return JsonResponse({'error': 'Not a member.'}, status=403)
+    if member.role not in (ConversationMember.Role.OWNER, ConversationMember.Role.ADMIN):
+        return JsonResponse({'error': 'Admin permission required.'}, status=403)
+    if conv is None:
+        return JsonResponse({'error': 'Group not found.'}, status=404)
     if request.method == 'POST':
         data = _json_body(request)
         mins = _parse_int(data.get('duration_minutes'), 60, min_value=1, max_value=10080)
         conv.muted_until = timezone.now() + timezone.timedelta(minutes=mins)
         conv.save(update_fields=['muted_until'])
         return JsonResponse({'status': 'ok', 'muted_until': conv.muted_until.isoformat()})
-    elif request.method == 'DELETE':
-        conv.muted_until = None
-        conv.save(update_fields=['muted_until'])
-        return JsonResponse({'status': 'ok'})
-    return JsonResponse({'error': 'Method not allowed.'}, status=405)
+    conv.muted_until = None
+    conv.save(update_fields=['muted_until'])
+    return JsonResponse({'status': 'ok'})
 
 
 @login_required(login_url='login')
@@ -3856,6 +3762,7 @@ def conversation_sync_view(request, conversation_id):
         }
 
     items = []
+    device_id = _request_device_id(request)
     for event in events:
         visible_item = visible.get(event.message_id)
         if visible_item is None:
@@ -3863,9 +3770,9 @@ def conversation_sync_view(request, conversation_id):
             # or (group) not distributed to this member
             continue
         if conversation.type == Conversation.Type.SINGLE:
-            payload = ChatConsumer.serialize_private_message(visible_item, viewer_id=request.user.pk)
+            payload = ChatConsumer.serialize_private_message(visible_item, viewer_id=request.user.pk, device_id=device_id)
         else:
-            payload = ChatConsumer.serialize_group_recipient(visible_item, viewer_id=request.user.pk)
+            payload = ChatConsumer.serialize_group_recipient(visible_item, viewer_id=request.user.pk, device_id=device_id)
         items.append({
             'sequence': event.sequence,
             'kind': event.kind,
@@ -3955,11 +3862,9 @@ def send_file_message_view(request, file_id):
     if not client_message_id or len(client_message_id) > 64:
         return JsonResponse({'error': 'invalid_file_metadata', 'detail': 'client_message_id is required (max 64 chars).'}, status=400)
     reply_to_message_id = data.get('reply_to_message_id')
-    if reply_to_message_id in ('', None):
-        reply_to_message_id = None
-    else:
+    if data.get('algorithm') != V3_MESSAGE_ALGORITHM:
         try:
-            reply_to_message_id = int(reply_to_message_id)
+            reply_to_message_id = None if reply_to_message_id in ('', None) else int(reply_to_message_id)
         except (TypeError, ValueError):
             return JsonResponse({'error': 'invalid_file_metadata', 'detail': 'reply_to_message_id must be an integer.'}, status=400)
 
@@ -3982,40 +3887,18 @@ def send_file_message_view(request, file_id):
         try:
             result = messaging.send_private_message(
                 request.user.pk, payload,
+                session=request_session(request),
                 enforce_file_conversation=False,
+                on_created=partial(_push_http_message, file=ef),
             )
         except PayloadError as error:
-            return JsonResponse(
-                {'error': error.code, 'detail': error.message},
-                status=get_error(error.code).http_status,
-            )
+            return _message_payload_error(error)
         except OperationalError:
             return JsonResponse(
                 {'error': 'storage_unavailable', 'detail': 'Database is busy. Please retry shortly.'},
                 status=get_error('storage_unavailable').http_status,
             )
         message = result.message
-
-        if result.created:
-            receiver_serialized = _serialize_file_private_message(
-                message,
-                _build_file_sub_object(ef, message.receiver_id),
-                viewer_id=message.receiver_id,
-            )
-            sender_serialized = _serialize_file_private_message(
-                message,
-                _build_file_sub_object(ef, request.user.pk),
-                viewer_id=request.user.pk,
-            )
-            channel_layer = get_channel_layer()
-            async_to_sync(channel_layer.group_send)(
-                ChatConsumer.user_group(message.receiver_id),
-                {'type': 'message.single.new', 'data': receiver_serialized},
-            )
-            async_to_sync(channel_layer.group_send)(
-                ChatConsumer.user_group(request.user.pk),
-                {'type': 'message.single.new', 'data': sender_serialized},
-            )
 
         return JsonResponse({
             'file_id': ef.id,
@@ -4034,30 +3917,18 @@ def send_file_message_view(request, file_id):
         try:
             result = messaging.send_group_message(
                 request.user.pk, payload,
+                session=request_session(request),
                 enforce_file_conversation=False,
+                on_created=partial(_push_http_message, file=ef),
             )
         except PayloadError as error:
-            return JsonResponse(
-                {'error': error.code, 'detail': error.message},
-                status=get_error(error.code).http_status,
-            )
+            return _message_payload_error(error)
         except OperationalError:
             return JsonResponse(
                 {'error': 'storage_unavailable', 'detail': 'Database is busy. Please retry shortly.'},
                 status=get_error('storage_unavailable').http_status,
             )
         group_msg = result.message
-
-        if result.created:
-            # Legacy uploads render the sender's attachment card from this event.
-            channel_layer = get_channel_layer()
-            for recipient in GroupMessageRecipient.objects.filter(group_message=group_msg):
-                file_obj = _build_file_sub_object(ef, recipient.receiver_id)
-                recipient_data = _serialize_file_group_recipient(group_msg, recipient, file_obj)
-                async_to_sync(channel_layer.group_send)(
-                    ChatConsumer.user_group(recipient.receiver_id),
-                    {'type': 'message.group.new', 'data': recipient_data},
-                )
 
         return JsonResponse({
             'file_id': ef.id,
@@ -4068,7 +3939,7 @@ def send_file_message_view(request, file_id):
         }, status=201 if result.created else 200)
 
 
-def _build_file_sub_object(ef, holder_id):
+def _build_file_sub_object(ef, holder_id, *, device_id=None):
     """Build the ``file`` sub-object for WebSocket / API responses."""
     file_obj = {
         'file_id': ef.id,
@@ -4081,14 +3952,15 @@ def _build_file_sub_object(ef, holder_id):
         'metadata_nonce': ef.metadata_nonce,
         'metadata_auth_tag': ef.metadata_auth_tag,
         'ciphertext_sha256': ef.ciphertext_sha256,
+        'file_metadata_digest': messaging.file_metadata_digest(ef),
     }
-    key = messaging.file_key_envelope(ef, holder_id)
+    key = messaging.file_key_envelope(ef, holder_id, device_id)
     if key:
         file_obj['file_key'] = key
     return file_obj
 
 
-def _private_message_payload_for_viewer(message, viewer_id, request=None, file_obj_marker=None):
+def _private_message_payload_for_viewer(message, viewer_id, request=None, file_obj_marker=None, *, device_id=None):
     """Serialize a private message using the copy decryptable by viewer_id."""
     use_sender_copy = (
         int(viewer_id) == message.sender_id
@@ -4101,7 +3973,7 @@ def _private_message_payload_for_viewer(message, viewer_id, request=None, file_o
         if file_obj_marker is not None:
             file_obj = file_obj_marker
         else:
-            file_obj = _build_file_sub_object(message.file_id, viewer_id)
+            file_obj = _build_file_sub_object(message.file_id, viewer_id, device_id=device_id)
     payload = {
         "id": message.id,
         "message_id": message.id,
@@ -4127,6 +3999,8 @@ def _private_message_payload_for_viewer(message, viewer_id, request=None, file_o
         "recalled_at": message.recalled_at.isoformat() if message.recalled_at else None,
         "created_at": message.created_at.isoformat(),
     }
+    if message.algorithm == V3_MESSAGE_ALGORITHM:
+        payload.update(messaging.v3_message_envelope(message, viewer_id, device_id))
     if request is not None:
         payload.update({
             "sender_initials": _initials(_display_name(message.sender)),
@@ -4186,12 +4060,34 @@ def get_file_metadata_view(request, file_id):
         return JsonResponse({'error': 'file_unavailable'}, status=410)
 
     chunks = EncryptedFileChunk.objects.filter(file=ef).order_by('chunk_index')
-    file_key = messaging.file_key_envelope(ef, request.user.pk)
+    file_key = messaging.file_key_envelope(ef, request.user.pk, _request_device_id(request))
     if not file_key:
         return JsonResponse({'error': 'file_forbidden', 'detail': 'No file key for this user.'}, status=403)
 
+    original_sender_key_version = None
+    if any(
+        wrap['algorithm'] == messaging.private_message_algorithm and
+        wrap['sender_id'] == ef.owner_id and not wrap.get('sender_key_version') and
+        not wrap.get('sender_ephemeral_public_key')
+        for wrap in (file_key, *file_key.get('recipient_copies', []))
+    ):
+        original_messages = (
+            ef.group_messages if ef.conversation.type == Conversation.Type.GROUP else ef.private_messages
+        )
+        original = original_messages.filter(
+            conversation_id=ef.conversation_id, sender_id=ef.owner_id,
+        ).order_by('pk').first()
+        if isinstance(original, GroupMessage):
+            original_sender_key_version = original.recipients.filter(sender_key_version__gt=0).values_list(
+                'sender_key_version', flat=True,
+            ).first()
+        elif original is not None:
+            original_sender_key_version = original.sender_key_version
+
     return JsonResponse({
         'file_id': ef.id,
+        'owner_id': ef.owner_id,
+        'original_sender_key_version': original_sender_key_version,
         'client_file_id': ef.client_file_id,
         'conversation_id': ef.conversation_id,
         'message_kind': ef.message_kind,
@@ -4203,6 +4099,8 @@ def get_file_metadata_view(request, file_id):
         'encrypted_metadata': ef.encrypted_metadata,
         'metadata_nonce': ef.metadata_nonce,
         'metadata_auth_tag': ef.metadata_auth_tag,
+        'ciphertext_sha256': ef.ciphertext_sha256,
+        'file_metadata_digest': messaging.file_metadata_digest(ef),
         'encrypted_file_key': file_key,
         'chunks': [
             {

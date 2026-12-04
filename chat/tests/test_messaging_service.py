@@ -21,6 +21,8 @@ from django.db import connection
 from django.test import Client, TestCase, TransactionTestCase
 
 from accounts.models import UserPublicKey
+from accounts.e2ee_access import SessionContext
+from chat.tests.fixtures import register_test_message_keys
 from chat.consumers import ChatConsumer
 from chat.models import (
     Conversation, ConversationMember, EncryptedFile, EncryptedFileKey, EncryptedMessage, GroupMessageRecipient,
@@ -68,6 +70,7 @@ class IdempotencyTestBase(TestCase):
     def setUpTestData(cls):
         users = [get_user_model().objects.create_user(f"proto{i}", password="pass1234") for i in range(3)]
         cls.alice, cls.bob, cls.carol = users
+        register_test_message_keys(cls.alice)
         cls.conv_ab = Conversation.objects.create(type=Conversation.Type.SINGLE, created_by=cls.alice)
         ConversationMember.objects.create(conversation=cls.conv_ab, user=cls.alice)
         ConversationMember.objects.create(conversation=cls.conv_ab, user=cls.bob)
@@ -108,7 +111,7 @@ class IdempotencyTestBase(TestCase):
 class PrivateHttpIdempotencyTests(IdempotencyTestBase):
     def test_authenticated_attachment_accepts_file_keys_on_private_http_send(self):
         for user in (self.alice, self.bob):
-            UserPublicKey.objects.create(user=user, key_version=1)
+            UserPublicKey.objects.get_or_create(user=user, key_version=1)
         file = EncryptedFile.objects.create(
             owner=self.alice, conversation=self.conv_ab, message_kind="file", status=EncryptedFile.Status.AVAILABLE,
             client_file_id="standard-private-file", total_size_bytes=32, chunk_count=1,
@@ -156,7 +159,7 @@ class PrivateHttpIdempotencyTests(IdempotencyTestBase):
 
     def test_new_authenticated_encodings_are_canonical_and_history_can_replay(self):
         for user in (self.alice, self.bob):
-            UserPublicKey.objects.create(user=user, key_version=1)
+            UserPublicKey.objects.get_or_create(user=user, key_version=1)
         valid = _with_authenticated_envelopes(self._private_payload(client_message_id="hpke-encoding"))
         historical = {**valid, "auth_tag": NONCANONICAL_TAG}
         rejected = self._post_private(self.conv_ab.pk, historical)
@@ -285,6 +288,7 @@ class PrivateWsReplayTests(TransactionTestCase):
         cache.clear()
         users = [get_user_model().objects.create_user(f"wsreplay{i}", password="pass1234") for i in range(2)]
         self.alice, self.bob = users
+        register_test_message_keys(self.alice)
         self.conv = Conversation.objects.create(type=Conversation.Type.SINGLE, created_by=self.alice)
         ConversationMember.objects.create(conversation=self.conv, user=self.alice)
         ConversationMember.objects.create(conversation=self.conv, user=self.bob)
@@ -316,7 +320,7 @@ class PrivateWsReplayTests(TransactionTestCase):
 
     def test_standard_ws_private_send_accepts_authenticated_file_keys(self):
         for user in (self.alice, self.bob):
-            UserPublicKey.objects.create(user=user, key_version=1)
+            UserPublicKey.objects.get_or_create(user=user, key_version=1)
         file = EncryptedFile.objects.create(
             owner=self.alice, conversation=self.conv, message_kind="file", status=EncryptedFile.Status.AVAILABLE,
             client_file_id="standard-websocket-file", total_size_bytes=32, chunk_count=1,
@@ -465,7 +469,7 @@ class GroupIdempotencyTests(IdempotencyTestBase):
 
     def test_group_http_sender_echo_requires_authenticated_protocol(self):
         for user in (self.alice, self.bob, self.carol):
-            UserPublicKey.objects.create(user=user, key_version=1)
+            UserPublicKey.objects.get_or_create(user=user, key_version=1)
         source = self._post_group(self._group_payload("broadcast-source"))
         self.assertEqual(source.status_code, 201, source.content)
         endpoints = {
@@ -487,7 +491,7 @@ class GroupIdempotencyTests(IdempotencyTestBase):
                     if authenticated:
                         _with_authenticated_envelopes(payload)
                         expected_groups.append(f"user_{self.alice.pk}")
-                    with patch("chat.views.get_channel_layer") as get_channel_layer:
+                    with patch("chat.views.get_channel_layer") as get_channel_layer, self.captureOnCommitCallbacks(execute=True):
                         broadcast = get_channel_layer.return_value.group_send = AsyncMock()
                         response = client.post(
                             f"/api/conversations/{self.group.pk}/messages/{endpoint}/",
@@ -507,16 +511,19 @@ class GroupIdempotencyTests(IdempotencyTestBase):
         self.assertFalse(GroupMessageRecipient.objects.exists())
 
     def test_rotated_sender_gets_two_correctly_labelled_copies(self):
-        UserPublicKey.objects.create(user=self.alice, key_version=1, is_active=False)
-        UserPublicKey.objects.create(user=self.alice, key_version=2)
         payload = self._group_payload()
-        payload["recipients"][0]["receiver_key_version"] = 2
         payload["sender_copy"] = {
             "ciphertext": _b64("sender-copy"), "nonce": B64_12, "auth_tag": B64_16,
             "sender_ephemeral_public_key": _b64("public-key"),
         }
         response = self._post_group(payload)
         self.assertEqual(response.status_code, 201, response.content)
+
+        # Existing rows can contain two different versions for the sender.
+        payload["recipients"][0]["receiver_key_version"] = 2
+        self._recipients(response.json()["message_id"]).filter(receiver=self.alice).update(receiver_key_version=2)
+        UserPublicKey.objects.filter(user=self.alice, key_version=1).update(is_active=False)
+        UserPublicKey.objects.create(user=self.alice, key_version=2)
 
         for viewer in (self.alice, self.bob):
             client = Client()
@@ -580,7 +587,7 @@ class GroupIdempotencyTests(IdempotencyTestBase):
         self.assertEqual(response.json()["error"], "recipient_key_changed")
 
         payload["file_keys"].insert(1, legacy_key)
-        with patch("chat.views.get_channel_layer") as get_channel_layer:
+        with patch("chat.views.get_channel_layer") as get_channel_layer, self.captureOnCommitCallbacks(execute=True):
             broadcast = get_channel_layer.return_value.group_send = AsyncMock()
             response = client.post(url, payload, content_type="application/json")
         self.assertEqual(response.status_code, 201, response.content)
@@ -600,9 +607,7 @@ class GroupIdempotencyTests(IdempotencyTestBase):
         self.assertEqual(copy["receiver_key_version"], 3)
 
     def test_authenticated_attachment_stores_both_sender_versions(self):
-        for user in (self.alice, self.bob, self.carol):
-            UserPublicKey.objects.create(user=user, key_version=1, is_active=user != self.alice)
-        UserPublicKey.objects.create(user=self.alice, key_version=2)
+        register_test_message_keys(self.bob, self.carol)
         file = EncryptedFile.objects.create(
             owner=self.alice, conversation=self.group,
             message_kind=EncryptedFile.MessageKind.FILE, status=EncryptedFile.Status.AVAILABLE,
@@ -612,7 +617,6 @@ class GroupIdempotencyTests(IdempotencyTestBase):
         payload.update(
             message_type="file", conversation_id=self.group.pk, conversation_type="group",
         )
-        payload["recipients"][0]["receiver_key_version"] = 2
         payload["file_keys"] = [
             _authenticated_file_key(user, user.username, membership_version=1)
             for user in (self.alice, self.bob, self.carol)
@@ -620,11 +624,22 @@ class GroupIdempotencyTests(IdempotencyTestBase):
         client = Client()
         client.force_login(self.alice)
         url = f"/api/files/{file.pk}/messages/"
+        original = client.post(url, payload, content_type="application/json")
+        self.assertEqual(original.status_code, 201, original.content)
+        UserPublicKey.objects.filter(user=self.alice, key_version=1).update(is_active=False)
+        UserPublicKey.objects.create(user=self.alice, key_version=2)
+
+        payload.update(sender_key_version=2, client_message_id="file-after-rotation")
+        payload["recipients"][0]["receiver_key_version"] = 2
+        for key in payload["file_keys"]:
+            key["sender_key_version"] = 2
         response = client.post(url, payload, content_type="application/json")
         self.assertEqual(response.status_code, 409, response.content)
-        payload["file_keys"].append(
-            _authenticated_file_key(self.alice, "alice-device", receiver_version=2, membership_version=1),
+        self.assertEqual(response.json()["error"], "recipient_key_changed")
+        payload["file_keys"][0] = _authenticated_file_key(
+            self.alice, "alice-device", receiver_version=2, membership_version=1,
         )
+        payload["file_keys"][0]["sender_key_version"] = 2
         keys = payload["file_keys"]
         for invalid_keys, code in (
             ([*keys, keys[0]], "invalid_file_metadata"),
@@ -634,7 +649,7 @@ class GroupIdempotencyTests(IdempotencyTestBase):
                 rejected = client.post(url, {**payload, "file_keys": invalid_keys}, content_type="application/json")
                 self.assertEqual(rejected.status_code, 400, rejected.content)
                 self.assertEqual(rejected.json()["error"], code)
-        self.assertFalse(EncryptedFileKey.objects.filter(file=file).exists())
+        self.assertEqual(EncryptedFileKey.objects.filter(file=file).count(), 3)
 
         response = client.post(url, payload, content_type="application/json")
         self.assertEqual(response.status_code, 201, response.content)
@@ -649,7 +664,7 @@ class GroupIdempotencyTests(IdempotencyTestBase):
             client_message_id="authenticated-file-forward", file_id=file.pk,
             original_conversation_id=self.group.pk, original_message_id=response.json()["message_id"],
         )
-        with patch("chat.views.get_channel_layer") as get_channel_layer:
+        with patch("chat.views.get_channel_layer") as get_channel_layer, self.captureOnCommitCallbacks(execute=True):
             broadcast = get_channel_layer.return_value.group_send = AsyncMock()
             forwarded = client.post(
                 f"/api/conversations/{self.group.pk}/messages/forward/",
@@ -668,7 +683,7 @@ class GroupIdempotencyTests(IdempotencyTestBase):
 
     def test_forward_keeps_the_original_authenticated_wrap_and_adds_new_versions(self):
         for user in (self.alice, self.bob, self.carol):
-            UserPublicKey.objects.create(user=user, key_version=1)
+            UserPublicKey.objects.get_or_create(user=user, key_version=1)
         file = EncryptedFile.objects.create(
             owner=self.alice, conversation=self.group, message_kind="file", status=EncryptedFile.Status.AVAILABLE,
             client_file_id="shared-file", total_size_bytes=32, chunk_count=1,
@@ -805,6 +820,7 @@ class ConcurrentSameIdTests(TransactionTestCase):
 
         users = [get_user_model().objects.create_user(f"conc{i}", password="pass1234") for i in range(2)]
         alice, bob = users
+        register_test_message_keys(alice, bob)
         conv = Conversation.objects.create(type=Conversation.Type.SINGLE, created_by=alice)
         ConversationMember.objects.create(conversation=conv, user=alice)
         ConversationMember.objects.create(conversation=conv, user=bob)
@@ -824,15 +840,20 @@ class ConcurrentSameIdTests(TransactionTestCase):
         from chat.services import messaging
 
         results = []
+        client = Client()
+        client.force_login(alice)
+        session = SessionContext(client.session.session_key, False)
         barrier = threading.Barrier(2)
         errors = []
 
         def worker():
             try:
                 barrier.wait()
-                results.append(messaging.send_private_message(alice.pk, payload))
+                results.append(messaging.send_private_message(alice.pk, payload, session=session))
             except Exception as error:  # pragma: no cover - surfaced below
                 errors.append(error)
+            finally:
+                connection.close()
 
         threads = [threading.Thread(target=worker) for _ in range(2)]
         for t in threads:

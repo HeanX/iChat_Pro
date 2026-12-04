@@ -159,7 +159,7 @@ async function run() {
   serverKeys.get(2).push(rotatedBob.server);
   bobRecord.value = rotatedBob.local;
   // A contact verification in the private module updates shared trust but leaves the group cache at v1.
-  aliceBrowser.localStorage.setItem('ichat_peer_identity:2', JSON.stringify({
+  aliceBrowser.localStorage.setItem('u:1:ichat_peer_identity:2', JSON.stringify({
     user_id: 2,
     versions: { 1: bob.server.key_fingerprint, 2: rotatedBob.server.key_fingerprint },
   }));

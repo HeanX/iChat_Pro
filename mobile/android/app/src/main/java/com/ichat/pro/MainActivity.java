@@ -225,6 +225,9 @@ public class MainActivity extends BridgeActivity {
         cookieManager.setAcceptThirdPartyCookies(webView, false);
 
         registerQrLoginBridge(webView);
+        boolean keystoreAvailable = VmkKeystoreBridge.register(webView, serverOrigin);
+        // The WebView exposes this capability before any page script can register a device.
+        settings.setUserAgentString(VmkKeystoreBridge.hostUserAgent(settings.getUserAgentString(), keystoreAvailable));
         currentBridge.setWebViewClient(new IChatWebViewClient(currentBridge));
     }
 

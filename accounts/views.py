@@ -20,7 +20,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, models, transaction
 from django.core.files.base import ContentFile
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -28,8 +28,12 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
+from chat.errors import PayloadError
 from chat.models import Conversation, ConversationMember as ChatMember
+from chat.services.messaging import check_locked_actor
 
+from .e2ee_access import REVOKED, error_response, logout_scope, request_session, session_access
+from .e2ee_vault import end_device_session, revocation_scope
 from .email_auth import INVALID_CODE, REGISTRATION, consume_email_code
 from .forms import ProfileForm, RegistrationForm
 from .models import (
@@ -42,6 +46,7 @@ from .models import (
     UserPrivacySettings,
     UserProfile,
     UserPublicKey,
+    UserKeyVault,
 )
 
 
@@ -344,9 +349,34 @@ def login_view(request):
     })
 
 
+@never_cache
 def logout_view(request):
-    logout(request)
+    scope = logout_scope(request)
+    if scope is not None:
+        expected_user, expected_digest = scope
+        session_key = request.session.session_key
+        if (not request.user.is_authenticated or expected_user != str(request.user.pk) or not session_key
+                or expected_digest != revocation_scope(request.user.pk, session_key)['session_digest']):
+            return JsonResponse({'error': 'session_mismatch'}, status=409)
+    if request.user.is_authenticated:
+        with transaction.atomic():
+            user_id = request.user.pk
+            get_user_model().objects.select_for_update().get(pk=user_id)
+            session_key = request.session.session_key
+            if scope is None and session_access(user_id, session_key).binding == REVOKED:
+                request.session.flush()
+                return error_response('device_revoked')
+            mode = request.POST.get('mode') or request.GET.get('mode', 'normal')
+            end_device_session(user_id, session_key, normal_logout=mode != 'switch')
+            if scope is None:
+                logout(request)
+            else:
+                request.session.delete(session_key)
+    else:
+        logout(request)
     next_url = _safe_next_url(request.GET.get('next') or '', fallback='login')
+    if scope is not None:
+        return JsonResponse({'redirect_url': redirect(next_url).url})
     return redirect(next_url)
 
 
@@ -1035,16 +1065,21 @@ def group_create_view(request):
             messages.error(request, 'Group name is required.')
             return redirect('groups')
 
-        conversation = Conversation.objects.create(
-            type=Conversation.Type.GROUP,
-            name=name,
-            created_by=request.user,
-        )
-        ChatMember.objects.create(
-            conversation=conversation,
-            user=request.user,
-            role=ChatMember.Role.OWNER,
-        )
+        try:
+            with transaction.atomic():
+                check_locked_actor(request.user.pk, request_session(request))
+                conversation = Conversation.objects.create(
+                    type=Conversation.Type.GROUP,
+                    name=name,
+                    created_by=request.user,
+                )
+                ChatMember.objects.create(
+                    conversation=conversation,
+                    user=request.user,
+                    role=ChatMember.Role.OWNER,
+                )
+        except PayloadError as error:
+            return error_response(error.code)
         messages.success(request, f'Group "{name}" created.')
         return redirect('group_detail', group_id=conversation.id)
 
@@ -1086,11 +1121,22 @@ def group_detail_view(request, group_id):
 
 @login_required(login_url='login')
 @require_http_methods(['POST'])
+@transaction.atomic
 def group_add_member_view(request, group_id):
     """Add a contact to a group. Requires owner/admin role (T23)."""
+    from chat.views import _are_contacts, activate_group_member, group_invitation_denial
+
+    username = request.POST.get('username', '').strip()
+    user_to_add = User.objects.filter(username=username).first()
     conversation = get_object_or_404(
-        Conversation, id=group_id, type=Conversation.Type.GROUP,
+        Conversation.objects.select_for_update(), id=group_id, type=Conversation.Type.GROUP,
     )
+    try:
+        check_locked_actor(
+            request.user.pk, request_session(request), affected_user_ids=(user_to_add.pk,) if user_to_add else (),
+        )
+    except PayloadError as error:
+        return error_response(error.code)
 
     current = ChatMember.objects.filter(
         conversation=conversation,
@@ -1101,23 +1147,19 @@ def group_add_member_view(request, group_id):
         messages.error(request, 'Only group admins can add members.')
         return redirect('group_detail', group_id=conversation.id)
 
-    username = request.POST.get('username', '').strip()
-    user_to_add = get_object_or_404(User, username=username)
+    if user_to_add is None:
+        raise Http404('No User matches the given query.')
 
-    is_contact = Contact.objects.filter(
-        (models.Q(user=request.user) & models.Q(contact=user_to_add))
-        | (models.Q(user=user_to_add) & models.Q(contact=request.user)),
-    ).exists()
-    if not is_contact:
+    if conversation.status != Conversation.Status.ACTIVE:
+        raise Http404('Group is not active.')
+    if denial := group_invitation_denial(request.user, user_to_add):
+        messages.error(request, denial)
+        return redirect('group_detail', group_id=conversation.id)
+    if not _are_contacts(request.user, user_to_add):
         messages.error(request, f'{username} is not in your contacts.')
         return redirect('group_detail', group_id=conversation.id)
 
-    _, created = ChatMember.objects.get_or_create(
-        conversation=conversation,
-        user=user_to_add,
-        defaults={'role': ChatMember.Role.MEMBER},
-    )
-    if created:
+    if activate_group_member(conversation, user_to_add.pk, request.user.pk):
         messages.success(request, f'{username} added to {conversation.name}.')
     else:
         messages.info(request, f'{username} is already a member.')
@@ -1126,22 +1168,32 @@ def group_add_member_view(request, group_id):
 
 @login_required(login_url='login')
 @require_http_methods(['POST'])
+@transaction.atomic
 def group_leave_view(request, group_id):
     """Leave a group."""
+    from chat.views import _commit_group_membership_change
+
     conversation = get_object_or_404(
-        Conversation, id=group_id, type=Conversation.Type.GROUP,
+        Conversation.objects.select_for_update(), id=group_id, type=Conversation.Type.GROUP,
     )
+    try:
+        check_locked_actor(request.user.pk, request_session(request))
+    except PayloadError as error:
+        return error_response(error.code)
     membership = get_object_or_404(
         ChatMember, conversation=conversation, user=request.user,
     )
 
+    if membership.status != ChatMember.Status.ACTIVE:
+        return redirect('groups')
+    change = 'member_left'
     if membership.role == ChatMember.Role.OWNER:
         other_members = conversation.members.filter(
             status=ChatMember.Status.ACTIVE,
         ).exclude(user=request.user).exists()
         if not other_members:
             conversation.status = Conversation.Status.DELETED
-            conversation.save(update_fields=['status', 'updated_at'])
+            change = 'group_dissolved'
         else:
             messages.error(
                 request,
@@ -1149,9 +1201,7 @@ def group_leave_view(request, group_id):
             )
             return redirect('group_detail', group_id=conversation.id)
 
-    membership.status = ChatMember.Status.LEFT
-    membership.left_at = timezone.now()
-    membership.save(update_fields=['status', 'left_at'])
+    _commit_group_membership_change(conversation, request.user.pk, membership, change, status=ChatMember.Status.LEFT)
     messages.info(request, f'You left "{conversation.name}".')
     return redirect('groups')
 
@@ -1204,9 +1254,13 @@ def upload_public_key_view(request):
     with transaction.atomic():
         # Message writes lock the same account rows before checking recipients.
         get_user_model().objects.select_for_update().get(pk=request.user.pk)
+        if session_access(request.user.pk, request.session.session_key).binding == REVOKED:
+            return error_response('device_revoked', caller_session_revoked=True)
         existing = _active_key(request.user.pk)
         if existing and existing.identity_public_key == identity_public_key:
             return JsonResponse({'key': _serialize_key(existing)})
+        if UserKeyVault.objects.filter(user=request.user).exists():
+            return error_response('vault_managed_key_rotation_required')
         if existing and initial_only:
             return JsonResponse({'error': 'key_already_registered'}, status=409)
 
@@ -2081,26 +2135,18 @@ def session_terminate_view(request):
     if real_key == current_key:
         return JsonResponse({'error': 'Use logout to end current session'}, status=400)
 
-    # Verify ownership: decode the session and check _auth_user_id
-    try:
-        target_session = Session.objects.get(session_key=real_key)
-    except Session.DoesNotExist:
-        return JsonResponse({'error': 'Session not found.'}, status=404)
-
-    try:
-        data = target_session.get_decoded()
-    except Exception:
-        # Corrupt session data — delete it anyway
-        target_session.delete()
-        return JsonResponse({'terminated': True})
-
-    if data.get('_auth_user_id') != str(request.user.id):
-        return JsonResponse({'error': 'Session not found or not yours.'}, status=404)
-
-    target_session.delete()
-    # Clean up the index map from current session
-    index_map.pop(session_id, None)
-    request.session['_session_index_map'] = index_map
+    with transaction.atomic():
+        user_id = request.user.pk
+        get_user_model().objects.select_for_update().get(pk=user_id)
+        if session_access(user_id, current_key).binding == REVOKED:
+            return error_response('device_revoked', caller_session_revoked=True)
+        target = Session.objects.filter(session_key=real_key).first()
+        if target is None or target.get_decoded().get('_auth_user_id') != str(user_id):
+            return JsonResponse({'error': 'Session not found or not yours.'}, status=404)
+        end_device_session(user_id, real_key)
+        target.delete()
+        index_map.pop(session_id, None)
+        request.session['_session_index_map'] = index_map
     return JsonResponse({'terminated': True})
 
 

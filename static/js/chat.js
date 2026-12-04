@@ -15,6 +15,11 @@ let currentLanguage = localStorage.getItem('ichat_lang') || (function() {
 // 4-language inline helper: _t4(en, zh, zhTW, ja)
 function _t4(en, zh, zhTW, ja) { return {en, zh, 'zh-TW': zhTW, ja}[currentLanguage] || en; }
 
+function vaultText(key, fallback, value) {
+  const label = window.t?.('vault_' + key, fallback) || fallback;
+  return value === undefined ? label : label.replace(/%[sd]/, () => value);
+}
+
 // T18: incoming-message notification gating (mute / user switches / focus).
 // `notificationSettings` is filled from /api/settings/notifications/ during
 // init; while unknown, notifications and content previews stay disabled.
@@ -109,6 +114,9 @@ let sessionKeys = {};            // Cache: conversationId → derived CryptoKey
 let myUserId = null;             // Current authenticated user PK
 let wsClient = null;             // v1 /ws/chat/ client
 let chatConn = null;             // T33: ChatConnection instance
+let vaultSocket = null;
+let chatStartupComplete = false;
+let vaultUpdateQueue = Promise.resolve();
 let chatOutbox = null;           // T33: message status/outbox instance
 let chatSyncInFlight = {};       // per-conversation sync catch-up guard
 
@@ -153,7 +161,7 @@ function aiHistoryStorageKeys() {
 async function secureKvHydrate() {
   const bridge = desktopSecureBridge();
   const isDesktop = !!window.iChatDesktop;
-  const keys = [CHAT_DRAFTS_STORAGE_KEY, ...aiHistoryStorageKeys()];
+  const keys = [getDraftsStorageKey(), ...aiHistoryStorageKeys()];
   for (const key of keys) {
     if (secureKvDirty.has(key)) continue;
     const raw = localStorage.getItem(key);
@@ -265,6 +273,7 @@ function secureKvWrite(key, value) {
 }
 let msgApplyQueue = null;        // T33: serialized message application
 const backgroundSeenRegistry = ChatConnection.createSeenRegistry(500);
+const backgroundUnreadRegistry = ChatConnection.createSeenRegistry(500);
 
 // Cross-channel dedupe for BACKGROUND conversations (sync + realtime can
 // both deliver the same message); the active conversation dedupes via the
@@ -275,6 +284,12 @@ function backgroundSeen(convId, messageId) {
 function backgroundMark(convId, messageId) {
   backgroundSeenRegistry.mark(convId, messageId);
 }
+function backgroundUnreadMarked(convId, messageId) {
+  return backgroundUnreadRegistry.seen(convId, messageId);
+}
+function backgroundMarkUnread(convId, messageId) {
+  backgroundUnreadRegistry.mark(convId, messageId);
+}
 
 function applyDecryptedPlaceholder(existing, payload, plaintext) {
   const conversationId = Number(payload.group_id ?? payload.conversation_id);
@@ -283,15 +298,22 @@ function applyDecryptedPlaceholder(existing, payload, plaintext) {
   const auth = window.iChatAuthenticatedE2EE;
   existing.text = plaintext;
   existing.decryptError = false;
+  existing.decryptErrorCode = null;
+  existing.missing_legacy_key_version = null;
+  existing.legacy_key_context = null;
+  existing.upgradeTrust = null;
+  existing.decryptErrorKey = null;
+  existing.rawPayload = null;
   existing.senderAuthWarning = messageSenderAuthWarning(payload);
   const fileId = payload.file_id || payload.file?.file_id;
-  existing.fileKeyAlgorithm = fileId && payload.algorithm === auth?.algorithm ? payload.algorithm : null;
-  patchMessageRowInPlace(existing);
+  existing.fileKeyAlgorithm = fileId && payload.algorithm &&
+    (payload.algorithm === auth?.algorithm || payload.algorithm === auth?.v3Algorithm) ? payload.algorithm : null;
+  if (messages.includes(existing)) patchMessageRowInPlace(existing);
   return true;
 }
 
 async function retryFailedDecrypt(existing, payload) {
-  const isGroup = payload.group_id !== undefined;
+  const isGroup = payload.group_id !== undefined || payload.conversation_type === 'group';
   const isFile = payload.file_id || payload.file?.file_id;
   if (isFile && isLegacyMessageEnvelope(payload) &&
       !canDecryptMessagePayload(payload, isGroup ? 'group' : 'single')) {
@@ -433,15 +455,19 @@ function normalizeChatData(chat) {
 
 const CHAT_DRAFTS_STORAGE_KEY = "ichat_drafts";
 
+function getDraftsStorageKey() {
+  return myUserId ? `u:${myUserId}:${CHAT_DRAFTS_STORAGE_KEY}` : CHAT_DRAFTS_STORAGE_KEY;
+}
+
 function readChatDrafts() {
-  const cached = secureKvCache[CHAT_DRAFTS_STORAGE_KEY];
+  const cached = secureKvCache[getDraftsStorageKey()];
   return cached && typeof cached === "object" ? cached : {};
 }
 
 function writeChatDrafts(drafts) {
   // T21: persisted encrypted on desktop builds (drafts may contain private
   // message text). Reads come from the in-memory cache.
-  secureKvWrite(CHAT_DRAFTS_STORAGE_KEY, drafts || {});
+  secureKvWrite(getDraftsStorageKey(), drafts || {});
 }
 
 function getConversationDraft(conversationId) {
@@ -602,6 +628,13 @@ async function resetIdentityKeyFromPanel() {
 
 function decryptFailureLabel(error) {
   const code = error && error.code;
+  if (code === 'local_key_missing' && error.missing_legacy_key_version) {
+    return '[' + vaultText('legacy_missing', 'Cannot decrypt: compatibility key v%d is missing on this device.',
+      error.missing_legacy_key_version) + ']';
+  }
+  if (code === 'unverified_upgrade') {
+    return currentLanguage === 'zh' ? '[请先核对发件人的 v3 指纹]' : '[Verify the sender’s v3 fingerprint]';
+  }
   const labels = {
     sender_auth_failed: {
       zh: '[无法解密：发件人认证失败]',
@@ -686,6 +719,10 @@ function messageSenderAuthWarning(payload) {
 
 function canDecryptMessagePayload(payload, conversationType) {
   if (!payload || isPlainSystemMessage(payload)) return true;
+  if (window.iChatAuthenticatedE2EE?.v3Algorithm &&
+      payload.algorithm === window.iChatAuthenticatedE2EE.v3Algorithm) {
+    return payload.conversation_type === conversationType && Boolean(payload.body_ciphertext);
+  }
   if (!payload.algorithm || !payload.ciphertext || !payload.nonce || !payload.auth_tag) {
     return false;
   }
@@ -699,6 +736,19 @@ function canDecryptMessagePayload(payload, conversationType) {
     required.push(payload.membership_version);
   }
   return required.every(isPositiveIntegerValue);
+}
+
+function decryptConversationPayload(payload, conv, lookupMeta) {
+  const auth = window.iChatAuthenticatedE2EE;
+  if (auth?.v3Algorithm && payload.algorithm === auth.v3Algorithm) {
+    if (payload.conversation_id !== Number(conv.id) || payload.conversation_type !== conv.type) {
+      throw Object.assign(new Error('Invalid encrypted conversation.'), { code: 'invalid_metadata' });
+    }
+    return auth.decryptV3Message(payload, lookupMeta);
+  }
+  return conv.type === 'group'
+    ? window.iChatGroupE2EE.decryptGroupMessage({ ...payload, group_id: conv.id })
+    : window.iChatPrivateE2EE.decryptPrivateMessage({ ...payload, conversation_id: conv.id });
 }
 
 function getMessageTypeLabel(messageType) {
@@ -736,22 +786,241 @@ function getMessageReplyPreviewText(msg) {
 }
 window.getMessageReplyPreviewText = getMessageReplyPreviewText;
 
-async function encryptPrivateMessageWithTrustRetry({ text, conv, messageType, fileId }) {
+function resolvePeerDisplayMeta(userId, context = {}) {
+  const uid = Number(userId);
+  const conv = context.conv || (context.groupId ? conversationsById[context.groupId] : null) || conversationsById[activeChatId] || null;
+  let displayName = context.displayName || '';
+  let avatarUrl = context.avatarUrl || '';
+  let avatarColor = context.avatarColor || '#5c6bc0';
+  let initials = '';
+
+  if (conv && conv.type === 'group') {
+    const member = getGroupMemberInfo(conv.id, uid);
+    if (member) {
+      displayName = displayName || member.display_name || member.username || '';
+      avatarUrl = avatarUrl || member.avatar_url || '';
+      avatarColor = member.avatar_color || avatarColor;
+      initials = member.initials || '';
+    }
+  } else if (conv && conv.type === 'single' && Number(conv.peer_id) === uid) {
+    displayName = displayName || conv.name || conv.peer_username || '';
+    avatarUrl = avatarUrl || conv.avatar_url || '';
+    avatarColor = conv.avatar_color || avatarColor;
+    initials = conv.initials || '';
+  }
+
+  if (!displayName && Array.isArray(conversations)) {
+    const match = conversations.find(c => c && c.type === 'single' && Number(c.peer_id) === uid);
+    if (match) {
+      displayName = match.name || match.peer_username || '';
+      avatarUrl = avatarUrl || match.avatar_url || '';
+      avatarColor = match.avatar_color || avatarColor;
+      initials = match.initials || '';
+    }
+  }
+
+  if (!displayName) {
+    displayName = currentLanguage === 'zh' ? `用户 #${uid}` : `User #${uid}`;
+  }
+  if (!initials) {
+    initials = String(displayName).trim().slice(0, 2).toUpperCase() || '?';
+  }
+  return { userId: uid, displayName, avatarUrl, avatarColor, initials };
+}
+
+function getPreviousTrustedFingerprints(userId) {
+  let trusted = null;
+  try {
+    if (window.iChatPrivateE2EE && typeof window.iChatPrivateE2EE.loadPeerTrust === 'function') {
+      trusted = window.iChatPrivateE2EE.loadPeerTrust(userId);
+    } else if (window.iChatGroupE2EE && typeof window.iChatGroupE2EE.loadPeerTrust === 'function') {
+      trusted = window.iChatGroupE2EE.loadPeerTrust(userId);
+    }
+  } catch (_) {
+    trusted = null;
+  }
+  if (!trusted || !trusted.versions || typeof trusted.versions !== 'object') return [];
+  return Object.entries(trusted.versions)
+    .sort((a, b) => Number(b[0]) - Number(a[0]))
+    .map(([version, fp]) => ({ version: Number(version), fingerprint: fp }));
+}
+
+function confirmRotatedPeerFingerprint(key, context = {}) {
+  if (!key || !key.user_id || !key.key_fingerprint) {
+    return Promise.resolve(false);
+  }
+  if (typeof window.__ichatConfirmRotatedPeerFingerprint === 'function') {
+    return Promise.resolve(window.__ichatConfirmRotatedPeerFingerprint(key, context));
+  }
+  if (typeof document === 'undefined' || !document.body) {
+    return Promise.resolve(false);
+  }
+
+  const meta = resolvePeerDisplayMeta(key.user_id, context);
+  const previousList = getPreviousTrustedFingerprints(key.user_id);
+  const isZh = currentLanguage === 'zh' || currentLanguage === 'zh-TW';
+  const conv = context.conv || (context.groupId ? conversationsById[context.groupId] : null);
+  const isGroup = Boolean(context.isGroup || (conv && conv.type === 'group'));
+  const groupTitle = isGroup && conv && conv.name ? conv.name : '';
+
+  const previousHtml = previousList.length
+    ? previousList.map(entry =>
+        '<div class="font-mono text-xs break-all opacity-80">' +
+        'v' + escapeHtml(String(entry.version)) + ': ' + escapeHtml(formatFingerprint(entry.fingerprint)) +
+        '</div>'
+      ).join('')
+    : '<div class="text-xs opacity-70">' +
+      escapeHtml(isZh ? '（无本地历史指纹记录）' : '(No previous local fingerprint recorded)') +
+      '</div>';
+
+  const avatarHtml = meta.avatarUrl
+    ? '<img src="' + escapeHtml(meta.avatarUrl) + '" alt="" class="w-10 h-10 rounded-full object-cover flex-shrink-0">'
+    : '<div class="w-10 h-10 rounded-full flex items-center justify-center text-white font-semibold text-sm flex-shrink-0" style="background:' + escapeHtml(meta.avatarColor) + ';">' + escapeHtml(meta.initials) + '</div>';
+
+  const titleText = isZh
+    ? '安全密钥变更核验'
+    : 'Security Key Change Verification';
+  const subtitleText = isGroup
+    ? (isZh
+        ? `群聊${groupTitle ? '「' + groupTitle + '」' : ''}成员的安全密钥已变更，请单独核对该成员的新指纹后再信任：`
+        : `A member in group${groupTitle ? ' "' + groupTitle + '"' : ''} changed their security key. Verify this member's new fingerprint individually before trusting:`)
+    : (isZh
+        ? '联系人的端到端加密安全密钥已变更，请通过线下或语音核对新指纹后再信任：'
+        : 'This contact changed their end-to-end encryption key. Verify the new fingerprint out-of-band before trusting:');
+  const oldLabel = isZh ? '此前已信任指纹' : 'Previously Trusted Fingerprint';
+  const newLabel = isZh ? `新密钥指纹（v${key.key_version}）` : `New Key Fingerprint (v${key.key_version})`;
+  const cancelLabel = isZh ? '暂不信任' : 'Cancel';
+  const confirmLabel = isZh ? '已核对，信任此成员新指纹' : 'Verified — Trust This New Fingerprint';
+
+  return new Promise(resolve => {
+    const existing = document.getElementById('ichat-peer-key-verify-modal');
+    if (existing) existing.remove();
+
+    const overlay = document.createElement('div');
+    overlay.id = 'ichat-peer-key-verify-modal';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-labelledby', 'ichat-peer-key-verify-title');
+    overlay.dataset.peerUserId = String(key.user_id);
+    overlay.dataset.keyVersion = String(key.key_version);
+    overlay.style.cssText =
+      'position:fixed;inset:0;z-index:2147483600;display:flex;align-items:center;justify-content:center;' +
+      'background:rgba(15,23,42,0.58);padding:16px;';
+
+    overlay.innerHTML =
+      '<div style="background:var(--color-surface,#ffffff);color:var(--color-text-primary,#0f172a);' +
+      'border:1px solid var(--color-border,rgba(148,163,184,0.35));border-radius:16px;max-width:460px;width:100%;' +
+      'padding:20px;box-shadow:0 20px 50px rgba(0,0,0,0.28);">' +
+        '<div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">' +
+          avatarHtml +
+          '<div style="min-width:0;flex:1;">' +
+            '<div id="ichat-peer-key-verify-title" style="font-size:16px;font-weight:700;">' + escapeHtml(titleText) + '</div>' +
+            '<div style="font-size:13px;opacity:0.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' +
+              escapeHtml(meta.displayName) + ' (ID: ' + escapeHtml(String(meta.userId)) + ')' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+        '<p style="font-size:13px;line-height:1.5;margin:0 0 12px 0;opacity:0.9;">' + escapeHtml(subtitleText) + '</p>' +
+        '<div style="background:rgba(148,163,184,0.12);border-radius:10px;padding:10px 12px;margin-bottom:10px;">' +
+          '<div style="font-size:11px;font-weight:600;text-transform:uppercase;opacity:0.7;margin-bottom:4px;">' + escapeHtml(oldLabel) + '</div>' +
+          previousHtml +
+        '</div>' +
+        '<div style="background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.4);border-radius:10px;padding:10px 12px;margin-bottom:16px;">' +
+          '<div style="font-size:11px;font-weight:600;color:#b45309;margin-bottom:4px;">' + escapeHtml(newLabel) + '</div>' +
+          '<div class="font-mono text-xs break-all" style="font-weight:600;">' + escapeHtml(formatFingerprint(key.key_fingerprint)) + '</div>' +
+        '</div>' +
+        '<div style="display:flex;justify-content:flex-end;gap:10px;">' +
+          '<button type="button" data-action="cancel" style="padding:8px 14px;border-radius:10px;border:1px solid var(--color-border,#cbd5e1);background:transparent;color:inherit;cursor:pointer;font-size:13px;">' +
+            escapeHtml(cancelLabel) +
+          '</button>' +
+          '<button type="button" data-action="confirm" style="padding:8px 14px;border-radius:10px;border:none;background:#2563eb;color:#ffffff;cursor:pointer;font-size:13px;font-weight:600;">' +
+            escapeHtml(confirmLabel) +
+          '</button>' +
+        '</div>' +
+      '</div>';
+
+    let settled = false;
+    function finish(result) {
+      if (settled) return;
+      settled = true;
+      document.removeEventListener('keydown', onKeyDown);
+      overlay.remove();
+      resolve(result);
+    }
+    function onKeyDown(e) {
+      if (e.key === 'Escape') finish(false);
+    }
+
+    overlay.addEventListener('click', e => {
+      if (e.target === overlay) finish(false);
+    });
+    const cancelBtn = overlay.querySelector('[data-action="cancel"]');
+    const confirmBtn = overlay.querySelector('[data-action="confirm"]');
+    if (cancelBtn) cancelBtn.addEventListener('click', () => finish(false));
+    if (confirmBtn) confirmBtn.addEventListener('click', () => finish(true));
+    document.addEventListener('keydown', onKeyDown);
+    document.body.appendChild(overlay);
+  });
+}
+window.confirmRotatedPeerFingerprint = confirmRotatedPeerFingerprint;
+
+async function verifyAndRetryPeerKeyMessages(msg) {
+  if (!msg || !msg.decryptErrorKey) return false;
+  const key = msg.decryptErrorKey;
+  const conv = conversationsById[activeChatId] || null;
+  const confirmed = await confirmRotatedPeerFingerprint(key, {
+    conv,
+    groupId: conv && conv.type === 'group' ? conv.id : null,
+    isGroup: Boolean(conv && conv.type === 'group'),
+    displayName: msg.sender_name || '',
+    avatarUrl: msg.sender_avatar_url || '',
+  });
+  if (!confirmed) return false;
+
+  if (window.iChatPrivateE2EE && typeof window.iChatPrivateE2EE.trustPeerKey === 'function') {
+    window.iChatPrivateE2EE.trustPeerKey(key);
+  }
+  if (window.iChatGroupE2EE && typeof window.iChatGroupE2EE.trustPeerKey === 'function') {
+    window.iChatGroupE2EE.trustPeerKey(key);
+  }
+
+  let recoveredCount = 0;
+  let lastRecovered = null;
+  for (const item of messages) {
+    if (!item || !item.decryptError || item.decryptErrorCode !== 'peer_key_changed' || !item.rawPayload) continue;
+    if (Number(item.sender) !== Number(key.user_id)) continue;
+    const ok = await retryFailedDecrypt(item, item.rawPayload);
+    if (ok) {
+      recoveredCount += 1;
+      lastRecovered = item;
+    }
+  }
+  if (recoveredCount > 0 && conv && lastRecovered && messages.length && messages[messages.length - 1].id === lastRecovered.id) {
+    const preview = lastRecovered.senderAuthWarning
+      ? senderAuthWarningLabel(lastRecovered.senderAuthWarning)
+      : (lastRecovered.isFile ? ('[' + (lastRecovered.message_type || 'file') + ']') : lastRecovered.text);
+    updateSidebarPreview(conv, preview, lastRecovered.time, lastRecovered.sender);
+  }
+  return recoveredCount > 0;
+}
+window.verifyAndRetryPeerKeyMessages = verifyAndRetryPeerKeyMessages;
+
+async function encryptPrivateMessageWithTrustRetry({ text, conv, messageType, fileId, clientMessageId, replyToMessageId, requireV3 }) {
+  const binding = { clientMessageId, replyToMessageId, requireV3 };
   try {
     return await window.iChatPrivateE2EE.encryptPrivateMessage({
       plaintext: text,
       conversationId: conv.id,
       receiverId: conv.peer_id,
       messageType,
-      fileId
+      fileId, ...binding
     });
   } catch (err) {
     if (err && err.key_change_reason === 'new_key_version' && err.key && window.iChatPrivateE2EE.trustPeerKey) {
-      const confirmed = window.confirm(
-        currentLanguage === 'zh'
-          ? '对方的加密密钥已重置。是否信任新的密钥并重新发送？'
-          : 'This contact reset their encryption key. Trust the new key and retry sending?'
-      );
+      const confirmed = await confirmRotatedPeerFingerprint(err.key, {
+        conv,
+        isGroup: false,
+      });
       if (confirmed) {
         window.iChatPrivateE2EE.trustPeerKey(err.key);
         return window.iChatPrivateE2EE.encryptPrivateMessage({
@@ -759,7 +1028,7 @@ async function encryptPrivateMessageWithTrustRetry({ text, conv, messageType, fi
           conversationId: conv.id,
           receiverId: conv.peer_id,
           messageType,
-          fileId
+          fileId, ...binding
         });
       }
     }
@@ -782,7 +1051,10 @@ function groupKeyFromPeerKeyError(err) {
   return null;
 }
 
-async function encryptGroupMessageWithTrustRetry({ plaintext, text, conv, groupId, membershipVersion, memberIds, messageType, fileId }) {
+async function encryptGroupMessageWithTrustRetry({
+  plaintext, text, conv, groupId, membershipVersion, memberIds, messageType, fileId,
+  clientMessageId, replyToMessageId, requireV3
+}) {
   if (!window.iChatGroupE2EE || !window.iChatGroupE2EE.encryptGroupMessage) {
     throw new Error("Group E2EE module is not loaded.");
   }
@@ -794,7 +1066,6 @@ async function encryptGroupMessageWithTrustRetry({ plaintext, text, conv, groupI
   }
   const targetMembershipVersion = membershipVersion || (conv && conv.membership_version) || window.activeMembershipVersion || 1;
   const messageText = plaintext != null ? plaintext : text;
-  let confirmed = false;
   const trustedKeys = new Set();
   const maxAttempts = Math.max(2, targetMemberIds.length + 2);
 
@@ -806,7 +1077,7 @@ async function encryptGroupMessageWithTrustRetry({ plaintext, text, conv, groupI
         membershipVersion: targetMembershipVersion,
         memberIds: targetMemberIds,
         messageType,
-        fileId
+        fileId, clientMessageId, replyToMessageId, requireV3
       });
     } catch (err) {
       const key = groupKeyFromPeerKeyError(err);
@@ -819,14 +1090,14 @@ async function encryptGroupMessageWithTrustRetry({ plaintext, text, conv, groupI
       );
       if (!canTrustNewVersion) throw err;
 
-      if (!confirmed) {
-        confirmed = window.confirm(
-          currentLanguage === 'zh'
-            ? "\u7fa4\u6210\u5458\u7684\u52a0\u5bc6\u5bc6\u94a5\u5df2\u91cd\u7f6e\u3002\u662f\u5426\u4fe1\u4efb\u65b0\u5bc6\u94a5\u5e76\u91cd\u65b0\u53d1\u9001\uff1f\u65e7\u6d88\u606f\u4ecd\u9700\u8981\u539f\u5bc6\u94a5\u5907\u4efd\u624d\u80fd\u89e3\u5bc6\u3002"
-            : "A group member reset their encryption key. Trust the new key and retry sending? Older messages still require the original key backup."
-        );
-        if (!confirmed) throw err;
-      }
+      // M0: never bulk blind-trust multiple rotated group members from a single click;
+      // prompt individually for each rotated member with their identity & fingerprint.
+      const confirmed = await confirmRotatedPeerFingerprint(key, {
+        conv: conv || (targetGroupId ? conversationsById[targetGroupId] : null),
+        groupId: targetGroupId,
+        isGroup: true,
+      });
+      if (!confirmed) throw err;
 
       const trustKey = `${key.user_id}:${key.key_version}:${key.key_fingerprint}`;
       if (trustedKeys.has(trustKey)) throw err;
@@ -839,6 +1110,30 @@ async function encryptGroupMessageWithTrustRetry({ plaintext, text, conv, groupI
 }
 window.encryptGroupMessageWithTrustRetry = encryptGroupMessageWithTrustRetry;
 window.encryptPrivateMessageWithTrustRetry = encryptPrivateMessageWithTrustRetry;
+window.confirmE2EEUpgrade = ({ peerId, master }) => {
+  const contact = conversations.find(conv => Number(conv.peer_id) === Number(peerId));
+  const name = contact?.name || String(peerId);
+  const confirmation = vaultText('confirm_upgrade',
+    'Compare this v3 encryption fingerprint with %s through a trusted channel before sending.', name);
+  return window.confirm(confirmation + '\n\n' + master.fingerprint);
+};
+window.showE2EECompatibilityNotice = (conversationId, rolledBack) => {
+  const notice = document.getElementById('chat-protocol-notice');
+  if (!notice || Number(activeChatId) !== Number(conversationId)) return;
+  notice.classList.toggle('hidden', !rolledBack);
+  notice.textContent = rolledBack ? vaultText('rollback', 'This conversation has temporarily returned to compatibility mode.') : '';
+};
+function showV3SendPausedNotice() {
+  window.showToast?.(e2eeSendErrorLabel('v3_send_paused'));
+}
+
+window.refreshE2EECompatibilityNotice = async conv => {
+  window.showE2EECompatibilityNotice(conv.id, false);
+  if (!window.iChatKeyVault?.current?.()) return;
+  const members = conv.type === 'group' ? await fetchGroupMemberIds(conv.id) : [conv.peer_id];
+  const participants = await window.iChatAuthenticatedE2EE.lookupDevices([myUserId, ...members]);
+  window.showE2EECompatibilityNotice(conv.id, [...participants.values()].some(directory => directory.compat_rollback));
+};
 
 // ============================================================================
 // 1. API Helpers
@@ -864,6 +1159,7 @@ async function apiFetch(url, options = {}) {
   const headers = {
     'Content-Type': 'application/json',
     'X-CSRFToken': csrf,
+    ...window.iChatAuthenticatedE2EE?.capabilityHeaders,
     ...(options.headers || {}),
   };
   const resp = await fetch(url, { ...options, headers });
@@ -878,8 +1174,10 @@ async function apiFetch(url, options = {}) {
     let detail = resp.statusText;
     let code = null;
     try { const body = await resp.json(); detail = body.error || body.detail || detail; code = body.error || null; } catch (_) {}
-    const err = new Error(code === 'recipient_key_changed' ? recipientKeyChangedLabel() : detail);
+    if (code === 'device_revoked') void window.iChatKeyVault?.onDeviceRevoked?.();
+    const err = new Error(e2eeSendErrorLabel(code, detail));
     err.code = code;
+    err.status = resp.status;
     throw err;
   }
   return resp.json();
@@ -1194,10 +1492,8 @@ async function fetchConversations() {
             plaintext = '[' + (msg.message_type || 'file') + ']';
           } else if (!canDecryptMessagePayload(msg, conv.type)) {
             throw Object.assign(new Error('Invalid encrypted message.'), { code: 'invalid_metadata' });
-          } else if (conv.type === 'group') {
-            plaintext = await window.iChatGroupE2EE.decryptGroupMessage({ ...msg, group_id: conv.id });
           } else {
-            plaintext = await window.iChatPrivateE2EE.decryptPrivateMessage({ ...msg, conversation_id: conv.id });
+            plaintext = await decryptConversationPayload(msg, conv);
           }
           const warning = messageSenderAuthWarning(msg);
           conv.last_message_preview = warning ? senderAuthWarningLabel(warning) : plaintext;
@@ -1240,6 +1536,10 @@ async function fetchMessages(conversationId, page = 1) {
 
   try {
     const data = await apiFetch(url);
+    const auth = window.iChatAuthenticatedE2EE;
+    const v3Senders = auth?.v3Algorithm ? data.messages.filter(msg =>
+      msg.algorithm === auth.v3Algorithm && isPositiveIntegerValue(msg.sender_id)).map(msg => msg.sender_id) : [];
+    const directory = v3Senders.length ? await auth.lookupDevices(v3Senders).catch(() => null) : null;
 
     // Decrypt each message client-side
     const decrypted = [];
@@ -1254,10 +1554,8 @@ async function fetchMessages(conversationId, page = 1) {
           plaintext = '[' + (msg.message_type || 'file') + ']';
         } else if (!canDecryptMessagePayload(msg, conv.type)) {
           throw Object.assign(new Error('Invalid encrypted message.'), { code: 'invalid_metadata' });
-        } else if (conv.type === 'group') {
-          plaintext = await window.iChatGroupE2EE.decryptGroupMessage({ ...msg, group_id: conv.id });
         } else {
-          plaintext = await window.iChatPrivateE2EE.decryptPrivateMessage({ ...msg, conversation_id: data.conversation_id || conv.id });
+          plaintext = await decryptConversationPayload(msg, conv, directory?.get(msg.sender_id));
         }
         decrypted.push({
           id: msg.id,
@@ -1272,7 +1570,7 @@ async function fetchMessages(conversationId, page = 1) {
           sender_avatar_url: msg.sender_avatar_url,
           status: msg.status,
           senderAuthWarning: messageSenderAuthWarning(msg),
-          fileKeyAlgorithm: isFileMsg && msg.algorithm === window.iChatAuthenticatedE2EE?.algorithm ? msg.algorithm : null,
+          fileKeyAlgorithm: isFileMsg && !isLegacyMessageEnvelope(msg) ? msg.algorithm : null,
           isSystem: isPlainSystemMessage(msg),
           isFile: isFileMsg,
           file: msg.file || null,
@@ -1283,6 +1581,10 @@ async function fetchMessages(conversationId, page = 1) {
       } catch (decryptErr) {
         console.warn(`Failed to decrypt message ${msg.id}:`, decryptErr);
         const isFileMsg = msg.file_id || (msg.file && msg.file.file_id);
+        const isDecryptErr = !isFileMsg || !isLegacyMessageEnvelope(msg);
+        const decryptErrKey = isDecryptErr && decryptErr && decryptErr.code === 'peer_key_changed'
+          ? (groupKeyFromPeerKeyError(decryptErr) || null)
+          : null;
         decrypted.push({
           id: msg.id,
           text: isFileMsg && isLegacyMessageEnvelope(msg)
@@ -1296,7 +1598,17 @@ async function fetchMessages(conversationId, page = 1) {
           sender_avatar_color: msg.sender_avatar_color,
           sender_avatar_url: msg.sender_avatar_url,
           status: msg.status,
-          decryptError: !isFileMsg || !isLegacyMessageEnvelope(msg),
+          decryptError: isDecryptErr,
+          decryptErrorCode: isDecryptErr && decryptErr ? decryptErr.code || null : null,
+          decryptErrorKey: decryptErrKey,
+          missing_legacy_key_version: decryptErr.missing_legacy_key_version,
+          legacy_key_context: decryptErr.legacy_key_context,
+          upgradeTrust: decryptErr.code === 'unverified_upgrade' ? { peerId: decryptErr.peerId, master: decryptErr.master } : null,
+          rawPayload: isDecryptErr
+            ? (conv.type === 'group'
+                ? { ...msg, group_id: conv.id }
+                : { ...msg, conversation_id: data.conversation_id || conv.id })
+            : null,
           senderAuthWarning: isLegacyMessageEnvelope(msg) ? messageSenderAuthWarning(msg) : null,
           isFile: isFileMsg,
           file: msg.file || null,
@@ -1588,9 +1900,66 @@ function renderRightPanelMembers(conv) {
 // 4. WebSocket Connection
 // ============================================================================
 
+function createVaultSocketState(send, onAccess) {
+  let binding = 'unbound_or_locked';
+  let ready = false;
+  let terminal = false;
+  let sequence = 0;
+  let pending;
+  let legacyAllowed = false;
+  let localUnlocked = false;
+
+  function reset() {
+    ready = false;
+    pending = undefined;
+    binding = 'unbound_or_locked';
+  }
+
+  function requestBind(state) {
+    legacyAllowed = !!state?.legacyAllowed;
+    localUnlocked = !!state?.unlocked;
+    if (!localUnlocked) binding = 'unbound_or_locked';
+    if (!ready || terminal) return;
+    const id = 'vault-bind-' + (++sequence);
+    if (send({ event: 'device.session.bind', request_id: id, data: {} })) pending = id;
+  }
+
+  function canChat() {
+    return ready && !terminal && (legacyAllowed || (localUnlocked && binding === 'bound_active'));
+  }
+
+  return {
+    reset,
+    requestBind,
+    connected(state) {
+      ready = true;
+      requestBind(state);
+      if (legacyAllowed && !terminal) onAccess();
+    },
+    bound(envelope) {
+      if (!ready || terminal || !pending || envelope.request_id !== pending) return;
+      pending = undefined;
+      const previouslyAllowed = canChat();
+      binding = envelope.data?.binding_state === 'bound_active' && !envelope.data.requires_vmk_unlock
+        ? 'bound_active' : 'unbound_or_locked';
+      if (!previouslyAllowed && canChat()) onAccess();
+      return true;
+    },
+    stop() { terminal = true; reset(); },
+    isStopped: () => terminal,
+    canChat
+  };
+}
+
+function resumeVaultChat() {
+  if (!chatStartupComplete || !vaultSocket?.canChat()) return;
+  chatOutbox?.resendPending();
+  void syncCatchUp();
+}
+
 function connectWebSocket() {
   const protocol = window.location.protocol === "https:" ? "wss" : "ws";
-  const url = `${protocol}://${window.location.host}/ws/chat/`;
+  const url = `${protocol}://${window.location.host}/ws/chat/?e2ee_cap=v3`;
 
   // T33: message outbox — ACK timeout, late-ACK revival, same-ID resend.
   msgApplyQueue = ChatConnection.createApplyQueue();
@@ -1599,7 +1968,7 @@ function connectWebSocket() {
     maxAttempts: 5,
     onDeliver(envelope) {
       const socket = chatConn && chatConn.socket();
-      if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+      if (!vaultSocket?.canChat() || !socket || socket.readyState !== WebSocket.OPEN) return false;
       socket.send(JSON.stringify(Object.assign({ protocol_version: "1.0" }, envelope)));
       return true;
     },
@@ -1612,6 +1981,20 @@ function connectWebSocket() {
     },
   });
 
+  vaultSocket = createVaultSocketState(
+    payload => chatConn.send({ protocol_version: '1.0', ...payload }), resumeVaultChat
+  );
+  const requestBinding = () => vaultSocket.requestBind(window.iChatKeyVault?.sessionState?.());
+  for (const event of ['ichat:vault-ready', 'ichat:vault-unlocked', 'ichat:vault-locked']) {
+    window.addEventListener(event, requestBinding);
+  }
+  if (window.iChatKeyVault) {
+    window.iChatKeyVault.stopChat = () => {
+      window.iChatKeyVault.cancelVaultUpdate?.();
+      vaultSocket.stop();
+      chatConn.disconnect();
+    };
+  }
   chatConn = ChatConnection.createConnection({
     url,
     heartbeatInterval: 25000,
@@ -1621,14 +2004,21 @@ function connectWebSocket() {
     onState(state) {
       if (state === "online") {
         updateConnectionBadge("connected");
-        // T33: resend unconfirmed sends with the SAME client_message_id,
-        // then pull anything missed while offline.
-        chatOutbox.resendPending();
-        syncCatchUp();
         return;
       }
-      if (state === "auth_required" || state === "unsupported") {
-        updateConnectionBadge(state === "auth_required" ? "auth_required" : "unsupported");
+      window.iChatKeyVault?.pauseVaultUpdate?.();
+      vaultSocket.reset();
+      if (state === "auth_required") {
+        window.iChatKeyVault?.cancelVaultUpdate?.();
+        updateConnectionBadge('auth_required');
+        if (window.iChatKeyVault?.onDeviceRevoked) void window.iChatKeyVault.onDeviceRevoked();
+        else window.location.assign('/login/');
+        return;
+      }
+      if (state === "unsupported") {
+        window.iChatKeyVault?.cancelVaultUpdate?.();
+        vaultSocket.stop();
+        updateConnectionBadge('unsupported');
         return;
       }
       if (state === "connecting" || state === "reconnecting") {
@@ -1644,8 +2034,6 @@ function connectWebSocket() {
       handleIncomingMessage(envelope);
     },
   });
-  chatConn.connect();
-
   // T21: hydrate the encrypted-at-rest KV (drafts, AI history) once, then
   // refresh any visible draft preview from the decrypted cache.
   secureKvHydrate().then(() => {
@@ -1653,20 +2041,22 @@ function connectWebSocket() {
   });
 
   // T33: immediate retry when the network or the tab comes back.
-  window.addEventListener("online", () => chatConn.networkUp());
+  const reconnect = () => { if (!vaultSocket.isStopped()) chatConn.networkUp(); };
+  window.addEventListener("online", reconnect);
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") chatConn.networkUp();
+    if (document.visibilityState === "visible") reconnect();
   });
 
   wsClient = {
     PROTOCOL_VERSION: "1.0",
     sendPayload(payload) {
-      return chatConn.send(Object.assign({ protocol_version: wsClient.PROTOCOL_VERSION }, payload));
+      return vaultSocket.canChat() && chatConn.send(Object.assign({ protocol_version: wsClient.PROTOCOL_VERSION }, payload));
     },
     outbox: chatOutbox,
     disconnect() { chatConn.disconnect(); },
-    connect() { chatConn.connect(); },
+    connect() { if (!vaultSocket.isStopped()) chatConn.connect(); },
   };
+  chatConn.connect();
 }
 
 // T34/T33: catch up on missed messages for the active conversation using the
@@ -1702,7 +2092,7 @@ async function syncCatchUp() {
       applyItem: async (item) => {
         const payload = item && item.message;
         if (!payload || payload.message_id == null) return true;
-        const itemConvId = payload.group_id !== undefined ? payload.group_id : payload.conversation_id;
+        const itemConvId = payload.group_id ?? payload.conversation_id;
         // Non-active conversations share the background registry with the
         // realtime handlers, so a message delivered on BOTH channels is
         // only counted once.
@@ -1722,7 +2112,7 @@ async function syncCatchUp() {
           }
         }
         const synthetic = {
-          event: payload.group_id !== undefined ? "message.group.new" : "message.single.new",
+          event: payload.group_id !== undefined || payload.conversation_type === 'group' ? "message.group.new" : "message.single.new",
           data: payload,
         };
         // Called INSIDE the walker's page task, which already runs on the
@@ -1745,13 +2135,53 @@ async function syncCatchUp() {
   }
 }
 
+async function retryCurrentVaultFailures({ legacyOnly = false } = {}) {
+  const conversationId = activeChatId;
+  for (const item of [...messages]) {
+    if (activeChatId !== conversationId) return;
+    if (item.decryptError && item.rawPayload && (!legacyOnly || item.missing_legacy_key_version)) {
+      await retryFailedDecrypt(item, item.rawPayload);
+    }
+  }
+}
+
+function handleVaultUpdate(payload) {
+  window.iChatKeyVault?.queueVaultUpdate?.(refresh => {
+    vaultUpdateQueue = vaultUpdateQueue.then(async () => {
+      if (!await refresh()) return;
+      if (payload.compat_rollback) window.showE2EECompatibilityNotice?.(activeChatId, true);
+      await retryCurrentVaultFailures();
+      const conv = conversationsById[activeChatId];
+      if (conv && !payload.compat_rollback) await window.refreshE2EECompatibilityNotice?.(conv);
+    }).catch(error => logToCryptoConsole('[Vault refresh] ' + (error.code || error.message)));
+  });
+}
+
 function handleIncomingMessage(data) {
+  if (!data) return;
   const event = data.event || data.type;
 
   if (event === 'connection.ready') {
     logToCryptoConsole(`[WebSocket] Ready for user ${data.data?.user_id || myUserId}`);
     updateConnectionBadge('connected');
-  } else if (event === 'message.single.new') {
+    window.iChatKeyVault?.bindSessionScope?.(data.data);
+    vaultSocket?.connected(window.iChatKeyVault?.sessionState?.() || { legacyAllowed: true });
+    return;
+  }
+  if (event === 'device.session.bind') {
+    if (vaultSocket?.bound(data)) {
+      window.iChatKeyVault?.bindSessionScope?.(data.data);
+      window.iChatKeyVault?.resumeVaultUpdate?.(data.data);
+    }
+    return;
+  }
+  if (event === 'device.revoked') { void window.iChatKeyVault?.onDeviceRevoked?.(data.data); return; }
+  if (event === 'vault.updated') { handleVaultUpdate(data.data || {}); return; }
+  if (event === 'device.updated') { void window.iChatKeyVault?.onDevicesUpdated?.(); return; }
+  if (event === 'pairing.updated') { window.iChatKeyVault?.onPairingUpdated?.(data.data || {}); return; }
+  if (event !== 'error' && vaultSocket && !vaultSocket.canChat()) return;
+
+  if (event === 'message.single.new') {
     if (msgApplyQueue) {
       msgApplyQueue.enqueue(() => handlePrivateMessageReceived(data));
     } else {
@@ -1799,19 +2229,30 @@ function handleIncomingMessage(data) {
   }
 }
 
+function e2eeSendErrorLabel(code, fallback) {
+  if (code === 'recipient_key_changed') return recipientKeyChangedLabel();
+  if (code === 'v3_send_paused') return vaultText('send_paused',
+    'Sending is temporarily paused. You can still read message history.');
+  return fallback;
+}
+window.e2eeSendErrorLabel = e2eeSendErrorLabel;
+
 async function handleWebSocketError(data) {
   const payload = data.data || {};
   const requestId = data.request_id || payload.request_id;
   const code = payload.code || data.code || 'error';
-  const message = code === 'recipient_key_changed'
+  const fallback = code === 'recipient_key_changed'
     ? recipientKeyChangedLabel() : (payload.message || data.message || 'Unknown error');
+  const message = window.e2eeSendErrorLabel?.(code, fallback) || fallback;
   logToCryptoConsole(`[WebSocket Error] ${code}: ${message}`);
 
   // P4 T31: protocol-level failures are not tied to a pending message.
   if (code === 'unsupported_protocol_version') {
+    vaultSocket?.stop();
     updateConnectionBadge('unsupported');
     return;
   }
+  if (code === 'device_revoked') { void window.iChatKeyVault?.onDeviceRevoked?.(); return; }
   if (code === 'authentication_required') {
     const next = encodeURIComponent(window.location.pathname + window.location.search);
     window.location.href = `/login/?next=${next}`;
@@ -1820,9 +2261,29 @@ async function handleWebSocketError(data) {
 
   if (requestId && pendingOutgoingMessages[requestId]) {
     const pending = pendingOutgoingMessages[requestId];
+    const auth = window.iChatAuthenticatedE2EE;
+    if (pending.retrying) return;
+    if (pending.retrySend && auth?.canRetrySend?.({ code })) {
+      chatOutbox.failed(requestId, message, false);
+      pending.retrying = true;
+      try {
+        await pending.retrySend(Object.assign(new Error(message), { code }));
+        return;
+      } catch (cause) {
+        if (!chatOutbox.get(requestId)?.retryable) delete pendingOutgoingMessages[requestId];
+        if (auth.canRetrySend(cause) || cause.code === 'unverified_upgrade' || cause.code === 'v3_send_paused') {
+          chatOutbox.failed(requestId, cause.message, false);
+          restoreRejectedDraft(pending.conversationId, pending.text);
+        }
+        window.showToast?.(window.e2eeSendErrorLabel?.(cause.code, cause.message) || cause.message);
+        return;
+      } finally {
+        pending.retrying = false;
+      }
+    }
     delete pendingOutgoingMessages[requestId];
     const msg = messages.find(m => m.id === requestId);
-    const staleKey = code === 'recipient_key_changed';
+    const staleKey = code === 'recipient_key_changed' || code === 'v3_send_paused';
     if (staleKey) restoreRejectedDraft(pending.conversationId, pending.text);
     if (msg) {
       if (chatOutbox && chatOutbox.failed(requestId, message, !staleKey)) {
@@ -1841,7 +2302,8 @@ async function handleWebSocketError(data) {
     }
   }
 
-  window.showToast && window.showToast(message);
+  if (code === 'v3_send_paused') showV3SendPausedNotice();
+  else window.showToast?.(message);
 }
 
 
@@ -1908,10 +2370,18 @@ async function handlePrivateMessageReceived(data, meta) {
     senderAuthWarning: !decryptError && messageSenderAuthWarning(payload),
     isSystem,
     decryptError: !!decryptError,
+    decryptErrorCode: decryptError ? (decryptError.code || null) : null,
+    missing_legacy_key_version: decryptError?.missing_legacy_key_version,
+    legacy_key_context: decryptError?.legacy_key_context,
+    upgradeTrust: decryptError?.code === 'unverified_upgrade' ? { peerId: decryptError.peerId, master: decryptError.master } : null,
+    decryptErrorKey: decryptError && decryptError.code === 'peer_key_changed'
+      ? (groupKeyFromPeerKeyError(decryptError) || null)
+      : null,
+    rawPayload: decryptError ? { ...payload, conversation_id: convId } : null,
     reply_to_message_id: payload.reply_to_message_id,
     isFile: isFileMsg,
     file: fileData,
-    fileKeyAlgorithm: isFileMsg && payload.algorithm === window.iChatAuthenticatedE2EE?.algorithm ? payload.algorithm : null,
+    fileKeyAlgorithm: isFileMsg && !isLegacyMessageEnvelope(payload) ? payload.algorithm : null,
     message_type: payload.message_type || 'text',
     file_id: payload.file_id || (fileData ? fileData.file_id : null),
   };
@@ -1984,8 +2454,9 @@ async function handlePrivateMessageReceived(data, meta) {
 
 async function handleGroupMessageReceived(data, meta) {
   const payload = data.data || data;
-  const convId = Number(payload.group_id);
-  if (Number(payload.sender_id) === Number(myUserId) && payload.client_message_id &&
+  const convId = Number(payload.group_id ?? payload.conversation_id);
+  const v3 = payload.algorithm && payload.algorithm === window.iChatAuthenticatedE2EE?.v3Algorithm;
+  if (!v3 && Number(payload.sender_id) === Number(myUserId) && payload.client_message_id &&
       pendingOutgoingMessages[payload.client_message_id]) {
     handleMessageAccepted({ data: { ...payload, status: 'sent' } });
     return true;
@@ -1994,97 +2465,133 @@ async function handleGroupMessageReceived(data, meta) {
   const isFileMsg = payload.file_id || (payload.file && payload.file.file_id);
   const fileData = payload.file || null;
   const isSystem = isPlainSystemMessage(payload);
+  let plaintext;
+  let decryptError = null;
 
   try {
-    let plaintext;
     if (isSystem) {
       plaintext = payload.ciphertext || '';
     } else if (isFileMsg && isLegacyMessageEnvelope(payload) &&
         !canDecryptMessagePayload(payload, 'group')) {
       plaintext = '[' + (payload.message_type || 'file') + ']';
     } else if (window.iChatGroupE2EE) {
-      plaintext = await window.iChatGroupE2EE.decryptGroupMessage({ ...payload, group_id: convId });
+      plaintext = await window.iChatGroupE2EE.decryptGroupMessage(
+        v3 ? payload : { ...payload, group_id: convId }
+      );
     } else {
       throw new Error('missing_key_material');
     }
-
-    const newMsg = {
-      id: payload.message_id,
-      text: plaintext,
-      created_at: payload.created_at || new Date().toISOString(),
-      time: formatClockTime(new Date(payload.created_at || Date.now())),
-      isSelf: payload.sender_id === myUserId,
-      sender: payload.sender_id,
-      sender_name: payload.sender_name || (getGroupMemberInfo(convId, payload.sender_id) || {}).display_name,
-      sender_avatar_url: payload.sender_avatar_url || '',
-      status: 'received',
-      senderAuthWarning: messageSenderAuthWarning(payload),
-      isSystem,
-      reply_to_message_id: payload.reply_to_message_id,
-      isFile: isFileMsg,
-      file: fileData,
-      fileKeyAlgorithm: isFileMsg && payload.algorithm === window.iChatAuthenticatedE2EE?.algorithm ? payload.algorithm : null,
-      message_type: payload.message_type || 'text',
-      file_id: payload.file_id || (fileData ? fileData.file_id : null),
-    };
-
-    const isActive = convId === Number(activeChatId);
-    if (isActive) {
-      const existing = messages.find(msg => msg.id === payload.message_id);
-      if (existing) return !existing.decryptError || applyDecryptedPlaceholder(existing, payload, plaintext);
-    } else if (backgroundSeen(convId, payload.message_id)) {
-      return true;
-    }
-
-    if (isActive) {
-      const insertIdx = ChatConnection.timelineInsertIndex(messages, newMsg);
-      messages.splice(insertIdx, 0, newMsg);
-      appendMessageElement(newMsg);
-      tagLastMessageRow(newMsg.id);
-      const following = messages[insertIdx + 1];
-      if (following) {
-        ChatConnection.repositionMessageRow(newMsg.id, following.id);
-      }
-      patchMessageRowInPlace(newMsg);
-      scrollToBottom();
-    } else {
-      if (conv) {
-        backgroundMark(Number(convId), payload.message_id);
-        conv.unread = (conv.unread || 0) + 1;
-        const badge = document.getElementById(`unread-badge-${convId}`);
-        if (badge) {
-          badge.textContent = conv.unread;
-          badge.classList.remove('hidden');
-        }
-      }
-    }
-    if (conv) {
-      const preview = newMsg.senderAuthWarning ? senderAuthWarningLabel(newMsg.senderAuthWarning)
-        : (isFileMsg ? ('[' + (payload.message_type || 'file') + ']') : plaintext);
-      updateSidebarPreview(conv, preview, newMsg.time, isSystem ? null : payload.sender_id);
-    }
-    notifyIncomingChatMessage({
-      convId: Number(convId),
-      convType: 'group',
-      isSelf: newMsg.isSelf,
-      decryptError: Boolean(newMsg.senderAuthWarning),
-      isFileMsg: isFileMsg,
-      text: isFileMsg ? '' : plaintext,
-      senderName: newMsg.sender_name,
-      source: meta && meta.source,
-    });
   } catch (err) {
     console.error('Failed to decrypt incoming group message:', err);
-    notifyIncomingChatMessage({
-      convId: Number(convId), convType: 'group',
-      isSelf: payload.sender_id === myUserId,
-      decryptError: true, isFileMsg: isFileMsg, text: '',
-      senderName: payload.sender_name,
-      source: meta && meta.source,
-    });
-    return false;
+    if (isFileMsg && isLegacyMessageEnvelope(payload)) {
+      plaintext = '[' + (payload.message_type || 'file') + ']';
+    } else {
+      plaintext = decryptFailureLabel(err);
+      decryptError = err;
+    }
   }
-  return true;
+
+  if (v3 && !decryptError && Number(payload.sender_id) === Number(myUserId) &&
+      pendingOutgoingMessages[payload.client_message_id]) {
+    handleMessageAccepted({ data: { ...payload, status: 'sent' } });
+    return true;
+  }
+
+  const isActive = convId === Number(activeChatId);
+  if (isActive) {
+    const existing = messages.find(msg => msg.id === payload.message_id);
+    if (existing) {
+      if (!existing.decryptError) return true;
+      return !decryptError && applyDecryptedPlaceholder(existing, payload, plaintext);
+    }
+  } else if (backgroundSeen(convId, payload.message_id)) {
+    return true;
+  }
+
+  const decryptErrKey = decryptError && decryptError.code === 'peer_key_changed'
+    ? (typeof groupKeyFromPeerKeyError === 'function' ? groupKeyFromPeerKeyError(decryptError) : decryptError.key || null)
+    : null;
+
+  const newMsg = {
+    id: payload.message_id,
+    text: plaintext,
+    created_at: payload.created_at || new Date().toISOString(),
+    time: formatClockTime(new Date(payload.created_at || Date.now())),
+    isSelf: payload.sender_id === myUserId,
+    sender: payload.sender_id,
+    sender_name: payload.sender_name || (getGroupMemberInfo(convId, payload.sender_id) || {}).display_name,
+    sender_avatar_url: payload.sender_avatar_url || '',
+    status: 'received',
+    senderAuthWarning: !decryptError && messageSenderAuthWarning(payload),
+    isSystem,
+    decryptError: !!decryptError,
+    decryptErrorCode: decryptError ? (decryptError.code || null) : null,
+    missing_legacy_key_version: decryptError?.missing_legacy_key_version,
+    legacy_key_context: decryptError?.legacy_key_context,
+    upgradeTrust: decryptError?.code === 'unverified_upgrade' ? { peerId: decryptError.peerId, master: decryptError.master } : null,
+    decryptErrorKey: decryptErrKey,
+    rawPayload: decryptError ? { ...payload, group_id: convId } : null,
+    reply_to_message_id: payload.reply_to_message_id,
+    isFile: isFileMsg,
+    file: fileData,
+    fileKeyAlgorithm: isFileMsg && !isLegacyMessageEnvelope(payload) ? payload.algorithm : null,
+    message_type: payload.message_type || 'text',
+    file_id: payload.file_id || (fileData ? fileData.file_id : null),
+  };
+
+  if (conv) {
+    const preview = decryptError
+      ? 'Encrypted message'
+      : newMsg.senderAuthWarning
+        ? senderAuthWarningLabel(newMsg.senderAuthWarning)
+        : (isFileMsg ? ('[' + (payload.message_type || 'file') + ']') : plaintext);
+    updateSidebarPreview(conv, preview, newMsg.time, decryptError || isSystem ? null : payload.sender_id);
+  }
+
+  if (isActive) {
+    const insertIdx = ChatConnection.timelineInsertIndex(messages, newMsg);
+    messages.splice(insertIdx, 0, newMsg);
+    appendMessageElement(newMsg);
+    tagLastMessageRow(newMsg.id);
+    const following = messages[insertIdx + 1];
+    if (following) {
+      ChatConnection.repositionMessageRow(newMsg.id, following.id);
+    }
+    patchMessageRowInPlace(newMsg);
+    scrollToBottom();
+  } else if (conv) {
+    if (!decryptError) {
+      backgroundMark(Number(convId), payload.message_id);
+    }
+    // Increment unread at most once per (convId, message_id) so sync retries on
+    // decrypt failure neither miss unread nor double-count when later recovered.
+    const alreadyCounted = typeof backgroundUnreadMarked === 'function'
+      ? backgroundUnreadMarked(Number(convId), payload.message_id)
+      : false;
+    if (!newMsg.isSelf && !alreadyCounted) {
+      if (typeof backgroundMarkUnread === 'function') {
+        backgroundMarkUnread(Number(convId), payload.message_id);
+      }
+      conv.unread = (conv.unread || 0) + 1;
+      const badge = document.getElementById(`unread-badge-${convId}`);
+      if (badge) {
+        badge.textContent = conv.unread;
+        badge.classList.remove('hidden');
+      }
+    }
+  }
+
+  notifyIncomingChatMessage({
+    convId: Number(convId),
+    convType: 'group',
+    isSelf: newMsg.isSelf,
+    decryptError: !!decryptError || Boolean(newMsg.senderAuthWarning),
+    isFileMsg: isFileMsg,
+    text: decryptError || isFileMsg ? '' : plaintext,
+    senderName: newMsg.sender_name,
+    source: meta && meta.source,
+  });
+  return !decryptError;
 }
 
 function handleMessageStatusUpdate(data) {
@@ -2348,7 +2855,7 @@ function updateConnectionBadge(status) {
     className = 'connection-badge disconnected visible';
   } else if (status === 'unsupported') {
     icon = 'alert-triangle';
-    text = _t4('Client outdated - please update', '客户端版本过旧，请升级', '用戶端版本過舊，請升級', 'クライアントが古いため更新が必要です');
+    text = vaultText('reload_upgrade', 'Reload this page to use the updated encryption protocol.');
     className = 'connection-badge disconnected visible';
   } else {
     icon = 'wifi-off';
@@ -2358,6 +2865,13 @@ function updateConnectionBadge(status) {
 
   badge.className = className;
   badge.innerHTML = '<i data-lucide="' + icon + '" class="w-3.5 h-3.5"></i><span>' + text + '</span>';
+  if (status === 'unsupported') {
+    const reload = document.createElement('button');
+    reload.type = 'button';
+    reload.textContent = _t4('Reload', '重新加载', '重新載入', '再読み込み');
+    reload.addEventListener('click', () => window.location.reload());
+    badge.append(reload);
+  }
   if (window.lucide) window.lucide.createIcons({ nodes: badge.querySelectorAll('[data-lucide]') });
 }
 
@@ -2566,6 +3080,7 @@ async function markRenderedConversationRead(conv, selectionVersion, history, ret
   const response = await fetch('/api/conversations/' + conv.id + '/read/', {
     method: 'POST',
     headers: {
+      ...window.iChatAuthenticatedE2EE?.capabilityHeaders,
       'Content-Type': 'application/json',
       'X-CSRFToken': getCookie('csrftoken') || ''
     },
@@ -2667,6 +3182,7 @@ async function selectChat(chatId) {
   // E2EE UI
   const securityBanner = document.getElementById("chat-input-security-banner");
   if (securityBanner) securityBanner.classList.toggle("hidden", !conv.is_secure);
+  window.refreshE2EECompatibilityNotice?.(conv).catch(() => {});
 
   // Show chat, hide empty state
   document.getElementById("active-chat-window").classList.remove("hidden");
@@ -3946,65 +4462,84 @@ async function sendMessage() {
   updateMarkdownPreview();
 
   try {
-    // ── Encrypt ──────────────────────────────────────────────
-    let wsEvent, wsData, httpUrl, httpBody;
+    const auth = window.iChatAuthenticatedE2EE;
+    const buildEnvelope = async ({ requireV3 }) => {
+      // ── Encrypt ──────────────────────────────────────────────
+      let wsEvent, wsData;
+      const replyToMessageId = tempMsg.reply_to == null ? null : Number(tempMsg.reply_to);
+      const binding = { clientMessageId: clientMsgId, replyToMessageId, requireV3 };
 
-    if (conv.type === "group") {
-      if (!window.iChatGroupE2EE || !window.iChatGroupE2EE.encryptGroupMessage) {
-        throw new Error("Group E2EE module is not loaded.");
+      if (conv.type === "group") {
+        if (!window.iChatGroupE2EE || !window.iChatGroupE2EE.encryptGroupMessage) {
+          throw new Error("Group E2EE module is not loaded.");
+        }
+        const memberIds = await fetchGroupMemberIds(conv.id);
+        const result = await encryptGroupMessageWithTrustRetry({
+          plaintext: text,
+          conv,
+          membershipVersion: conv.membership_version || window.activeMembershipVersion || 1,
+          memberIds, ...binding,
+        });
+        wsEvent = "message.group.send";
+        wsData = result.algorithm === auth?.v3Algorithm ? result : {
+          group_id: conv.id,
+          membership_version: result.membership_version,
+          sender_key_version: result.sender_key_version,
+          message_type: "text",
+          algorithm: result.algorithm,
+          client_message_id: clientMsgId,
+          recipients: result.recipients,
+          sender_copy: result.sender_copy || undefined,
+          reply_to_message_id: tempMsg.reply_to || undefined
+        };
+      } else {
+        if (!window.iChatPrivateE2EE || !window.iChatPrivateE2EE.encryptPrivateMessage || !conv.peer_id) {
+          throw new Error("Private E2EE module or peer information is missing.");
+        }
+        const result = await encryptPrivateMessageWithTrustRetry({ text, conv, ...binding });
+        wsEvent = "message.single.send";
+        wsData = result.algorithm === auth?.v3Algorithm ? result : {
+          conversation_id: conv.id,
+          receiver_id: conv.peer_id,
+          ciphertext: result.ciphertext,
+          nonce: result.nonce,
+          auth_tag: result.auth_tag,
+          sender_ephemeral_public_key: result.sender_ephemeral_public_key,
+          sender_copy: result.sender_copy,
+          algorithm: result.algorithm,
+          sender_key_version: result.sender_key_version,
+          receiver_key_version: result.receiver_key_version,
+          client_message_id: clientMsgId,
+          message_type: "text",
+          reply_to_message_id: tempMsg.reply_to || undefined,
+        };
       }
-      const memberIds = await fetchGroupMemberIds(conv.id);
-      const result = await encryptGroupMessageWithTrustRetry({
-        plaintext: text,
-        conv,
-        membershipVersion: conv.membership_version || window.activeMembershipVersion || 1,
-        memberIds
-      });
-      wsEvent = "message.group.send";
-      wsData = {
-        group_id: conv.id,
-        membership_version: result.membership_version,
-        sender_key_version: result.sender_key_version,
-        message_type: "text",
-        algorithm: result.algorithm,
-        client_message_id: clientMsgId,
-        recipients: result.recipients,
-        sender_copy: result.sender_copy || undefined,
-        reply_to_message_id: tempMsg.reply_to || undefined
-      };
-      httpUrl = `/api/conversations/${conv.id}/messages/send-group/`;
-      httpBody = JSON.stringify(wsData);
-    } else {
-      if (!window.iChatPrivateE2EE || !window.iChatPrivateE2EE.encryptPrivateMessage || !conv.peer_id) {
-        throw new Error("Private E2EE module or peer information is missing.");
-      }
-      const result = await encryptPrivateMessageWithTrustRetry({ text, conv });
-      wsEvent = "message.single.send";
-      wsData = {
-        conversation_id: conv.id,
-        receiver_id: conv.peer_id,
-        ciphertext: result.ciphertext,
-        nonce: result.nonce,
-        auth_tag: result.auth_tag,
-        sender_ephemeral_public_key: result.sender_ephemeral_public_key,
-        sender_copy: result.sender_copy,
-        algorithm: result.algorithm,
-        sender_key_version: result.sender_key_version,
-        receiver_key_version: result.receiver_key_version,
-        client_message_id: clientMsgId,
-        message_type: "text",
-        reply_to_message_id: tempMsg.reply_to || undefined,
-      };
-      httpUrl = `/api/conversations/${conv.id}/messages/send/`;
-      httpBody = JSON.stringify(wsData);
-    }
+      return { event: wsEvent, request_id: clientMsgId, data: wsData };
+    };
+    const httpUrl = `/api/conversations/${conv.id}/messages/${conv.type === 'group' ? 'send-group' : 'send'}/`;
+    const sendHttp = envelope => apiFetch(httpUrl, { method: "POST", body: JSON.stringify(envelope.data) });
+    const retrySend = async rejection => {
+      const entry = chatOutbox.get(clientMsgId);
+      const accepted = await auth.retrySend(async options => {
+        const envelope = await buildEnvelope(options);
+        entry.envelope = envelope;
+        try {
+          return await sendHttp(envelope);
+        } catch (cause) {
+          const retryable = (!cause.code && cause.status === undefined) || cause.code === 'storage_unavailable';
+          chatOutbox.failed(clientMsgId, cause.message, retryable);
+          throw cause;
+        }
+      }, rejection);
+      handleMessageAccepted({ data: accepted });
+    };
 
     // ── Send: WebSocket first, HTTP fallback ──────────────────
     // T20 review: the envelope enters the OUTBOX BEFORE any transport is
     // attempted - an offline send must survive for same-ID resend after
     // reconnect (previously only the ws-ok path was tracked, so offline
     // sends vanished when the HTTP fallback also failed).
-    const envelope = { event: wsEvent, request_id: clientMsgId, data: wsData };
+    const envelope = auth?.retrySend ? await auth.retrySend(buildEnvelope) : await buildEnvelope({});
     chatOutbox.track(clientMsgId, envelope, {
       conversationId: conv.id,
       conversationType: conv.type,
@@ -4012,7 +4547,8 @@ async function sendMessage() {
     pendingOutgoingMessages[clientMsgId] = {
       conversationId: conv.id,
       conversationType: conv.type,
-      text
+      text,
+      retrySend
     };
 
     let accepted;
@@ -4025,18 +4561,28 @@ async function sendMessage() {
 
     // WebSocket unavailable — fall back to HTTP
     logToCryptoConsole("[Send] WebSocket unavailable, falling back to HTTP");
-    accepted = await apiFetch(httpUrl, { method: "POST", body: httpBody });
+    try {
+      accepted = await sendHttp(envelope);
+    } catch (cause) {
+      if (!auth?.canRetrySend?.(cause)) throw cause;
+      chatOutbox.failed(clientMsgId, cause.message, false);
+      await retrySend(cause);
+      return;
+    }
     chatOutbox.accepted(clientMsgId);
     handleMessageAccepted({ data: accepted });
   } catch (err) {
-    if (err.code === 'recipient_key_changed') {
+    if (err.code === 'recipient_key_changed' || err.code === 'v3_send_paused' ||
+        err.code === 'unverified_upgrade' || window.iChatAuthenticatedE2EE?.canRetrySend?.(err)) {
       delete pendingOutgoingMessages[clientMsgId];
       chatOutbox.failed(clientMsgId, err.message, false);
+      restoreRejectedDraft(conv.id, text);
     }
-    if (err.code === 'recipient_key_changed' || err.code === 'peer_key_changed') restoreRejectedDraft(conv.id, text);
+    if (err.code === 'peer_key_changed') restoreRejectedDraft(conv.id, text);
     console.error("Send failed:", err);
     logToCryptoConsole("[Send Error] " + err.message);
-    window.showToast(err.message || "Send failed.");
+    if (err.code === 'v3_send_paused') showV3SendPausedNotice();
+    else window.showToast(err.message || "Send failed.");
     const idx = messages.findIndex(m => m.id === clientMsgId);
     if (idx >= 0) { messages[idx].status = "failed"; patchMessageStatusInPlace(messages[idx]); }
   }
@@ -6340,6 +6886,12 @@ function renderStatusIconHtml(msg) {
 }
 
 function senderAuthWarningLabel(warning) {
+  if (warning?.includes('historical_master') || warning?.includes('revoked_device_history')) {
+    const labels = [];
+    if (warning.includes('historical_master')) labels.push(vaultText('historical_master', 'Sent by this contact’s previously verified identity'));
+    if (warning.includes('revoked_device_history')) labels.push(vaultText('revoked_history', 'Historical message from a removed device'));
+    return labels.join(' · ');
+  }
   if (warning === 'historical_key') {
     return _t4(
       'Historical sender key unverified', '历史发件人密钥未经验证',
@@ -6489,7 +7041,34 @@ function createMessageBubbleElementNew(msg, groupMeta, conv) {
   if (msg.isSystem || msg.decryptError) {
     div.className += " message-row-system";
     var text = msg.decryptError ? msg.text : getSystemMessageTranslation(msg.text);
-    div.innerHTML = '<div class="system-capsule"><span>' + escapeHtml(text) + '</span></div>';
+    var canVerifyPeerKey = Boolean(msg.decryptError && msg.decryptErrorCode === "peer_key_changed" && msg.decryptErrorKey);
+    var verifyBtnHtml = canVerifyPeerKey
+      ? ' <button type="button" class="ichat-verify-peer-key-btn" style="margin-left:8px;padding:2px 8px;border-radius:999px;border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer;font-size:12px;font-weight:600;">'
+        + escapeHtml(currentLanguage === "zh" ? "核对新指纹" : "Verify New Fingerprint")
+        + '</button>'
+      : '';
+    div.innerHTML = '<div class="system-capsule"><span>' + escapeHtml(text) + '</span>' + verifyBtnHtml + '</div>';
+    if (msg.upgradeTrust) {
+      addRecoveryButton(div, currentLanguage === 'zh' ? '核对 v3 指纹' : 'Verify v3 fingerprint', async () => {
+        const { peerId, master } = msg.upgradeTrust;
+        await window.iChatAuthenticatedE2EE.confirmMessageUpgrade(peerId, master);
+        await retryFailedDecrypt(msg, msg.rawPayload);
+        await syncCatchUp();
+      });
+    }
+    if (msg.decryptErrorCode === 'local_key_missing' && msg.missing_legacy_key_version && window.iChatKeyVault?.current?.()) {
+      addLegacyKeyRecoveryButtons(div);
+    }
+    if (canVerifyPeerKey) {
+      var verifyBtn = div.querySelector(".ichat-verify-peer-key-btn");
+      if (verifyBtn) {
+        verifyBtn.addEventListener("click", function(e) {
+          e.preventDefault();
+          e.stopPropagation();
+          verifyAndRetryPeerKeyMessages(msg);
+        });
+      }
+    }
     setTimeout(function() { if (div.querySelector("[data-lucide]")) lucide.createIcons(); }, 0);
     return div;
   }
@@ -6593,6 +7172,51 @@ function createMessageBubbleElementNew(msg, groupMeta, conv) {
   });
   setTimeout(function() { if (div.querySelector("[data-lucide]")) lucide.createIcons(); }, 0);
   return div;
+}
+
+function addLegacyKeyRecoveryButtons(row) {
+  addRecoveryButton(row, vaultText('import_legacy', 'Import an old key backup (JSON)'), () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json,application/json';
+    input.onchange = async () => {
+      if (!input.files[0]) return;
+      try {
+        const { record } = await window.iChatKeyManager.readCompatibilityBackup(input.files[0]);
+        await window.iChatKeyVault.current().importCompatibilityBackup(record);
+        await retryCurrentVaultFailures({ legacyOnly: true });
+      } catch (error) {
+        window.showToast?.(vaultText(error.code === 'invalid_legacy_backup' ? error.code : 'operation_failed', error.message));
+      }
+    };
+    input.click();
+  });
+  addRecoveryButton(row, vaultText('rotate_compat', 'Rotate roaming compatibility key'), async () => {
+    if (!window.confirm(vaultText('rotate_confirm',
+      'Rotate the compatibility key for future messages? Import the matching old key to recover this message.'))) return;
+    await window.iChatKeyVault.current().rotateCompatKey();
+    clearE2EEKeyError();
+    window.showToast?.(vaultText('rotate_done', 'Compatibility key rotated.'));
+  });
+}
+
+function addRecoveryButton(row, label, action) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'ichat-verify-peer-key-btn ml-2 underline';
+  button.textContent = label;
+  button.addEventListener('click', async event => {
+    event.stopPropagation();
+    button.disabled = true;
+    try {
+      await action();
+    } catch (cause) {
+      if (cause.code !== 'unverified_upgrade') window.showToast?.(cause.message);
+    } finally {
+      button.disabled = false;
+    }
+  });
+  row.querySelector('.system-capsule').appendChild(button);
 }
 
 // 13. UI Setup & Listeners
@@ -7381,12 +8005,22 @@ function switchToAccount(username) {
     : 'Switch to "' + username + '"? You will be logged out of the current account.';
   if (!window.confirm(msg)) return;
   // T11: logout then redirect to login to switch accounts
-  window.location.href = '/logout/?next=' + encodeURIComponent('/login/?next=/chat/');
+  const url = '/logout/?mode=switch&next=' + encodeURIComponent('/login/?next=/');
+  if (window.iChatKeyVault?.switchAccount) {
+    window.iChatKeyVault.switchAccount(url).catch(error => window.showToast(error.message));
+  } else {
+    window.location.href = url;
+  }
 }
 
 function addNewAccount() {
   // T11: logout first so login_view won't redirect authenticated users away
-  window.location.href = '/logout/?next=' + encodeURIComponent('/login/?next=/chat/?add_account=1');
+  const url = '/logout/?mode=switch&next=' + encodeURIComponent('/login/?next=' + encodeURIComponent('/?add_account=1'));
+  if (window.iChatKeyVault?.switchAccount) {
+    window.iChatKeyVault.switchAccount(url).catch(error => window.showToast(error.message));
+  } else {
+    window.location.href = url;
+  }
 }
 
 // ============================================================================
@@ -8382,8 +9016,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   setupEventListeners();
   setupSidebarResizer();
 
+  connectWebSocket();
   try {
-    if (window.iChatKeyManager) {
+    const vaultState = await window.iChatKeyVault?.beforeChat?.();
+    if (window.iChatKeyManager && vaultState !== 'unlocked') {
       await window.iChatKeyManager.initialize();
     }
   } catch (err) {
@@ -8396,8 +9032,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   loadChatNotificationSettings();
   setupDesktopNotificationBridge();
 
-  connectWebSocket();
-
+  chatStartupComplete = true;
+  resumeVaultChat();
   setupInfiniteScroll();
 
   applyLanguage();
@@ -8897,6 +9533,7 @@ window.triggerBlockContactAction = async function(e) {
     const response = await fetch("/api/privacy/block/", {
       method: "POST",
       headers: {
+        ...window.iChatAuthenticatedE2EE?.capabilityHeaders,
         "Content-Type": "application/json",
         "X-CSRFToken": getCookie("csrftoken") || ""
       },
@@ -8940,6 +9577,7 @@ window.triggerMuteAction = async function(e) {
     const response = await fetch(`/api/conversations/${activeChatId}/mute/`, {
       method: nextMuted ? 'POST' : 'DELETE',
       headers: {
+        ...window.iChatAuthenticatedE2EE?.capabilityHeaders,
         'Content-Type': 'application/json',
         'X-CSRFToken': getCookie('csrftoken') || ''
       },
@@ -9154,6 +9792,7 @@ window.submitReport = async function(event) {
     const response = await fetch('/api/reports/', {
       method: 'POST',
       headers: {
+        ...window.iChatAuthenticatedE2EE?.capabilityHeaders,
         'Content-Type': 'application/json',
         'X-CSRFToken': getCookie('csrftoken') || ''
       },
@@ -9210,6 +9849,7 @@ window.confirmDeleteChat = async function() {
     const response = await fetch(isGroup ? `/api/groups/${chatIdToDelete}/leave/` : `/api/conversations/${chatIdToDelete}/`, {
       method: isGroup ? 'POST' : 'DELETE',
       headers: {
+        ...window.iChatAuthenticatedE2EE?.capabilityHeaders,
         'Content-Type': 'application/json',
         'X-CSRFToken': getCookie('csrftoken') || ''
       }
@@ -10295,6 +10935,7 @@ async function syncAiServerModelConfig(sessionId = activeAiAssistantId) {
     const resp = await fetch(`/api/ai/config/?assistant_id=${encodeURIComponent(normalizedSessionId)}`, {
       method: 'GET',
       headers: {
+        ...window.iChatAuthenticatedE2EE?.capabilityHeaders,
         'Accept': 'application/json'
       }
     });
@@ -10343,6 +10984,7 @@ async function saveAiModelSettings() {
     const resp = await fetch('/api/ai/config/', {
       method: 'POST',
       headers: {
+        ...window.iChatAuthenticatedE2EE?.capabilityHeaders,
         'Content-Type': 'application/json',
         'X-CSRFToken': getCookie('csrftoken') || ''
       },
@@ -10381,6 +11023,7 @@ async function clearAiModelSettings() {
     const resp = await fetch('/api/ai/config/', {
       method: 'POST',
       headers: {
+        ...window.iChatAuthenticatedE2EE?.capabilityHeaders,
         'Content-Type': 'application/json',
         'X-CSRFToken': getCookie('csrftoken') || ''
       },
@@ -10617,6 +11260,7 @@ async function sendAiMessage() {
     const response = await fetch('/api/ai/chat/', {
       method: 'POST',
       headers: {
+        ...window.iChatAuthenticatedE2EE?.capabilityHeaders,
         'Content-Type': 'application/json',
         'X-CSRFToken': getCookie('csrftoken') || ''
       },

@@ -139,14 +139,17 @@
       setState(CONNECTION_STATES.CONNECTING);
       attempts += 1;
 
-      socket = o.socketFactory ? o.socketFactory(o.url) : new WebSocket(o.url);
+      var connectedSocket = o.socketFactory ? o.socketFactory(o.url) : new WebSocket(o.url);
+      socket = connectedSocket;
 
-      socket.onopen = function () {
+      connectedSocket.onopen = function () {
+        if (socket !== connectedSocket) return;
         attempts = 0;
         setState(CONNECTION_STATES.ONLINE);
         armHeartbeat();
       };
-      socket.onmessage = function (evt) {
+      connectedSocket.onmessage = function (evt) {
+        if (socket !== connectedSocket) return;
         var envelope = evt && evt.data;
         if (typeof envelope === "string") {
           try { envelope = JSON.parse(envelope); } catch (e) { return; }
@@ -157,7 +160,8 @@
         }
         try { o.onEvent(envelope); } catch (e) { /* observer errors */ }
       };
-      socket.onclose = function (evt) {
+      connectedSocket.onclose = function (evt) {
+        if (socket !== connectedSocket) return;
         clearHeartbeat();
         var code = evt && evt.code;
         if (code === 4401) {

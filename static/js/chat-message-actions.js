@@ -32,7 +32,7 @@
   }
 
   function csrfHeaders() {
-    var headers = { 'Content-Type': 'application/json' };
+    var headers = { 'Content-Type': 'application/json', ...window.iChatAuthenticatedE2EE?.capabilityHeaders };
     var token = getCookie('csrftoken');
     if (token) headers['X-CSRFToken'] = token;
     return headers;
@@ -45,9 +45,11 @@
       body: body ? JSON.stringify(body) : undefined,
     });
     if (!resp.ok) {
-      var errText = '';
-      try { errText = await resp.text(); } catch (_) {}
-      throw new Error('API error: ' + resp.status);
+      var rejection;
+      try { rejection = await resp.json(); } catch (_) {}
+      throw Object.assign(new Error(rejection?.detail || 'API error: ' + resp.status), {
+        code: rejection?.error, status: resp.status,
+      });
     }
     return resp.json().catch(function () { return null; });
   }
@@ -565,6 +567,7 @@
 
     var ok = 0;
     var failed = 0;
+    var paused = false;
     for (var i = 0; i < items.length; i++) {
       try {
         await doForward(items[i], targetConv, { silent: true });
@@ -572,6 +575,10 @@
       } catch (e) {
         failed += 1;
         console.error('Forward selected message failed:', e);
+        if (e.code === 'v3_send_paused') {
+          paused = true;
+          break;
+        }
       }
     }
     if (typeof fetchConversations === 'function') {
@@ -581,7 +588,9 @@
       window.exitSelectMode();
     }
     if (failed) {
-      window.showToast(t('msgForwardFailed', 'Forward failed') + ' (' + ok + '/' + items.length + ')');
+      const fallback = t('msgForwardFailed', 'Forward failed');
+      const label = paused ? (window.e2eeSendErrorLabel?.('v3_send_paused', fallback) || fallback) : fallback;
+      window.showToast(label + ' (' + ok + '/' + items.length + ')');
     } else {
       window.showToast(t('msgForwarded', 'Forwarded'));
     }
@@ -623,104 +632,80 @@
     try {
       var clientMsgId = 'fwd-' + Date.now() + '-' + Math.random().toString(16).slice(2);
       var payload = {
-        original_message_id: msg.isAiAssistant ? null : msg.id,
-        original_conversation_id: msg.isAiAssistant ? null : convId,
+        original_message_id: msg.isAiAssistant ? null : Number(msg.id),
+        original_conversation_id: msg.isAiAssistant ? null : Number(convId),
         client_message_id: clientMsgId,
         message_type: isFileForward ? (msg.message_type || (msg.file && msg.file.message_kind) || 'file') : 'text',
       };
-      var fileKeyBytes;
+      payload.reply_to_message_id = payload.original_conversation_id !== Number(targetConv.id)
+        ? payload.original_message_id : null;
+      var replyToMessageId = payload.reply_to_message_id;
+      var keyResult;
+      var v3Source;
       if (isFileForward) {
-        payload.file_id = sourceFileId;
         if (!window.iChatFileTransfer || !window.iChatFileTransfer.fetchFileKeyBytes) {
           throw new Error('File transfer module not loaded');
         }
-        var keyResult = await window.iChatFileTransfer.fetchFileKeyBytes(
+        keyResult = await window.iChatFileTransfer.fetchFileKeyBytes(
           sourceFileId,
           sourceConv && sourceConv.type === 'group' ? 'group' : 'single',
           msg.fileKeyAlgorithm
         );
-        fileKeyBytes = keyResult.fileKeyBytes;
         if (!plaintext) plaintext = '[' + payload.message_type + ']';
       }
 
-
-      if (targetConv.type === 'group') {
-        // Group target: encrypt for each member
-        if (!window.iChatGroupE2EE || !window.iChatGroupE2EE.encryptGroupMessage) {
-          throw new Error('Group E2EE module not loaded');
+      var auth = window.iChatAuthenticatedE2EE;
+      var group = targetConv.type === 'group';
+      var send = async function ({ requireV3 }) {
+        var memberIds = group && typeof window.fetchGroupMemberIds === 'function'
+          ? await window.fetchGroupMemberIds(targetConv.id) : [];
+        var membershipVersion = window.conversationsById?.[targetConv.id]?.membership_version ||
+          targetConv.membership_version || 1;
+        var encrypt = function (fileId) {
+          var binding = { plaintext, messageType: payload.message_type, fileId,
+            clientMessageId: clientMsgId, replyToMessageId, requireV3 };
+          if (group) {
+            var options = { ...binding, conv: targetConv, groupId: targetConv.id, membershipVersion, memberIds };
+            return window.encryptGroupMessageWithTrustRetry
+              ? window.encryptGroupMessageWithTrustRetry(options) : window.iChatGroupE2EE.encryptGroupMessage(options);
+          }
+          return window.encryptPrivateMessageWithTrustRetry
+            ? window.encryptPrivateMessageWithTrustRetry({ ...binding, text: plaintext, conv: targetConv })
+            : window.iChatPrivateE2EE.encryptPrivateMessage({
+                ...binding, conversationId: targetConv.id, receiverId: targetConv.peer_id,
+              });
+        };
+        var fileId = sourceFileId;
+        var encryption = await encrypt(fileId);
+        var isV3 = auth?.v3Algorithm && encryption.algorithm === auth.v3Algorithm;
+        var source = keyResult;
+        if (isV3 && isFileForward) {
+          v3Source ||= await window.iChatFileTransfer.prepareV3Forward(keyResult, targetConv, payload.message_type);
+          source = v3Source;
+          fileId = source.fileMeta.file_id;
+          if (Number(fileId) !== Number(sourceFileId)) {
+            requireV3 = true;
+            encryption = await encrypt(fileId);
+          }
         }
-        var memberIds = typeof window.fetchGroupMemberIds === 'function'
-          ? await window.fetchGroupMemberIds(targetConv.id)
-          : [];
-        var result = window.encryptGroupMessageWithTrustRetry
-          ? await window.encryptGroupMessageWithTrustRetry({
-              plaintext: plaintext,
-              conv: targetConv,
-              memberIds: memberIds,
-              messageType: payload.message_type,
-              fileId: sourceFileId,
-            })
-          : await window.iChatGroupE2EE.encryptGroupMessage({
-              plaintext: plaintext,
-              groupId: targetConv.id,
-              membershipVersion: targetConv.membership_version || 1,
-              memberIds: memberIds,
-              messageType: payload.message_type,
-              fileId: sourceFileId,
-            });
-        payload.algorithm = result.algorithm;
-        payload.sender_key_version = result.sender_key_version;
-        payload.membership_version = result.membership_version;
-        payload.sender_copy = result.sender_copy;
+        var body = { ...encryption, ...payload };
+        if (!group) body.peer_id = targetConv.peer_id;
         if (isFileForward) {
-          payload.file_keys = await window.iChatFileTransfer.wrapMessageFileKeys(
-            fileKeyBytes, sourceFileId, targetConv.type, result
+          body.file_id = Number(fileId);
+          body.file_keys = await window.iChatFileTransfer.wrapMessageFileKeys(
+            source.fileKeyBytes, fileId, targetConv.type, encryption, source.fileMeta
           );
         }
-        // Enrich each recipient with fields the REST forward view expects:
-        // receiver_id (not user_id), sender_key_version, algorithm
-        payload.recipients = result.recipients.map(function(r) {
-          return {
-            receiver_id: r.user_id || r.receiver_id,
-            ciphertext: r.ciphertext,
-            nonce: r.nonce,
-            auth_tag: r.auth_tag,
-            sender_ephemeral_public_key: r.sender_ephemeral_public_key,
-            algorithm: result.algorithm,
-            sender_key_version: result.sender_key_version,
-            receiver_key_version: r.receiver_key_version,
-          };
-        });
-      } else {
-        // Private chat target: encrypt for the single peer
-        if (!window.iChatPrivateE2EE || !window.iChatPrivateE2EE.encryptPrivateMessage || !targetConv.peer_id) {
-          throw new Error('Private E2EE module or peer info missing');
+        if (group && !isV3) {
+          body.recipients = encryption.recipients.map(recipient => ({
+            ...recipient, receiver_id: recipient.user_id || recipient.receiver_id,
+            algorithm: encryption.algorithm, sender_key_version: encryption.sender_key_version,
+          }));
         }
-        payload.peer_id = targetConv.peer_id;
-        var encResult = window.encryptPrivateMessageWithTrustRetry
-          ? await window.encryptPrivateMessageWithTrustRetry({
-              text: plaintext, conv: targetConv, messageType: payload.message_type, fileId: sourceFileId,
-            })
-          : await window.iChatPrivateE2EE.encryptPrivateMessage({
-              plaintext, conversationId: targetConv.id, receiverId: targetConv.peer_id,
-              messageType: payload.message_type, fileId: sourceFileId,
-            });
-        if (isFileForward) {
-          payload.file_keys = await window.iChatFileTransfer.wrapMessageFileKeys(
-            fileKeyBytes, sourceFileId, targetConv.type, encResult
-          );
-        }
-        payload.ciphertext = encResult.ciphertext;
-        payload.nonce = encResult.nonce;
-        payload.auth_tag = encResult.auth_tag;
-        payload.sender_ephemeral_public_key = encResult.sender_ephemeral_public_key;
-        payload.sender_copy = encResult.sender_copy;
-        payload.algorithm = encResult.algorithm;
-        payload.sender_key_version = encResult.sender_key_version;
-        payload.receiver_key_version = encResult.receiver_key_version;
-      }
-
-      await apiPost('/api/conversations/' + targetConv.id + '/messages/forward/', payload);
+        return apiPost('/api/conversations/' + targetConv.id + '/messages/forward/', body);
+      };
+      if (auth?.retrySend) await auth.retrySend(send);
+      else await send({});
       if (!options.silent && typeof fetchConversations === 'function') {
         await fetchConversations();
       }
@@ -731,7 +716,8 @@
     } catch (e) {
       console.error('Forward failed:', e);
       if (options.silent) throw e;
-      window.showToast(t('msgForwardFailed', 'Forward failed'));
+      window.showToast(window.e2eeSendErrorLabel?.(e.code, t('msgForwardFailed', 'Forward failed'))
+        || t('msgForwardFailed', 'Forward failed'));
       return false;
     }
   }

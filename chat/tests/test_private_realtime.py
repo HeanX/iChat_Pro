@@ -6,12 +6,14 @@ from django.contrib.auth import get_user_model
 from django.test import Client, TransactionTestCase
 
 from ichat_pro.asgi import application
+from chat.tests.fixtures import register_test_message_keys
 from chat.models import Conversation, ConversationMember, EncryptedMessage
 
 
 class PrivateRealtimeMessageTests(TransactionTestCase):
     def setUp(self):
         self.sender = get_user_model().objects.create_user(username='sender', password='password')
+        register_test_message_keys(self.sender)
         self.receiver = get_user_model().objects.create_user(username='receiver', password='password')
         self.conversation = Conversation.objects.create(
             type=Conversation.Type.SINGLE,

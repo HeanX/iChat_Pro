@@ -34,6 +34,42 @@ class ProtocolError:
 
 
 REGISTRY = {
+    # E2EE key management and v3 protocol.
+    **{
+        code: ProtocolError(code, status, retry, message)
+        for code, status, retry, message in (
+            ('v3_send_paused', 503, True, '加密消息发送已暂停'),
+            ('device_revoked', 403, False, '设备会话已失效'),
+            ('device_vmk_locked', 403, False, '请解锁设备密钥'),
+            ('device_not_bound', 403, False, '请绑定加密设备'),
+            ('vault_setup_required', 403, False, '请先创建密钥保险箱'),
+            ('protocol_upgrade_required', 409, False, '请升级加密协议'),
+            ('device_list_changed', 409, False, '设备列表已更新'),
+            ('recipient_protocol_unsupported', 409, False, '收件方不支持该加密协议'),
+            ('sender_key_changed', 409, False, '发件密钥已更新'),
+            ('invalid_reply_reference', 400, False, '消息引用不合法'),
+            ('vault_managed_key_rotation_required', 409, False, '请从密钥保险箱轮换兼容公钥'),
+            ('unlock_token_invalidated', 403, False, '解锁授权已失效'),
+            ('vault_not_found', 404, False, '密钥保险箱不存在'),
+            ('vault_already_initialized', 409, False, '密钥保险箱已初始化'),
+            ('vault_version_conflict', 409, False, '密钥保险箱版本已更新'),
+            ('slot_unavailable', 403, False, '凭证槽位不可用'),
+            ('pin_locked', 429, True, '同步 PIN 暂时锁定'),
+            ('pin_frozen', 403, False, '同步 PIN 已冻结，请使用恢复密钥重设'),
+            ('invalid_vault_proof', 403, False, '密钥授权证明不合法'),
+            ('invalid_password', 403, False, '账户密码复验失败'),
+            ('rate_limited', 429, True, '请求过于频繁，请稍后重试'),
+            ('device_not_found', 404, False, '设备不存在'),
+            ('device_already_registered', 409, False, '设备已注册'),
+            ('device_already_revoked', 409, False, '目标设备已吊销'),
+            ('vmk_wrap_not_found', 404, False, '设备密钥包裹不存在'),
+            ('pairing_not_found', 404, False, '配对不存在'),
+            ('pairing_expired', 410, False, '配对已过期'),
+            ('pairing_cancelled', 410, False, '配对已取消'),
+            ('pairing_state_conflict', 409, False, '配对状态已变化'),
+            ('already_consumed', 409, False, '配对已消费'),
+        )
+    },
     # ── payload / protocol ────────────────────────────────────────────
     "invalid_payload": ProtocolError("invalid_payload", 400, False, "消息数据格式错误"),
     "unsupported_algorithm": ProtocolError("unsupported_algorithm", 400, False, "不支持的加密算法"),

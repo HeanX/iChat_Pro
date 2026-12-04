@@ -23,7 +23,8 @@ from django.db import connection
 from django.test import Client, TestCase, TransactionTestCase
 from unittest import skipUnless
 
-from chat.tests.fixtures import wrapped_file_key_fixture
+from accounts.e2ee_access import SessionContext
+from chat.tests.fixtures import register_test_message_keys, wrapped_file_key_fixture
 from chat.models import (
     Conversation,
     ConversationMember,
@@ -67,6 +68,7 @@ class ReviewFixtures(TestCase):
     def setUpTestData(cls):
         users = [get_user_model().objects.create_user(f"rev{i}", password="pass1234") for i in range(3)]
         cls.alice, cls.bob, cls.carol = users
+        register_test_message_keys(*users)
         cls.conv_ab = Conversation.objects.create(type=Conversation.Type.SINGLE, created_by=cls.alice)
         ConversationMember.objects.create(conversation=cls.conv_ab, user=cls.alice)
         ConversationMember.objects.create(conversation=cls.conv_ab, user=cls.bob)
@@ -109,6 +111,7 @@ class ConcurrentConflictAcrossConversationsTests(TransactionTestCase):
     def test_concurrent_conflicting_id_across_conversations(self):
         users = [get_user_model().objects.create_user(f"revcc{i}", password="pass1234") for i in range(3)]
         alice, bob, carol = users
+        register_test_message_keys(*users)
         conv_ab = Conversation.objects.create(type=Conversation.Type.SINGLE, created_by=alice)
         ConversationMember.objects.create(conversation=conv_ab, user=alice)
         ConversationMember.objects.create(conversation=conv_ab, user=bob)
@@ -116,6 +119,9 @@ class ConcurrentConflictAcrossConversationsTests(TransactionTestCase):
         ConversationMember.objects.create(conversation=conv_ac, user=alice)
         ConversationMember.objects.create(conversation=conv_ac, user=carol)
 
+        client = Client()
+        client.force_login(alice)
+        session = SessionContext(client.session.session_key, False)
         barrier = threading.Barrier(2)
         outcomes = []
 
@@ -123,7 +129,7 @@ class ConcurrentConflictAcrossConversationsTests(TransactionTestCase):
             payload = _private_payload(conv.pk, receiver.pk, "shared-id", ciphertext=ciphertext)
             try:
                 barrier.wait()
-                outcomes.append(("ok", messaging.send_private_message(alice.pk, payload)))
+                outcomes.append(("ok", messaging.send_private_message(alice.pk, payload, session=session)))
             except PayloadError as error:
                 outcomes.append(("error", error))
             finally:
@@ -227,6 +233,7 @@ class DeactivatedReceiverTests(TransactionTestCase):
         users = [get_user_model().objects.create_user(f"revdeact{i}", password="pass1234") for i in range(2)]
         self.alice, self.bob = users
         self.conv = Conversation.objects.create(type=Conversation.Type.SINGLE, created_by=self.alice)
+        register_test_message_keys(self.alice)
         ConversationMember.objects.create(conversation=self.conv, user=self.alice)
         ConversationMember.objects.create(conversation=self.conv, user=self.bob)
 

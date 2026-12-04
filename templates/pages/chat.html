@@ -4,7 +4,7 @@
 {% block title %}Workspace - iChat Pro{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261201-t19-e2ee-v11">
+<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261204-t19-v12-review5">
 {% endblock %}
 
 {% block content %}
@@ -284,7 +284,7 @@
     </div>
     <div class="flex items-center justify-end space-x-3">
       <button data-ichat-onclick="closeLogoutConfirmModal()" class="workspace-modal-btn-secondary px-4 py-2 text-xs font-semibold text-textSecondary hover:text-textMain hover:bg-bgSearch rounded-custom-md transition-colors" data-i18n="cancel">取消</button>
-      <a href="{% url 'logout' %}" class="workspace-modal-btn-danger px-4 py-2 text-xs font-semibold bg-red-500 text-white rounded-custom-md hover:bg-red-600 transition-colors text-center flex items-center justify-center" data-i18n="logout_confirm_btn">确认</a>
+      <a data-key-vault-logout="normal" href="{% url 'logout' %}" class="workspace-modal-btn-danger px-4 py-2 text-xs font-semibold bg-red-500 text-white rounded-custom-md hover:bg-red-600 transition-colors text-center flex items-center justify-center" data-i18n="logout_confirm_btn">确认</a>
     </div>
   </div>
 </div>
@@ -328,18 +328,22 @@
 {% endblock %}
 
 {% block extra_js %}
+{% include 'components/key_vault_dialog.html' %}
 <!-- Main Chat Interaction JavaScript -->
-<script id="ichat-key-manager-script" src="{% static 'js/key-manager.js' %}?v=20261201-e2ee-v2" data-current-user-id="{{ request.user.pk }}" data-username="{{ request.user.username }}" data-email="{{ request.user.email|default:'' }}" data-avatar-url="{{ settings_avatar_url|default:'' }}" data-initials="{{ settings_initials|default:'' }}" data-avatar-color="{{ settings_avatar_color|default:'#5c6bc0' }}"></script>
-<script src="{% static 'js/authenticated-e2ee.js' %}?v=20261201-e2ee-v2"></script>
-<script src="{% static 'js/private-chat-e2ee.js' %}?v=20261201-e2ee-v4"></script>
-<script src="{% static 'js/group-chat-e2ee.js' %}?v=20261201-e2ee-v4"></script>
-<script src="{% static 'js/file-transfer.js' %}?v=20261201-t19-e2ee-v4"></script>
+<script id="ichat-key-manager-script" src="{% static 'js/key-manager.js' %}?v=20261204-v12-review" data-current-user-id="{{ request.user.pk }}" data-username="{{ request.user.username }}" data-email="{{ request.user.email|default:'' }}" data-avatar-url="{{ settings_avatar_url|default:'' }}" data-initials="{{ settings_initials|default:'' }}" data-avatar-color="{{ settings_avatar_color|default:'#5c6bc0' }}"></script>
+<script src="{% static 'js/authenticated-e2ee.js' %}?v=20261204-v12-review"></script>
+<script src="{% static 'js/cross-signing.js' %}?v=20261203-m3"></script>
+<script src="{% static 'js/key-vault.js' %}?v=20261204-v12-review3"></script>
+<script src="{% static 'js/key-vault-ui.js' %}?v=20261204-v12-review5"></script>
+<script src="{% static 'js/private-chat-e2ee.js' %}?v=20261204-v12-review"></script>
+<script src="{% static 'js/group-chat-e2ee.js' %}?v=20261204-v12-review"></script>
+<script src="{% static 'js/file-transfer.js' %}?v=20261204-t19-v12-review"></script>
 <script src="{% static 'js/context-menu.js' %}?v=20261003-t20b"></script>
-<script src="{% static 'js/chat-conversation-actions.js' %}?v=20261003-t20b"></script>
-<script src="{% static 'js/chat-message-actions.js' %}?v=20261201-e2ee-v2"></script>
-<script src="{% static 'js/chat-connection.js' %}?v=20261201-e2ee-v2"></script>
+<script src="{% static 'js/chat-conversation-actions.js' %}?v=20261203-m4"></script>
+<script src="{% static 'js/chat-message-actions.js' %}?v=20261204-m5"></script>
+<script src="{% static 'js/chat-connection.js' %}?v=20261204-v12-review"></script>
 <script src="{% static 'js/chat-notifications.js' %}?v=20261005-t18-review1"></script>
-<script src="{% static 'js/chat.js' %}?v=20261201-t19-e2ee-v11"></script>
+<script src="{% static 'js/chat.js' %}?v=20261204-t19-v12-review5"></script>
 <script nonce="{{ request.csp_nonce }}">
   function exportLocalKeyBackup() {
     try {

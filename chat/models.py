@@ -214,6 +214,9 @@ class GroupInvitation(models.Model):
         return f"Invite #{self.id}: user #{self.invitee_id} to group #{self.conversation_id}"
 
 
+V3_MESSAGE_ALGORITHM = "HPKE-Auth-P256-MEK-v3"
+
+
 class EncryptedMessage(models.Model):
     """Private chat encrypted message. NO plaintext fields allowed."""
 
@@ -257,10 +260,16 @@ class EncryptedMessage(models.Model):
     sender_copy_auth_tag = models.CharField(max_length=64, null=True, blank=True)
     sender_copy_ephemeral_public_key = models.TextField(null=True, blank=True)
     algorithm = models.CharField(max_length=50)
+    sender_device_id = models.CharField(max_length=128, null=True, blank=True)
+    sender_msk_version = models.PositiveBigIntegerField(null=True, blank=True)
+    sender_ssk_version = models.PositiveBigIntegerField(null=True, blank=True)
+    body_signature = models.CharField(max_length=88, null=True, blank=True)
+    body_file_id = models.PositiveBigIntegerField(default=0)
+    v3_request_digest = models.CharField(max_length=64, blank=True)
     sender_key_version = models.IntegerField(null=True, blank=True)
     receiver_key_version = models.IntegerField(null=True, blank=True)
     client_message_id = models.CharField(max_length=64, null=True, blank=True)
-    reply_to_message_id = models.IntegerField(null=True, blank=True, help_text="ID of the message being replied to.")
+    reply_to_message_id = models.BigIntegerField(null=True, blank=True, help_text="ID of the message being replied to.")
     status = models.CharField(
         max_length=20, choices=Status.choices, default=Status.SENT
     )
@@ -297,7 +306,7 @@ class EncryptedMessage(models.Model):
 
 
 class GroupMessage(models.Model):
-    """Logical group message record. Ciphertext is stored per-recipient."""
+    """Logical group message, with a shared body for v3."""
 
     class MessageType(models.TextChoices):
         TEXT = "text", "Text"
@@ -323,7 +332,17 @@ class GroupMessage(models.Model):
         max_length=20, choices=MessageType.choices, default=MessageType.TEXT
     )
     client_message_id = models.CharField(max_length=64, null=True, blank=True)
-    reply_to_message_id = models.IntegerField(null=True, blank=True, help_text="ID of the message being replied to.")
+    algorithm = models.CharField(max_length=50, blank=True, default="")
+    body_ciphertext = models.TextField(null=True, blank=True)
+    body_nonce = models.CharField(max_length=64, null=True, blank=True)
+    body_auth_tag = models.CharField(max_length=64, null=True, blank=True)
+    body_signature = models.CharField(max_length=88, null=True, blank=True)
+    body_file_id = models.PositiveBigIntegerField(default=0)
+    v3_request_digest = models.CharField(max_length=64, blank=True)
+    sender_device_id = models.CharField(max_length=128, null=True, blank=True)
+    sender_msk_version = models.PositiveBigIntegerField(null=True, blank=True)
+    sender_ssk_version = models.PositiveBigIntegerField(null=True, blank=True)
+    reply_to_message_id = models.BigIntegerField(null=True, blank=True, help_text="ID of the message being replied to.")
     status = models.CharField(
         max_length=20, choices=Status.choices, default=Status.ACTIVE
     )
@@ -536,6 +555,7 @@ class AdminOperationLog(models.Model):
         DEACTIVATE_USER = "deactivate_user", "Deactivate User"
         DELETE_GROUP = "delete_group", "Delete Group"
         DELETE_MESSAGE = "delete_message", "Delete Message"
+        ROLLBACK_V3 = "rollback_v3_accounts_to_compat", "Roll back v3 account to compatibility mode"
 
     admin = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -709,7 +729,55 @@ class EncryptedFileChunk(models.Model):
         return f"Chunk #{self.chunk_index} of EncryptedFile #{self.file_id}"
 
 
-class EncryptedFileKey(models.Model):
+class DeviceKeyWrap(models.Model):
+    """Opaque HPKE envelope addressed to a device or a backup generation."""
+
+    target_device_id = models.CharField(max_length=128, null=True, blank=True)
+    backup_epoch = models.PositiveBigIntegerField(null=True, blank=True)
+    nonce = models.CharField(max_length=64)
+    auth_tag = models.CharField(max_length=64)
+    sender_ephemeral_public_key = models.TextField(null=True, blank=True)
+
+    class Meta:
+        abstract = True
+
+
+_DEVICE_TARGET = models.Q(target_device_id__isnull=False, backup_epoch__isnull=True) & ~models.Q(target_device_id="")
+_BACKUP_TARGET = models.Q(target_device_id__isnull=True, backup_epoch__isnull=False, backup_epoch__gt=0)
+_NO_TARGET = models.Q(target_device_id__isnull=True, backup_epoch__isnull=True)
+
+
+class MessageKeyWrap(DeviceKeyWrap):
+    private_message = models.ForeignKey(
+        EncryptedMessage, null=True, blank=True, on_delete=models.CASCADE, related_name="key_wraps",
+    )
+    group_message = models.ForeignKey(
+        GroupMessage, null=True, blank=True, on_delete=models.CASCADE, related_name="key_wraps",
+    )
+    target_user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    ciphertext = models.TextField()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(private_message__isnull=False, group_message__isnull=True)
+                | models.Q(private_message__isnull=True, group_message__isnull=False),
+                name="message_wrap_one_message",
+            ),
+            models.CheckConstraint(condition=_DEVICE_TARGET | _BACKUP_TARGET, name="message_wrap_one_target"),
+            *[
+                models.UniqueConstraint(
+                    fields=[message, "target_user", target],
+                    condition=models.Q(**{f"{message}__isnull": False, f"{target}__isnull": False}),
+                    name=f"{message}_wrap_unique_{target}",
+                )
+                for message in ("private_message", "group_message")
+                for target in ("target_device_id", "backup_epoch")
+            ],
+        ]
+
+
+class EncryptedFileKey(DeviceKeyWrap):
     """Per-recipient wrapped file key. Each holder can decrypt the file."""
 
     file = models.ForeignKey(
@@ -729,21 +797,46 @@ class EncryptedFileKey(models.Model):
         help_text="User whose identity key wrapped this file key. Null falls back to file owner for legacy rows.",
     )
     encrypted_file_key = models.TextField()
-    nonce = models.CharField(max_length=64)
-    auth_tag = models.CharField(max_length=64)
     algorithm = models.CharField(max_length=50, default="AES-256-GCM")
     sender_key_version = models.PositiveIntegerField(null=True, blank=True)
     receiver_key_version = models.PositiveIntegerField(default=0)
     membership_version = models.PositiveIntegerField(null=True, blank=True)
-    sender_ephemeral_public_key = models.TextField(null=True, blank=True)
+    # Preserve the HPKE info and the certificate generation used at issuance.
+    issuer_user_id = models.PositiveBigIntegerField(null=True, blank=True)
+    sender_device_id = models.CharField(max_length=128, null=True, blank=True)
+    sender_msk_version = models.PositiveBigIntegerField(null=True, blank=True)
+    sender_ssk_version = models.PositiveBigIntegerField(null=True, blank=True)
+    ciphertext_sha256 = models.CharField(max_length=64, blank=True)
+    file_metadata_digest = models.CharField(max_length=64, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         constraints = [
             models.UniqueConstraint(
                 fields=["file", "holder", "receiver_key_version", "algorithm"],
+                condition=~models.Q(algorithm=V3_MESSAGE_ALGORITHM),
                 name="unique_file_key_holder_suite",
             ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        algorithm=V3_MESSAGE_ALGORITHM, receiver_key_version=0, sender_key_version__isnull=True,
+                        issuer_user_id__isnull=False, sender_device_id__isnull=False,
+                        sender_msk_version__isnull=False, sender_ssk_version__isnull=False,
+                        membership_version__isnull=False,
+                    ) & (_DEVICE_TARGET | _BACKUP_TARGET)
+                ) | (~models.Q(algorithm=V3_MESSAGE_ALGORITHM) & _NO_TARGET),
+                name="file_key_suite_target_valid",
+            ),
+            *[
+                models.UniqueConstraint(
+                    fields=["file", "holder", target, "issuer_user_id", "sender_device_id",
+                            "sender_ssk_version", "membership_version"],
+                    condition=models.Q(algorithm=V3_MESSAGE_ALGORITHM, **{f"{target}__isnull": False}),
+                    name=f"file_wrap_unique_{target}",
+                )
+                for target in ("target_device_id", "backup_epoch")
+            ],
         ]
 
     def __str__(self):

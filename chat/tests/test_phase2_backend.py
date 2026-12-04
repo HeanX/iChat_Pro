@@ -15,7 +15,7 @@ from django.contrib.auth import get_user_model
 from django.db import OperationalError
 from django.test.client import Client
 
-from chat.tests.fixtures import wrapped_file_key_fixture
+from chat.tests.fixtures import register_test_message_keys, wrapped_file_key_fixture
 from chat.models import (
     Conversation,
     ConversationMember,
@@ -31,7 +31,7 @@ from chat.models import (
 from chat.consumers import ChatConsumer
 from chat.llm import normalize_chat_completions_endpoint
 from ichat_pro.asgi import application
-from chat.views import RECALL_LIMIT_MINUTES
+from chat.services.messaging import RECALL_LIMIT_MINUTES
 from accounts.models import Contact, UserPrivacySettings
 
 User = get_user_model()
@@ -373,6 +373,7 @@ class MessageOperationsAPITests(TestCase):
     def setUp(self):
         self.u1 = _create_user('alice')
         self.u2 = _create_user('bob')
+        register_test_message_keys(self.u1, self.u2)
         self.conv = _create_private_conversation(self.u1, self.u2)
         Contact.objects.create(user=self.u1, contact=self.u2)
         self.client = Client()
@@ -1063,6 +1064,7 @@ class MessageOperationsAPITests(TestCase):
         )
 
         recipient_client = Client()
+        register_test_message_keys(recipient)
         recipient_client.force_login(recipient)
         metadata_resp = recipient_client.get(f'/api/files/{encrypted_file.pk}/')
         self.assertEqual(metadata_resp.status_code, 200)
@@ -1233,6 +1235,7 @@ class PrivacySecurityAPITests(TestCase):
         self.alice = _create_user('privacy_alice')
         self.bob = _create_user('privacy_bob')
         self.carol = _create_user('privacy_carol')
+        register_test_message_keys(self.alice, self.bob, self.carol)
         self.client = Client()
         self.client.login(username='privacy_alice', password='pass1234')
 

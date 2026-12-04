@@ -305,6 +305,7 @@
             this.fileKeyBytes = null;
             this.encryptedMetadata = null;
             this.uploadedChunks = new Set();
+            this.encryptedChunks = new Map();
             this.status = 'pending';  // pending → uploading → completed → messaged
             this.onProgress = null;   // callback(percent: number)
             this._aborted = false;
@@ -314,20 +315,21 @@
         async init() {
             if (this.status !== 'pending') return;
 
-            // 1. Generate file key
-            const { fileKey, fileKeyBytes } = await generateFileKey();
-            this.fileKey = fileKey;
-            this.fileKeyBytes = fileKeyBytes;
-
-            // 2. Encrypt metadata
-            const meta = {
-                original_name: this.file.name,
-                mime_type: this.file.type || 'application/octet-stream',
-                plain_size_bytes: this.file.size,
-                plain_sha256: '',  // can be filled client-side if needed
-                caption_present: Boolean(this.caption),
-            };
-            this.encryptedMetadata = await encryptFileMetadata(meta, this.fileKey, this.clientFileId);
+            if (!this.encryptedMetadata) {
+                const { fileKey, fileKeyBytes } = await generateFileKey();
+                const meta = {
+                    original_name: this.file.name,
+                    mime_type: this.file.type || 'application/octet-stream',
+                    plain_size_bytes: this.file.size,
+                    chunk_count: this.chunkCount,
+                    chunk_size_bytes: this.chunkSize,
+                    plain_sha256: '',
+                    caption_present: Boolean(this.caption),
+                };
+                this.encryptedMetadata = await encryptFileMetadata(meta, fileKey, this.clientFileId);
+                this.fileKey = fileKey;
+                this.fileKeyBytes = fileKeyBytes;
+            }
 
             // 3. Create upload session via REST API
             const resp = await window.apiFetch('/api/files/uploads/', {
@@ -387,16 +389,14 @@
         }
 
         async _uploadChunk(chunkIndex) {
-            const start = chunkIndex * this.chunkSize;
-            const end = Math.min(start + this.chunkSize, this.file.size);
-            const plainChunk = new Uint8Array(
-                await this.file.slice(start, end).arrayBuffer()
-            );
-
-            // Encrypt
-            const encrypted = await encryptFileChunk(
-                plainChunk, this.fileKey, this.clientFileId, chunkIndex
-            );
+            let encrypted = this.encryptedChunks.get(chunkIndex);
+            if (!encrypted) {
+                const start = chunkIndex * this.chunkSize;
+                const end = Math.min(start + this.chunkSize, this.file.size);
+                const plainChunk = new Uint8Array(await this.file.slice(start, end).arrayBuffer());
+                encrypted = await encryptFileChunk(plainChunk, this.fileKey, this.clientFileId, chunkIndex);
+                this.encryptedChunks.set(chunkIndex, encrypted);
+            }
 
             // Build FormData for multipart upload
             const formData = new FormData();
@@ -412,7 +412,7 @@
             const csrf = getCookie('csrftoken');
             const resp = await fetch(url, {
                 method: 'PUT',
-                headers: { 'X-CSRFToken': csrf },
+                headers: { 'X-CSRFToken': csrf, ...window.iChatAuthenticatedE2EE?.capabilityHeaders },
                 body: formData,
             });
 
@@ -435,11 +435,16 @@
                 throw new Error('Not all chunks uploaded');
             }
 
-            // Server computes and stores merged ciphertext SHA-256 during chunk assembly
+            // Hash the locally produced ciphertext in file order before the server assembles it.
+            const chunks = Array.from({ length: this.chunkCount }, (_, index) => this.encryptedChunks.get(index)?.ciphertext);
+            if (chunks.some(chunk => !chunk)) throw fileIntegrityError();
+            const ciphertext = await new Blob(chunks).arrayBuffer();
+            this.ciphertextSha256 = bytesToHex(new Uint8Array(await window.crypto.subtle.digest('SHA-256', ciphertext)));
             const resp = await window.apiFetch(
                 '/api/files/uploads/' + encodeURIComponent(this.uploadId) + '/complete/',
-                { method: 'POST' }
+                { method: 'POST', body: JSON.stringify({ ciphertext_sha256: this.ciphertextSha256 }) }
             );
+            this.encryptedChunks.clear();
 
             this.status = 'completed';
             return resp;
@@ -466,6 +471,11 @@
             }
         }
 
+        fileKeyMetadata() {
+            return { ...this.encryptedMetadata, client_file_id: this.clientFileId,
+                ciphertext_sha256: this.ciphertextSha256 };
+        }
+
         /** Get the file metadata (with encrypted_file_key for a specific holder). */
         getMetadataPayload() {
             return this.encryptedMetadata;
@@ -482,13 +492,90 @@
      * @param {object} metadata - result from GET /api/files/<fileId>/
      * @returns {Blob} decrypted file as a Blob
      */
+    function fileIntegrityError(cause) {
+        return Object.assign(new Error('file_integrity_failed', { cause }), { code: 'file_integrity_failed' });
+    }
+
+    async function downloadCiphertext(fileId) {
+        const resp = await fetch('/api/files/' + fileId + '/download/', {
+            headers: { 'X-CSRFToken': getCookie('csrftoken'), ...window.iChatAuthenticatedE2EE?.capabilityHeaders },
+        });
+        if (!resp.ok) throw new Error('Download failed: ' + resp.statusText);
+        return new Uint8Array(await resp.arrayBuffer());
+    }
+
+    function decryptMetadata(meta, fileKey) {
+        return decryptFileMetadata(meta.encrypted_metadata, meta.metadata_nonce, meta.metadata_auth_tag,
+            fileKey, meta.client_file_id);
+    }
+
+    async function assembleVerifiedFile(ciphertext, chunks, key, clientFileId, count, length) {
+        if (!Array.isArray(chunks) || chunks.length !== count) throw fileIntegrityError();
+        let offset = 0;
+        for (const [index, chunk] of chunks.entries()) {
+            if (chunk.chunk_index !== index || chunk.offset_bytes !== offset ||
+                !Number.isSafeInteger(chunk.size_bytes) || chunk.size_bytes < 1 ||
+                chunk.size_bytes > ciphertext.byteLength - offset) throw fileIntegrityError();
+            offset += chunk.size_bytes;
+        }
+        if (offset !== ciphertext.byteLength) throw fileIntegrityError();
+        const plaintext = [];
+        let plainLength = 0;
+        for (const chunk of chunks) {
+            const bytes = await decryptFileChunk({
+                ciphertext: ciphertext.subarray(chunk.offset_bytes, chunk.offset_bytes + chunk.size_bytes),
+                nonce: window.iChatCrossSigning.from64(chunk.nonce, 12),
+                authTag: window.iChatCrossSigning.from64(chunk.auth_tag, 16),
+            }, key, clientFileId, chunk.chunk_index);
+            plaintext.push(bytes);
+            plainLength += bytes.byteLength;
+        }
+        if (plainLength !== length) throw fileIntegrityError();
+        return plaintext;
+    }
+
+    async function authenticatedFileMetadata(meta, fileKey) {
+        const metadata = await decryptMetadata(meta, fileKey);
+        const { chunk_count: count, plain_size_bytes: length, chunk_size_bytes: size } = metadata;
+        if (typeof metadata.original_name !== 'string' || typeof metadata.mime_type !== 'string' ||
+            !Number.isSafeInteger(count) || count < 1 || !Number.isSafeInteger(length) || length < 1 ||
+            !Number.isSafeInteger(size) || size < 1 || count !== Math.ceil(length / size)) {
+            throw fileIntegrityError();
+        }
+        return metadata;
+    }
+
+    async function decryptV3File(fileId, { fileKey, fileMeta: meta, authenticatedHash, metadata }) {
+        try {
+            const ciphertext = await downloadCiphertext(fileId);
+            const hash = await window.iChatCrossSigning.hexDigest(ciphertext);
+            if (hash !== authenticatedHash || meta.ciphertext_sha256 !== authenticatedHash) throw fileIntegrityError();
+            const plaintext = await assembleVerifiedFile(ciphertext, meta.chunks, fileKey, meta.client_file_id,
+                metadata.chunk_count, metadata.plain_size_bytes);
+            return { blob: new Blob(plaintext, { type: metadata.mime_type }), metadata, fileMeta: meta };
+        } catch (cause) {
+            throw cause.code === 'file_integrity_failed' ? cause : fileIntegrityError(cause);
+        }
+    }
+
     async function downloadAndDecryptFile(fileId, fileKey, metadata) {
+        const wrapped = metadata.encrypted_file_key;
+        const auth = window.iChatAuthenticatedE2EE;
+        if (auth?.v3Algorithm && wrapped?.algorithm === auth.v3Algorithm) {
+            const copies = Array.isArray(wrapped.recipient_copies) ? wrapped.recipient_copies : [];
+            const result = await readV3FileKey(fileId, metadata, [wrapped, ...copies]);
+            return (await decryptV3File(fileId, result)).blob;
+        }
+        return downloadLegacyFile(fileId, fileKey, metadata);
+    }
+
+    async function downloadLegacyFile(fileId, fileKey, metadata) {
         const clientFileId = metadata.client_file_id;
         const chunksMeta = metadata.chunks || [];
 
         // Download the complete ciphertext
         const resp = await fetch('/api/files/' + fileId + '/download/', {
-            headers: { 'X-CSRFToken': getCookie('csrftoken') },
+            headers: { 'X-CSRFToken': getCookie('csrftoken'), ...window.iChatAuthenticatedE2EE?.capabilityHeaders },
         });
         if (!resp.ok) {
             let detail = resp.statusText;
@@ -547,13 +634,15 @@
      * @returns {{blob: Blob, metadata: object}}
      */
     async function fetchAndDecryptFile(fileId, conversationType, expectedAlgorithm) {
-        const { fileKeyBytes, fileMeta: meta } = await fetchFileKeyBytes(fileId, conversationType, expectedAlgorithm);
+        const result = await fetchFileKeyBytes(fileId, conversationType, expectedAlgorithm);
+        if (result.authenticatedHash) return decryptV3File(fileId, result);
+        const { fileKeyBytes, fileMeta: meta } = result;
 
         // 3. Import file key
         const fileKey = await importFileKey(fileKeyBytes);
 
         // 4. Download and decrypt
-        const blob = await downloadAndDecryptFile(fileId, fileKey, meta);
+        const blob = await downloadLegacyFile(fileId, fileKey, meta);
 
         // 5. Decrypt metadata for filename
         let decryptedMeta = {};
@@ -567,33 +656,75 @@
         return { blob, metadata: decryptedMeta, fileMeta: meta };
     }
 
+    async function readV3FileKey(fileId, meta, candidates) {
+        const auth = window.iChatAuthenticatedE2EE;
+        if (meta.file_id !== Number(fileId)) throw fileIntegrityError();
+        let lastError;
+        for (const envelope of candidates) {
+            if (envelope?.algorithm !== auth.v3Algorithm) continue;
+            try {
+                const fileKeyBytes = await auth.openV3FileKey(envelope, meta);
+                const fileKey = await importFileKey(fileKeyBytes);
+                const metadata = await authenticatedFileMetadata(meta, fileKey);
+                return { fileKeyBytes, fileKey, metadata, fileMeta: meta, authenticatedHash: envelope.ciphertext_sha256 };
+            } catch (cause) {
+                lastError = cause;
+            }
+        }
+        throw fileIntegrityError(lastError);
+    }
+
     async function fetchFileKeyBytes(fileId, conversationType, expectedAlgorithm) {
+        const auth = window.iChatAuthenticatedE2EE;
         const meta = await window.apiFetch('/api/files/' + fileId + '/');
         if (!meta.encrypted_file_key) {
+            if (expectedAlgorithm && expectedAlgorithm === auth?.v3Algorithm) throw fileIntegrityError();
             throw new Error('No file key available for this user');
         }
 
+        const wrapped = meta.encrypted_file_key;
+        const copies = Array.isArray(wrapped.recipient_copies) ? wrapped.recipient_copies : [];
+        let candidates = [wrapped, ...copies].filter(envelope => !expectedAlgorithm || envelope.algorithm === expectedAlgorithm);
+        if (!expectedAlgorithm && candidates.some(envelope => envelope.algorithm !== auth?.v3Algorithm)) {
+            candidates = candidates.filter(envelope => envelope.algorithm !== auth?.v3Algorithm);
+        }
+        if (auth?.v3Algorithm && (expectedAlgorithm === auth.v3Algorithm ||
+                candidates.some(envelope => envelope.algorithm === auth.v3Algorithm))) {
+            return readV3FileKey(fileId, meta, candidates);
+        }
+        if (!candidates.length) throw new Error('No authenticated file key is available for this attachment.');
         const e2eeModule = conversationType === 'group'
             ? window.iChatGroupE2EE : window.iChatPrivateE2EE;
         if (!e2eeModule || typeof e2eeModule.unwrapFileKey !== 'function') {
             throw new Error('File key unwrapping is not available.');
         }
-
-        const wrapped = meta.encrypted_file_key;
-        const copies = Array.isArray(wrapped.recipient_copies) ? wrapped.recipient_copies : [];
-        const candidates = [wrapped, ...copies].filter(envelope => !expectedAlgorithm || envelope.algorithm === expectedAlgorithm);
-        if (!candidates.length) throw new Error('No authenticated file key is available for this attachment.');
         for (const [index, envelope] of candidates.entries()) {
             const senderId = envelope.sender_id || meta.owner_id || 0;
             const unwrapMetadata = {
                 conversation_id: meta.conversation_id,
                 group_id: meta.conversation_id,
                 membership_version: envelope.membership_version,
+                sender_key_version: Number(senderId) === Number(meta.owner_id) ? meta.original_sender_key_version : null,
             };
             try {
                 const fileKeyBytes = await e2eeModule.unwrapFileKey(envelope, fileId, window.myUserId, senderId, unwrapMetadata);
                 return { fileKeyBytes, fileMeta: meta };
             } catch (error) {
+                if (error && error.code === 'peer_key_changed' &&
+                    error.key_change_reason === 'new_key_version' &&
+                    error.key &&
+                    typeof window.confirmRotatedPeerFingerprint === 'function' &&
+                    typeof e2eeModule.trustPeerKey === 'function') {
+                    const confirmed = await window.confirmRotatedPeerFingerprint(error.key, {
+                        isGroup: conversationType === 'group',
+                        groupId: conversationType === 'group' ? meta.conversation_id : null,
+                    });
+                    if (confirmed) {
+                        e2eeModule.trustPeerKey(error.key);
+                        const fileKeyBytes = await e2eeModule.unwrapFileKey(envelope, fileId, window.myUserId, senderId, unwrapMetadata);
+                        return { fileKeyBytes, fileMeta: meta };
+                    }
+                }
                 if (error.code !== 'local_key_missing' || index === candidates.length - 1) throw error;
             }
         }
@@ -744,7 +875,8 @@
             }
         } catch (err) {
             console.error('File upload failed:', err);
-            window.showToast && window.showToast('Upload failed: ' + (err.message || 'Unknown error'));
+            const fallback = 'Upload failed: ' + (err.message || 'Unknown error');
+            window.showToast?.(window.e2eeSendErrorLabel?.(err.code, fallback) || fallback);
         }
     }
 
@@ -822,7 +954,11 @@
     /**
      * Send the file message via REST API after upload is complete.
      */
-    async function wrapMessageFileKeys(fileKeyBytes, fileId, conversationType, card) {
+    async function wrapMessageFileKeys(fileKeyBytes, fileId, conversationType, card, meta) {
+        const auth = window.iChatAuthenticatedE2EE;
+        if (auth?.v3Algorithm && card.algorithm === auth.v3Algorithm) {
+            return auth.wrapV3FileKeys(fileKeyBytes, fileId, card, meta);
+        }
         const group = conversationType === 'group';
         const e2ee = group ? window.iChatGroupE2EE : window.iChatPrivateE2EE;
         const senderId = Number(window.myUserId);
@@ -841,12 +977,22 @@
     }
 
     async function sendFileMessage(session, conversationType) {
+        const auth = window.iChatAuthenticatedE2EE;
+        const clientMsgId = crypto.randomUUID();
+        const send = options => submitFileMessage(session, conversationType, clientMsgId, options);
+        return auth?.retrySend ? auth.retrySend(send) : send({});
+    }
+
+    async function submitFileMessage(session, conversationType, clientMsgId, { requireV3 }) {
         const group = conversationType === 'group';
         const e2ee = group ? window.iChatGroupE2EE : window.iChatPrivateE2EE;
         const conv = window.conversationsById && window.conversationsById[session.conversationId];
         const messageType = session.messageKind || 'file';
         const plaintext = session.caption || ('[' + messageType + ']');
         const fileId = session.fileId;
+        const clientMessageId = clientMsgId;
+        const replyToMessageId = session.replyToMessageId ?? null;
+        const binding = { clientMessageId, replyToMessageId, requireV3 };
         if (!conv || !e2ee) throw new Error('Conversation encryption is unavailable.');
         let cardEncryption;
         if (group) {
@@ -855,20 +1001,27 @@
                 || conv.membership_version || window.activeMembershipVersion || 1;
             const options = {
                 plaintext, conv, groupId: session.conversationId, messageType, fileId, membershipVersion, memberIds,
+                ...binding,
             };
             cardEncryption = window.encryptGroupMessageWithTrustRetry
                 ? await window.encryptGroupMessageWithTrustRetry(options)
                 : await e2ee.encryptGroupMessage(options);
         } else {
             cardEncryption = window.encryptPrivateMessageWithTrustRetry
-                ? await window.encryptPrivateMessageWithTrustRetry({ text: plaintext, conv, messageType, fileId })
+                ? await window.encryptPrivateMessageWithTrustRetry({ text: plaintext, conv, messageType, fileId, ...binding })
                 : await e2ee.encryptPrivateMessage({
                     plaintext, conversationId: session.conversationId, receiverId: conv.peer_id, messageType, fileId,
+                    ...binding,
                 });
         }
-        const fileKeys = await wrapMessageFileKeys(session.fileKeyBytes, fileId, conversationType, cardEncryption);
-
-        const clientMsgId = crypto.randomUUID();
+        const fileKeys = await wrapMessageFileKeys(session.fileKeyBytes, fileId, conversationType,
+            cardEncryption, session.fileKeyMetadata?.());
+        if (window.iChatAuthenticatedE2EE?.v3Algorithm &&
+            cardEncryption.algorithm === window.iChatAuthenticatedE2EE.v3Algorithm) {
+            return window.apiFetch('/api/files/' + fileId + '/messages/', {
+                method: 'POST', body: JSON.stringify({ ...cardEncryption, file_keys: fileKeys }),
+            });
+        }
 
         const body = {
             client_message_id: clientMsgId,
@@ -902,6 +1055,34 @@
             method: 'POST',
             body: JSON.stringify(body),
         });
+    }
+
+    async function prepareV3Forward(source, targetConv, messageType) {
+        if (source.authenticatedHash) return source;
+        const meta = source.fileMeta;
+        let metadata, plaintext;
+        try {
+            const key = await importFileKey(source.fileKeyBytes);
+            metadata = await decryptMetadata(meta, key);
+            const ciphertext = await downloadCiphertext(meta.file_id);
+            const count = metadata.chunk_count ?? meta.chunks.length;
+            plaintext = await assembleVerifiedFile(ciphertext, meta.chunks, key, meta.client_file_id,
+                count, metadata.plain_size_bytes);
+            if (typeof metadata.original_name === 'string' && typeof metadata.mime_type === 'string' &&
+                Number.isSafeInteger(metadata.chunk_size_bytes) && metadata.chunk_size_bytes > 0 &&
+                metadata.chunk_count === Math.ceil(metadata.plain_size_bytes / metadata.chunk_size_bytes) &&
+                await window.iChatCrossSigning.hexDigest(ciphertext) === meta.ciphertext_sha256) return source;
+        } catch (cause) {
+            throw fileIntegrityError(cause);
+        }
+        // Historical uploads lack authenticated chunk counts. Give the forwarded
+        // copy fresh metadata and a content hash without changing the original.
+        const file = new File(plaintext, metadata.original_name, { type: metadata.mime_type });
+        const session = new UploadSession(file, targetConv.id, targetConv.type, messageType);
+        await session.init();
+        await session.uploadAll();
+        await session.complete();
+        return { fileKeyBytes: session.fileKeyBytes, fileMeta: { ...session.fileKeyMetadata(), file_id: session.fileId } };
     }
 
     // ── Progress UI helpers ─────────────────────────────────────────────
@@ -1164,6 +1345,7 @@
         startUploadFlow: startUploadFlow,
         sendFileMessage: sendFileMessage,
         wrapMessageFileKeys: wrapMessageFileKeys,
+        prepareV3Forward: prepareV3Forward,
         sendSelectedFile: sendSelectedFile,
         sendSelectedFiles: sendSelectedFiles,
 

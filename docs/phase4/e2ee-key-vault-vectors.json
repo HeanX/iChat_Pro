@@ -1,0 +1,296 @@
+{
+  "spec": "iChat Pro E2EE v12",
+  "recovery_key": [
+    {
+      "raw_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+      "encoded": "0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000"
+    },
+    {
+      "raw_hex": "8000000000000000000000000000000000000000000000000000000000000000",
+      "encoded": "G000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000"
+    },
+    {
+      "raw_hex": "0000000000000000000000000000000000000000000000000000000000000001",
+      "encoded": "0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-000G"
+    },
+    {
+      "raw_hex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "encoded": "ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZG"
+    },
+    {
+      "raw_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "encoded": "000G-40R4-0M30-E209-185G-R38E-1W81-24GK-2GAH-C5RR-34D1-P70X-3RFG"
+    }
+  ],
+  "credential_derivations": {
+    "passphrase_pin": {
+      "input": "74920816",
+      "salt_b64": "AAECAwQFBgcICQoLDA0ODw==",
+      "auth_verifier_b64": "BP7hSToDpEQcv5I65bR6bfYG8RFgS1DPZ8ab+UtUEFo=",
+      "vmk_wrap_key_b64": "GDMrTn4+pf8xL4SWSE0NXbbV96XycfA1+nLw4Mf62xs=",
+      "root_wrap_key_b64": "xnBdBXqYuiq5cFylHBHIGsPoNQCqvOYa7PUHMz9tn4I=",
+      "vmk_wrap_aad_utf8": "ichat-vmk-wrap-v1:42:passphrase_pin:3",
+      "root_wrap_aad_utf8": "ichat-root-wrap-v1:42:passphrase_pin:3"
+    },
+    "recovery_key": {
+      "input": "000G-40R4-0M30-E209-185G-R38E-1W81-24GK-2GAH-C5RR-34D1-P70X-3RFG",
+      "salt_b64": "AAECAwQFBgcICQoLDA0ODw==",
+      "auth_verifier_b64": "f4GOk05dxH1dXYLaIeRul3gLuN/7CL4bjaJUWqW0QUE=",
+      "vmk_wrap_key_b64": "whA6eTsm+TmyR1dvGuFGF4mnnuzFS1UN5XJJzO65y74=",
+      "root_wrap_key_b64": "b2t9M4qM5qMkMelJEFRQuAmHUa4ydHjStDUS+may1ZM=",
+      "vmk_wrap_aad_utf8": "ichat-vmk-wrap-v1:42:recovery_key:3",
+      "root_wrap_aad_utf8": "ichat-root-wrap-v1:42:recovery_key:3"
+    }
+  },
+  "p1363": {
+    "public_spki_b64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE4lNKNTLQj7ugLd5lnuYr0AMf4tt4VZbvUJMCRGsDCFLg8VdaTGM8xxnf7l/ahi12TvyWw/MO4AVcQsI/GE7Yxg==",
+    "payload": [
+      "ichat-attach-session-v1",
+      42,
+      "fixture-device",
+      "挑战"
+    ],
+    "payload_utf8": "[\"ichat-attach-session-v1\",42,\"fixture-device\",\"挑战\"]",
+    "signature_b64": "L5HNGbtRA2Huh18AKBb4eQkDpXrI8v1gML6wKwnxFkhN55XxZEU//iAm3ScOYax6ooFEECbsG9XvSVvI+jmFKQ=="
+  },
+  "root_aad_utf8": "ichat-root-msk-v1:42:2:3",
+  "vault_aad_utf8": "ichat-vault-v2:42:7:11",
+  "device_vmk_wrap_info_utf8": "[\"ichat-vmk-wrap-device-v1\",42,7,\"fixture-old\",\"fixture-new\"]",
+  "sas_emoji_table": [
+    "🐶",
+    "🐱",
+    "🦁",
+    "🐎",
+    "🦄",
+    "🐷",
+    "🐘",
+    "🐰",
+    "🐼",
+    "🐓",
+    "🐧",
+    "🐢",
+    "🐟",
+    "🐙",
+    "🦋",
+    "🌷",
+    "🌳",
+    "🌵",
+    "🍄",
+    "🌏",
+    "🌙",
+    "☁️",
+    "🔥",
+    "🍌",
+    "🍎",
+    "🍓",
+    "🌽",
+    "🍕",
+    "🎂",
+    "❤️",
+    "😀",
+    "🤖",
+    "🎩",
+    "👓",
+    "🔧",
+    "🎅",
+    "👍",
+    "☂️",
+    "⌛",
+    "⏰",
+    "🎁",
+    "💡",
+    "📕",
+    "✏️",
+    "📎",
+    "✂️",
+    "🔒",
+    "🔑",
+    "🔨",
+    "☎️",
+    "🏁",
+    "🚂",
+    "🚲",
+    "✈️",
+    "🚀",
+    "🏆",
+    "⚽",
+    "🎸",
+    "🎺",
+    "🔔",
+    "⚓",
+    "🎧",
+    "📁",
+    "📌"
+  ],
+  "sas": {
+    "private_scalar_new_b64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE=",
+    "private_scalar_old_b64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAI=",
+    "start_payload": [
+      "ichat-sas-start-v2",
+      "sas-fixture-1",
+      42,
+      "fixture-new",
+      "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEXsvk0aYzCkTI9++VHUvxZebGtyHvramF+0FmG8bn/WyHNGQMSZj/fjdLBs4aZKLs2CqwNjhPuD2aebEnon1QMg==",
+      "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE4lNKNTLQj7ugLd5lnuYr0AMf4tt4VZbvUJMCRGsDCFLg8VdaTGM8xxnf7l/ahi12TvyWw/MO4AVcQsI/GE7Yxg==",
+      "BGsX0fLhLEJH+Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT+NC4v4af5uO5+tKfA+eFivOM1drMV7Oy7ZAaDe/UfU="
+    ],
+    "start_payload_utf8": "[\"ichat-sas-start-v2\",\"sas-fixture-1\",42,\"fixture-new\",\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEXsvk0aYzCkTI9++VHUvxZebGtyHvramF+0FmG8bn/WyHNGQMSZj/fjdLBs4aZKLs2CqwNjhPuD2aebEnon1QMg==\",\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE4lNKNTLQj7ugLd5lnuYr0AMf4tt4VZbvUJMCRGsDCFLg8VdaTGM8xxnf7l/ahi12TvyWw/MO4AVcQsI/GE7Yxg==\",\"BGsX0fLhLEJH+Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT+NC4v4af5uO5+tKfA+eFivOM1drMV7Oy7ZAaDe/UfU=\"]",
+    "pk_old_b64": "BHzyexiNA09+ilI4AwS1GsPAiWnid/IbNaYLSPxHZpl4B3dVENuO0EApPZrGn3Qw27p9reY86YIpngS3nSJ4c9E=",
+    "commitment_b64": "SPoXU2MDGL8PludSHbA0gZ9smVLpOVnHXthpWEblsqE=",
+    "transcript": [
+      "ichat-sas-v2",
+      "sas-fixture-1",
+      42,
+      "fixture-old",
+      "fixture-new",
+      "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEXsvk0aYzCkTI9++VHUvxZebGtyHvramF+0FmG8bn/WyHNGQMSZj/fjdLBs4aZKLs2CqwNjhPuD2aebEnon1QMg==",
+      "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE4lNKNTLQj7ugLd5lnuYr0AMf4tt4VZbvUJMCRGsDCFLg8VdaTGM8xxnf7l/ahi12TvyWw/MO4AVcQsI/GE7Yxg==",
+      "BGsX0fLhLEJH+Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT+NC4v4af5uO5+tKfA+eFivOM1drMV7Oy7ZAaDe/UfU=",
+      "BHzyexiNA09+ilI4AwS1GsPAiWnid/IbNaYLSPxHZpl4B3dVENuO0EApPZrGn3Qw27p9reY86YIpngS3nSJ4c9E="
+    ],
+    "transcript_utf8": "[\"ichat-sas-v2\",\"sas-fixture-1\",42,\"fixture-old\",\"fixture-new\",\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEXsvk0aYzCkTI9++VHUvxZebGtyHvramF+0FmG8bn/WyHNGQMSZj/fjdLBs4aZKLs2CqwNjhPuD2aebEnon1QMg==\",\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE4lNKNTLQj7ugLd5lnuYr0AMf4tt4VZbvUJMCRGsDCFLg8VdaTGM8xxnf7l/ahi12TvyWw/MO4AVcQsI/GE7Yxg==\",\"BGsX0fLhLEJH+Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT+NC4v4af5uO5+tKfA+eFivOM1drMV7Oy7ZAaDe/UfU=\",\"BHzyexiNA09+ilI4AwS1GsPAiWnid/IbNaYLSPxHZpl4B3dVENuO0EApPZrGn3Qw27p9reY86YIpngS3nSJ4c9E=\"]",
+    "salt_b64": "uCS/e9MrnB2VuDwovO8zGxXkwbjnE2OEGnPa33R6e2U=",
+    "shared_secret_b64": "fPJ7GI0DT36KUjgDBLUaw8CJaeJ38hs1pgtI/EdmmXg=",
+    "digits_bytes_b64": "TzLAMQ==",
+    "emoji_bytes_b64": "5h57",
+    "mac_key_new_b64": "7xDm49llSYi+yVRlt87acJy5MSZM+eISagL7nOGP2NY=",
+    "mac_key_old_b64": "IvC04UokAuJxorIbGct6KaYo0R2fpwmzv8v+OI9zkUM=",
+    "mac_new_b64": "+poe4ea6n+LcjCR6E4TKybQsJXCKYB7l/+Bf+SJCLMw=",
+    "mac_old_b64": "9cGOsQpWo63NCmFSiQC56R193PVVgDJnN7bg1q1h5ao=",
+    "pair_wrap_key_b64": "pf7Kuo6GK7BwbPgFl7uMMFPACsWi4wdZkQjTFrEc/QY=",
+    "digits": "726065",
+    "emoji_indices": [
+      57,
+      33,
+      57,
+      59
+    ],
+    "emoji": [
+      "🎸",
+      "👓",
+      "🎸",
+      "🔔"
+    ],
+    "delivery_aad_utf8": "ichat-sas-deliver-v2:[\"ichat-sas-v2\",\"sas-fixture-1\",42,\"fixture-old\",\"fixture-new\",\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEXsvk0aYzCkTI9++VHUvxZebGtyHvramF+0FmG8bn/WyHNGQMSZj/fjdLBs4aZKLs2CqwNjhPuD2aebEnon1QMg==\",\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE4lNKNTLQj7ugLd5lnuYr0AMf4tt4VZbvUJMCRGsDCFLg8VdaTGM8xxnf7l/ahi12TvyWw/MO4AVcQsI/GE7Yxg==\",\"BGsX0fLhLEJH+Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT+NC4v4af5uO5+tKfA+eFivOM1drMV7Oy7ZAaDe/UfU=\",\"BHzyexiNA09+ilI4AwS1GsPAiWnid/IbNaYLSPxHZpl4B3dVENuO0EApPZrGn3Qw27p9reY86YIpngS3nSJ4c9E=\"]",
+    "delivery_nonce_b64": "AAECAwQFBgcICQoL",
+    "delivery_plaintext": {
+      "vmk_b64": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "vmk_epoch": 7
+    },
+    "delivery_ciphertext_and_tag_b64": "5M7/AnU4c+yjuUlgYlxIvnqbdzmb6hii2kyboB3Qp3j2fKLhaOwe/tjiKZoBfUiEWajKULlu0T2Y+/dpjdjYhs8x7lmOgR34zWb6z15LoOARxtsHsmjw+w=="
+  },
+  "body": [
+    {
+      "input": {
+        "conversation_type": "single",
+        "conversation_id": 61,
+        "membership_version": 0,
+        "sender_id": 42,
+        "sender_device_id": "fixture-new",
+        "sender_msk_version": 2,
+        "sender_ssk_version": 3,
+        "client_message_id": "fixture-message",
+        "message_type": "text",
+        "file_id": 0,
+        "reply_to_message_id": null,
+        "body_nonce": "AAECAwQFBgcICQoL",
+        "body_ciphertext": "IWuub7CXpzvuKOfj1JsMCPuip12eCyoI",
+        "body_auth_tag": "bjHXJELsPBlU3REzONqBvQ=="
+      },
+      "commit_array": [
+        "ichat-body-commit-v3",
+        "single",
+        61,
+        0,
+        42,
+        "fixture-new",
+        2,
+        3,
+        "fixture-message",
+        "text",
+        0,
+        null,
+        "c4d17e67c76140ba926443668437ab299e04eb1d1ffdc31280de0e9254faac15",
+        "AAECAwQFBgcICQoL",
+        "bjHXJELsPBlU3REzONqBvQ=="
+      ],
+      "body_commitment_hex": "83447174d6a8b89d94c197682da85c938f7cbf8e019824e1b438c9644ecda5c5",
+      "aad_utf8": "[\"ichat-body-aad-v3\",\"single\",61,0,42,\"fixture-new\",\"fixture-message\",\"text\",0,null]",
+      "signing_array": [
+        "ichat-body-sig-v3",
+        "83447174d6a8b89d94c197682da85c938f7cbf8e019824e1b438c9644ecda5c5"
+      ],
+      "body_signature_b64": "Uoi58/xziblWa3M45McZ31FTlLpw72xLxVAqgXe1k0ARlOwQT3LQqXPUmbO8khUsgHgeEojJUq2JsZX9xNnd5g==",
+      "mek_info_utf8": {
+        "device": "[\"ichat-mek-wrap-v3\",\"single\",61,0,43,\"device\",\"fixture-target\",\"83447174d6a8b89d94c197682da85c938f7cbf8e019824e1b438c9644ecda5c5\"]",
+        "backup": "[\"ichat-mek-wrap-v3\",\"single\",61,0,43,\"backup\",5,\"83447174d6a8b89d94c197682da85c938f7cbf8e019824e1b438c9644ecda5c5\"]"
+      }
+    },
+    {
+      "input": {
+        "conversation_type": "group",
+        "conversation_id": 61,
+        "membership_version": 3,
+        "sender_id": 42,
+        "sender_device_id": "fixture-new",
+        "sender_msk_version": 2,
+        "sender_ssk_version": 3,
+        "client_message_id": "fixture-message",
+        "message_type": "file",
+        "file_id": 17,
+        "reply_to_message_id": 9,
+        "body_nonce": "AAECAwQFBgcICQoL",
+        "body_ciphertext": "IWuub7CXpzvuKOfj1JsMCPuip12eCyoI",
+        "body_auth_tag": "7S0310rl2Y47ayaVVJXT5g=="
+      },
+      "commit_array": [
+        "ichat-body-commit-v3",
+        "group",
+        61,
+        3,
+        42,
+        "fixture-new",
+        2,
+        3,
+        "fixture-message",
+        "file",
+        17,
+        9,
+        "c4d17e67c76140ba926443668437ab299e04eb1d1ffdc31280de0e9254faac15",
+        "AAECAwQFBgcICQoL",
+        "7S0310rl2Y47ayaVVJXT5g=="
+      ],
+      "body_commitment_hex": "3cb5e6fbcfb607afdc38bd469e6e5ba224d0f3672be2bab4c8e5655e86a2b29a",
+      "aad_utf8": "[\"ichat-body-aad-v3\",\"group\",61,3,42,\"fixture-new\",\"fixture-message\",\"file\",17,9]",
+      "signing_array": [
+        "ichat-body-sig-v3",
+        "3cb5e6fbcfb607afdc38bd469e6e5ba224d0f3672be2bab4c8e5655e86a2b29a"
+      ],
+      "body_signature_b64": "upjV1ND862m1/mHl5wZs3IXnnru5Al0okg8nG1Vc4vuEApIURNsHveHfAOQLNGIYo/SK8iy+CAtcNJoRa2VKiA==",
+      "mek_info_utf8": {
+        "device": "[\"ichat-mek-wrap-v3\",\"group\",61,3,43,\"device\",\"fixture-target\",\"3cb5e6fbcfb607afdc38bd469e6e5ba224d0f3672be2bab4c8e5655e86a2b29a\"]",
+        "backup": "[\"ichat-mek-wrap-v3\",\"group\",61,3,43,\"backup\",5,\"3cb5e6fbcfb607afdc38bd469e6e5ba224d0f3672be2bab4c8e5655e86a2b29a\"]"
+      }
+    }
+  ],
+  "file_metadata": {
+    "input": [
+      "fixture-file",
+      "bce0aff19cf5aa6a7469a30d61d04e4376e4bbf6381052ee9e7f33925c954d52",
+      "49wGqhYRlT1WRhe78OZDxW8hi4eOCU7Y/oyOmJCC7NhBngdAvrFfEXrRNHCayWKuoybXsMCaNp9sjxY904MVy3JQJZSTy6g0hlqNSnA8JqpZQLkpOoljWeNDu+kklgm51surhlZpKc0T6HTHkOpBg0MVSQyI",
+      "DA0ODxAREhMUFRYX",
+      "1Jb9d8N9CyaEQkFpANHhaw=="
+    ],
+    "ciphertext_b64": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5fYGFiYw==",
+    "meta_array": [
+      "ichat-file-meta-v3",
+      "fixture-file",
+      "bce0aff19cf5aa6a7469a30d61d04e4376e4bbf6381052ee9e7f33925c954d52",
+      "e75d65c0511e77016b574c73c9375350eb6fe498fc3591d56830d800bc9d97ef",
+      "DA0ODxAREhMUFRYX",
+      "1Jb9d8N9CyaEQkFpANHhaw=="
+    ],
+    "digest_hex": "ed8b4009d0d0023fccd3aefc7d63ddcf23fa527f48dfcc0234e134c56b552dda",
+    "file_key_info_utf8": "[\"ichat-file-key-v3\",17,42,\"fixture-new\",43,\"backup\",5,0,\"bce0aff19cf5aa6a7469a30d61d04e4376e4bbf6381052ee9e7f33925c954d52\",\"ed8b4009d0d0023fccd3aefc7d63ddcf23fa527f48dfcc0234e134c56b552dda\"]"
+  }
+}

@@ -10,6 +10,7 @@ def tailwind(request):
     """
     return {
         "use_tailwind_cdn": getattr(settings, "TAILWIND_CDN", False),
+        "e2ee_vault_setup_required": settings.E2EE_V3_MANDATORY_SETUP,
     }
 
 
@@ -33,6 +34,7 @@ def settings_sidebar(request):
     from django.contrib.sessions.models import Session
     from django.utils import timezone
 
+    from accounts.e2ee_vault import revocation_scope
     from accounts.models import BlockedUser
     from chat.models import Conversation, ConversationMember, UserPresence
 
@@ -109,6 +111,10 @@ def settings_sidebar(request):
     avatar_color = _get_avatar_color(display_name)
 
     return {
+        "logout_session_digest": (
+            revocation_scope(user.pk, request.session.session_key)["session_digest"]
+            if request.session.session_key else ""
+        ),
         "settings_display_name": display_name,
         "settings_initials": (display_name[:1] or user.username[:1] or "?").upper(),
         "settings_avatar_url": avatar_url,

@@ -12,6 +12,7 @@ from django.test import TestCase, TransactionTestCase
 from ichat_pro.asgi import application
 from accounts.models import Contact, UserPrivacySettings
 
+from chat.tests.fixtures import register_test_message_keys
 from chat.models import (
     AdminOperationLog,
     Conversation,
@@ -753,6 +754,7 @@ class ConversationMessagesAPITests(TestCase):
         self.alice = User.objects.create_user(username="alice", password="test1234")
         self.bob = User.objects.create_user(username="bob", password="test1234")
         self.eve = User.objects.create_user(username="eve", password="test1234")
+        register_test_message_keys(self.alice)
         self.conv = Conversation.objects.create(
             type=Conversation.Type.SINGLE, created_by=self.alice
         )

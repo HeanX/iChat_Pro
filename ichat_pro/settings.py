@@ -11,10 +11,13 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
 import os
+from ipaddress import ip_address
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
+
+from accounts.e2ee_crypto import load_seal_keys
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -40,6 +43,12 @@ _ALLOWED_HOSTS_RAW = os.environ.get('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1
 ALLOWED_HOSTS = [h.strip() for h in _ALLOWED_HOSTS_RAW.split(',') if h.strip()]
 
 
+ICHAT_VAULT_SEAL_KEYS = load_seal_keys(os.environ, debug=DEBUG, secret_key=SECRET_KEY)
+ICHAT_VAULT_PEPPER = os.environ.get('ICHAT_VAULT_PEPPER') or SECRET_KEY
+E2EE_V3_MANDATORY_SETUP = os.environ.get('E2EE_V3_MANDATORY_SETUP', '').lower() in ('true', '1', 'yes')
+E2EE_V3_SEND_ENABLED = os.environ.get('E2EE_V3_SEND_ENABLED', '').lower() in ('true', '1', 'yes')
+
+
 # Application definition
 
 INSTALLED_APPS = [
@@ -58,10 +67,11 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     'ichat_pro.csp_middleware.CSPMiddleware',
-    'django.contrib.sessions.middleware.SessionMiddleware',
+    'accounts.e2ee_access.ScopedLogoutSessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'accounts.e2ee_access.VaultAccessMiddleware',
     'ichat_pro.middleware.ApiAuthMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
@@ -169,7 +179,9 @@ if _REDIS_URL:
         'default': {
             'BACKEND': 'channels_redis.core.RedisChannelLayer',
             'CONFIG': {
-                'hosts': [_REDIS_URL],
+                # RedisChannelLayer blocks in BZPOPMIN for five seconds. The
+                # redis-py default is also five seconds and can close idle WS.
+                'hosts': [{'address': _REDIS_URL, 'socket_timeout': 10}],
             },
         },
     }
@@ -214,35 +226,125 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 
-# The production application submits to the loopback Postfix listener.
-EMAIL_BACKEND = os.environ.get(
-    'DJANGO_EMAIL_BACKEND',
-    'django.core.mail.backends.console.EmailBackend' if DEBUG else 'django.core.mail.backends.smtp.EmailBackend',
-)
-EMAIL_HOST = os.environ.get('DJANGO_EMAIL_HOST', '127.0.0.1')
-EMAIL_PORT = int(os.environ.get('DJANGO_EMAIL_PORT', '25'))
-EMAIL_TIMEOUT = 10
-DEFAULT_FROM_EMAIL = os.environ.get('DJANGO_EMAIL_FROM', 'iChat Pro <no-reply@localhost>')
-EMAIL_LINK_ORIGIN = os.environ.get('DJANGO_EMAIL_LINK_ORIGIN', '').rstrip('/')
-EMAIL_FILE_PATH = os.environ.get('DJANGO_EMAIL_FILE_PATH', '').strip()
-if EMAIL_BACKEND == 'django.core.mail.backends.filebased.EmailBackend' and not EMAIL_FILE_PATH:
-    raise ImproperlyConfigured('DJANGO_EMAIL_FILE_PATH is required for the file email backend.')
-if not DEBUG and EMAIL_BACKEND == 'django.core.mail.backends.smtp.EmailBackend':
-    if not os.environ.get('DJANGO_EMAIL_FROM', '').strip() or not EMAIL_LINK_ORIGIN:
+# The production application submits to the loopback Postfix listener, while
+# local development can either use the default console backend or connect
+# directly to an authenticated TLS/SSL SMTP relay (such as Amazon SES).
+def _parse_env_bool(environ, name, default=False):
+    raw = environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    normalized = raw.strip().lower()
+    if normalized in ('1', 'true', 'yes', 'on'):
+        return True
+    if normalized in ('0', 'false', 'no', 'off'):
+        return False
+    raise ImproperlyConfigured(f'{name} must be a boolean value.')
+
+
+def _parse_env_int(environ, name, default, *, minimum=None, maximum=None):
+    raw = environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = int(raw.strip())
+    except ValueError as error:
+        raise ImproperlyConfigured(f'{name} must be an integer.') from error
+    if minimum is not None and value < minimum:
+        raise ImproperlyConfigured(f'{name} must be >= {minimum}.')
+    if maximum is not None and value > maximum:
+        raise ImproperlyConfigured(f'{name} must be <= {maximum}.')
+    return value
+
+
+def _is_loopback_host(host):
+    normalized = host.strip().strip('[]').lower()
+    if normalized == 'localhost':
+        return True
+    try:
+        return ip_address(normalized).is_loopback
+    except ValueError:
+        return False
+
+
+def _build_email_settings(environ, *, debug):
+    default_backend = (
+        'django.core.mail.backends.console.EmailBackend'
+        if debug
+        else 'django.core.mail.backends.smtp.EmailBackend'
+    )
+    backend = (environ.get('DJANGO_EMAIL_BACKEND') or '').strip() or default_backend
+    host = (environ.get('DJANGO_EMAIL_HOST') or '').strip() or '127.0.0.1'
+    port = _parse_env_int(environ, 'DJANGO_EMAIL_PORT', 25, minimum=1, maximum=65535)
+    host_user = (environ.get('DJANGO_EMAIL_HOST_USER') or '').strip()
+    host_password = environ.get('DJANGO_EMAIL_HOST_PASSWORD') or ''
+    use_tls = _parse_env_bool(environ, 'DJANGO_EMAIL_USE_TLS', False)
+    use_ssl = _parse_env_bool(environ, 'DJANGO_EMAIL_USE_SSL', False)
+    timeout = _parse_env_int(environ, 'DJANGO_EMAIL_TIMEOUT', 10, minimum=1)
+    raw_from = (environ.get('DJANGO_EMAIL_FROM') or '').strip()
+    default_from = raw_from or 'iChat Pro <no-reply@localhost>'
+    link_origin = (environ.get('DJANGO_EMAIL_LINK_ORIGIN') or '').strip().rstrip('/')
+    file_path = (environ.get('DJANGO_EMAIL_FILE_PATH') or '').strip()
+
+    if use_tls and use_ssl:
         raise ImproperlyConfigured(
-            'Production SMTP requires DJANGO_EMAIL_FROM and DJANGO_EMAIL_LINK_ORIGIN.'
+            'DJANGO_EMAIL_USE_TLS and DJANGO_EMAIL_USE_SSL cannot both be enabled.'
         )
-if EMAIL_LINK_ORIGIN:
-    _EMAIL_ORIGIN = urlsplit(EMAIL_LINK_ORIGIN)
-    if (
-        _EMAIL_ORIGIN.scheme not in ({'http', 'https'} if DEBUG else {'https'})
-        or not _EMAIL_ORIGIN.hostname
-        or _EMAIL_ORIGIN.username is not None
-        or _EMAIL_ORIGIN.path
-        or _EMAIL_ORIGIN.query
-        or _EMAIL_ORIGIN.fragment
-    ):
-        raise ImproperlyConfigured('DJANGO_EMAIL_LINK_ORIGIN must be a public origin with no path.')
+    if backend == 'django.core.mail.backends.filebased.EmailBackend' and not file_path:
+        raise ImproperlyConfigured('DJANGO_EMAIL_FILE_PATH is required for the file email backend.')
+    if backend == 'django.core.mail.backends.smtp.EmailBackend':
+        if bool(host_user) != bool(host_password):
+            raise ImproperlyConfigured(
+                'DJANGO_EMAIL_HOST_USER and DJANGO_EMAIL_HOST_PASSWORD must be set together.'
+            )
+        if host_user and not _is_loopback_host(host) and not (use_tls or use_ssl):
+            raise ImproperlyConfigured(
+                'Remote SMTP authentication requires DJANGO_EMAIL_USE_TLS=True or DJANGO_EMAIL_USE_SSL=True.'
+            )
+        if not debug and (not raw_from or not link_origin):
+            raise ImproperlyConfigured(
+                'Production SMTP requires DJANGO_EMAIL_FROM and DJANGO_EMAIL_LINK_ORIGIN.'
+            )
+    if link_origin:
+        origin = urlsplit(link_origin)
+        if (
+            origin.scheme not in ({'http', 'https'} if debug else {'https'})
+            or not origin.hostname
+            or origin.username is not None
+            or origin.path
+            or origin.query
+            or origin.fragment
+        ):
+            raise ImproperlyConfigured('DJANGO_EMAIL_LINK_ORIGIN must be a public origin with no path.')
+
+    return {
+        'EMAIL_BACKEND': backend,
+        'EMAIL_HOST': host,
+        'EMAIL_PORT': port,
+        'EMAIL_HOST_USER': host_user,
+        'EMAIL_HOST_PASSWORD': host_password,
+        'EMAIL_USE_TLS': use_tls,
+        'EMAIL_USE_SSL': use_ssl,
+        'EMAIL_TIMEOUT': timeout,
+        'DEFAULT_FROM_EMAIL': default_from,
+        'SERVER_EMAIL': default_from,
+        'EMAIL_LINK_ORIGIN': link_origin,
+        'EMAIL_FILE_PATH': file_path,
+    }
+
+
+_EMAIL_SETTINGS = _build_email_settings(os.environ, debug=DEBUG)
+EMAIL_BACKEND = _EMAIL_SETTINGS['EMAIL_BACKEND']
+EMAIL_HOST = _EMAIL_SETTINGS['EMAIL_HOST']
+EMAIL_PORT = _EMAIL_SETTINGS['EMAIL_PORT']
+EMAIL_HOST_USER = _EMAIL_SETTINGS['EMAIL_HOST_USER']
+EMAIL_HOST_PASSWORD = _EMAIL_SETTINGS['EMAIL_HOST_PASSWORD']
+EMAIL_USE_TLS = _EMAIL_SETTINGS['EMAIL_USE_TLS']
+EMAIL_USE_SSL = _EMAIL_SETTINGS['EMAIL_USE_SSL']
+EMAIL_TIMEOUT = _EMAIL_SETTINGS['EMAIL_TIMEOUT']
+DEFAULT_FROM_EMAIL = _EMAIL_SETTINGS['DEFAULT_FROM_EMAIL']
+SERVER_EMAIL = _EMAIL_SETTINGS['SERVER_EMAIL']
+EMAIL_LINK_ORIGIN = _EMAIL_SETTINGS['EMAIL_LINK_ORIGIN']
+EMAIL_FILE_PATH = _EMAIL_SETTINGS['EMAIL_FILE_PATH']
 PASSWORD_RESET_TIMEOUT = 30 * 60
 
 

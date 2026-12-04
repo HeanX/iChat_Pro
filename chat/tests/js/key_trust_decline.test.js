@@ -96,7 +96,8 @@ const trustStoreSource = TRUST_STORE_FUNCTIONS
   .map(name => extractFunction(e2eeSource, name))
   .join('\n');
 
-const TRUST_KEY = 'ichat_peer_identity:';
+const TRUST_PREFIX = 'ichat_peer_identity:';
+const TRUST_KEY = 'u:1:ichat_peer_identity:';
 
 function keyStatusPayload({ userId, version, fingerprint, trust = 'untrusted', keyChanged = false, history = [] }) {
   const active = {
@@ -147,7 +148,7 @@ function createWorld(options = {}) {
     locallyAnsweredVerificationIds: {},
     KEY_VERIFICATION_ECHO_TTL_MS: 60000,
     Date,
-    TRUST_STORAGE_PREFIX: TRUST_KEY,
+    TRUST_STORAGE_PREFIX: TRUST_PREFIX,
     IDENTITY_ALGORITHM: 'ECDH-P256',
     PrivateChatCryptoError: class PrivateChatCryptoError extends Error {},
     localStorage: {

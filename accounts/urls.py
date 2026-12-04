@@ -1,5 +1,6 @@
 from django.contrib.auth import views as auth_views
 from django.urls import path, reverse_lazy
+from . import e2ee_views
 
 from . import email_auth, qr_login, views
 
@@ -111,6 +112,22 @@ urlpatterns = [
         views.group_leave_view,
         name='group_leave',
     ),
+
+    path('api/keys/vault/', e2ee_views.read_vault, name='vault-read'),
+    path('api/keys/vault/status/', e2ee_views.status, name='vault-status'),
+    path('api/keys/vault/init/', e2ee_views.initialize, name='vault-init'),
+    path('api/keys/vault/unlock/', e2ee_views.unlock, name='vault-unlock'),
+    path('api/keys/vault/challenge/', e2ee_views.challenge, name='vault-challenge'),
+    path('api/keys/vault/slots/', e2ee_views.update_slot, name='vault-slot-update'),
+    path('api/keys/vault/rotate-compat-key/', e2ee_views.rotate_compat_key, name='vault-rotate-compat-key'),
+    path('api/keys/vault/ack-vmk-epoch/', e2ee_views.ack_vmk_epoch, name='vault-ack-vmk-epoch'),
+    path('api/keys/vault/reset/', e2ee_views.reset, name='vault-reset'),
+    path('api/keys/devices/', e2ee_views.devices, name='device-register'),
+    path('api/keys/devices/lookup/', e2ee_views.lookup_devices, name='device-lookup'),
+    path('api/keys/devices/<str:device_id>/attach-session/', e2ee_views.attach, name='device-attach'),
+    path('api/keys/devices/<str:device_id>/confirm-unlock/', e2ee_views.confirm_unlock, name='device-confirm-unlock'),
+    path('api/keys/pairing/start/', e2ee_views.pairing_start, name='pairing-start'),
+    path('api/keys/pairing/<str:session_id>/<str:action>/', e2ee_views.pairing_action, name='pairing-action'),
 
     # Public-key management (multi-version E2EE API)
     path('api/keys/upload/', views.upload_public_key_view, name='upload-public-key'),

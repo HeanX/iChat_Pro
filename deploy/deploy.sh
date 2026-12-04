@@ -553,6 +553,17 @@ install -d -o "$SERVICE_USER" -g "$SERVICE_USER" "$MEDIA_DIR" "$MEDIA_DIR/avatar
 # --- config validation before touching the running service ---
 # (.env is already sourced: the resolved install config above needs it, and a
 # second `source` here would let the file overwrite an operator override.)
+PYTHONPATH="$REPO_DIR" "$VENV_DIR/bin/python" - <<'PY'
+import os
+
+from django.core.exceptions import ImproperlyConfigured
+from accounts.e2ee_crypto import validate_deployment_seal_keys
+
+try:
+    validate_deployment_seal_keys(os.environ)
+except ImproperlyConfigured as error:
+    raise SystemExit(f"ERROR: {error}") from None
+PY
 "$VENV_DIR/bin/python" "$REPO_DIR/manage.py" check
 "$VENV_DIR/bin/python" "$REPO_DIR/manage.py" makemigrations --check --dry-run
 

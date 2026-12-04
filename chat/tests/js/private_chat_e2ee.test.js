@@ -220,7 +220,7 @@ async function run() {
   // Restore Bob's local key state
   bobRecord.value = originalBobRecord;
 
-  aliceBrowser.localStorage.setItem('ichat_peer_identity:2', '{');
+  aliceBrowser.localStorage.setItem('u:1:ichat_peer_identity:2', '{');
   await assert.rejects(
     () => aliceBrowser.iChatPrivateE2EE.encryptPrivateMessage({
       plaintext: 'damaged trust record',

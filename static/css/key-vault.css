@@ -1,0 +1,55 @@
+.key-vault-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(36rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  margin: auto;
+  padding: 1.25rem;
+  overflow: auto;
+  color: var(--color-text-main);
+  background: var(--color-sidebar-bg);
+  border: 1px solid var(--color-border);
+  border-radius: 1rem;
+  box-shadow: var(--shadow-lg);
+}
+.key-vault-dialog::backdrop { background: rgb(0 0 0 / 48%); }
+.key-vault-dialog h2 { font-size: 1.125rem; font-weight: 700; }
+.key-vault-dialog h3 { font-weight: 600; }
+.key-vault-dialog [data-vault-view] { margin-top: .75rem; }
+.key-vault-dialog [data-vault-view] > * + * { margin-top: .65rem; }
+.key-vault-dialog [hidden] { display: none; }
+.key-vault-dialog label, .key-vault-dialog input, .key-vault-dialog select {
+  display: block;
+  width: 100%;
+}
+.key-vault-dialog input, .key-vault-dialog select {
+  padding: .45rem .6rem;
+  color: inherit;
+  background: var(--color-search-bg);
+  border: 1px solid var(--color-border);
+  border-radius: .5rem;
+}
+.key-vault-dialog button, .key-vault-dialog .vault-actions > a {
+  display: inline-block;
+  padding: .4rem .65rem;
+  border: 1px solid var(--color-border);
+  border-radius: .5rem;
+}
+.key-vault-dialog button:disabled { opacity: .5; cursor: default; }
+.key-vault-dialog [data-vault-primary] { background: var(--color-primary); color: #fff; }
+.key-vault-dialog [data-vault-danger] { color: var(--color-text-main); border-color: #e05258; }
+.key-vault-dialog p[data-vault-danger] { border-inline-start: 3px solid #e05258; padding-inline-start: .65rem; }
+.vault-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.key-vault-dialog footer { margin-top: 1rem; padding-top: .75rem; border-top: 1px solid var(--color-border); }
+.vault-secret, .vault-sas output { display: block; font-family: monospace; user-select: all; overflow-wrap: anywhere; }
+.vault-sas { font-size: 1.25rem; font-weight: 600; }
+.vault-steps { list-style: decimal; padding-inline-start: 1.25rem; }
+.key-vault-dialog [data-vault-device-list] > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: .45rem 0;
+  border-top: 1px solid var(--color-border);
+}

@@ -73,7 +73,7 @@
 
     <!-- Drawer Footer / Logout -->
     <div class="p-4 border-t border-borderColor">
-      <a href="{% url 'logout' %}" class="w-full py-2.5 px-4 bg-red-500/10 hover:bg-red-500/20 text-red-500 rounded-custom-md flex items-center justify-center space-x-2 text-sm font-semibold transition-all">
+      <a data-key-vault-logout="normal" href="{% url 'logout' %}" class="w-full py-2.5 px-4 bg-red-500/10 hover:bg-red-500/20 text-red-500 rounded-custom-md flex items-center justify-center space-x-2 text-sm font-semibold transition-all">
         <i data-lucide="log-out" class="w-4 h-4"></i>
         <span data-i18n="menu_logout">Sign Out</span>
       </a>

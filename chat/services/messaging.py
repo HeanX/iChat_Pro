@@ -23,17 +23,26 @@ import base64
 import binascii
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 
+from asgiref.sync import async_to_sync
+from channels.layers import get_channel_layer
 from cryptography.hazmat.primitives.asymmetric import ec
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
-from django.db.models import Case, F, When
+from django.db.models import Case, F, Q, When
 from django.utils import timezone
 
-from accounts.models import UserPublicKey
+from accounts import e2ee_crypto as crypto
+from accounts.e2ee_access import ACTIVE, LEGACY, SessionContext
+from accounts.models import (
+    BlockedUser, UserBackupKey, UserCrossSigningKey, UserDevice, UserDeviceCertificate,
+    UserKeyVault, UserPublicKey,
+)
 
-from ..errors import PayloadError
+from ..errors import PayloadError, get_error
 from ..models import (
     Conversation,
     ConversationEvent,
@@ -43,6 +52,8 @@ from ..models import (
     EncryptedMessage,
     GroupMessage,
     GroupMessageRecipient,
+    MessageKeyWrap,
+    V3_MESSAGE_ALGORITHM,
 )
 
 
@@ -59,7 +70,7 @@ class SendResult:
 private_message_algorithm = "AES-256-GCM"
 group_message_algorithm = private_message_algorithm
 authenticated_message_algorithm = "HPKE-Auth-P256-HKDF-SHA256-AES256GCM"
-supported_algorithms = (private_message_algorithm, authenticated_message_algorithm)
+supported_algorithms = (private_message_algorithm, authenticated_message_algorithm, V3_MESSAGE_ALGORITHM)
 max_group_active_members = 50
 
 
@@ -87,6 +98,8 @@ def validate_private_message(data):
         raise PayloadError("invalid_payload", "消息数据格式错误")
     if data.get("algorithm") not in supported_algorithms:
         raise PayloadError("unsupported_algorithm", "不支持的私聊加密算法")
+    if data["algorithm"] == V3_MESSAGE_ALGORITHM:
+        return _validate_v3_message(data, group=False)
 
     message_type = data.get("message_type", EncryptedMessage.MessageType.TEXT)
     if message_type not in EncryptedMessage.MessageType.values:
@@ -141,6 +154,8 @@ def validate_group_message(data):
         raise PayloadError("invalid_payload", "消息数据格式错误")
     if data.get("algorithm") not in supported_algorithms:
         raise PayloadError("unsupported_algorithm", "Unsupported group message algorithm.")
+    if data["algorithm"] == V3_MESSAGE_ALGORITHM:
+        return _validate_v3_message(data, group=True)
 
     message_type = data.get("message_type", GroupMessage.MessageType.TEXT)
     if message_type not in GroupMessage.MessageType.values:
@@ -235,6 +250,93 @@ def require_base64(data, field, *, decoded_length=None, max_decoded_length=None,
     if canonical and base64.b64encode(decoded).decode("ascii") != value:
         raise PayloadError("invalid_payload", f"{field} must be canonical Base64 text.")
     return decoded
+
+
+def _reject(code, message=None):
+    raise PayloadError(code, message or get_error(code).message)
+
+
+def _device_id(data, field):
+    value = data.get(field)
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", value):
+        _reject("invalid_payload", f"{field} must be a device ID.")
+    return value
+
+
+def _target(wrap):
+    kind = wrap["target_kind"]
+    return (wrap["target_user_id"], kind, wrap["target_device_id"] if kind == "device" else wrap["backup_epoch"])
+
+
+def _validate_v3_wraps(raw, ciphertext_field):
+    if not isinstance(raw, list):
+        _reject("invalid_payload", "Key wraps must be an array.")
+    wraps = []
+    seen = set()
+    for wrap in raw:
+        user_id = require_positive_integer(wrap, "target_user_id")
+        kind = wrap.get("target_kind")
+        device_id = epoch = None
+        if kind == "device" and wrap.get("backup_epoch") is None:
+            device_id = _device_id(wrap, "target_device_id")
+        elif kind == "backup" and wrap.get("target_device_id") is None:
+            epoch = require_positive_integer(wrap, "backup_epoch")
+        else:
+            _reject("invalid_payload", "A key wrap must address one device or one backup epoch.")
+        require_base64(wrap, ciphertext_field, decoded_length=32, canonical=True)
+        require_base64(wrap, "nonce", decoded_length=12, canonical=True)
+        require_base64(wrap, "auth_tag", decoded_length=16, canonical=True)
+        _validate_authenticated_encoding(wrap, ciphertext_field)
+        normalized = {
+            "target_user_id": user_id, "target_kind": kind,
+            "target_device_id": device_id, "backup_epoch": epoch,
+            **{field: wrap[field] for field in (
+                ciphertext_field, "nonce", "auth_tag", "sender_ephemeral_public_key",
+            )},
+        }
+        target = _target(normalized)
+        if target in seen:
+            _reject("invalid_payload", "Duplicate key wrap target.")
+        seen.add(target)
+        wraps.append(normalized)
+    return sorted(wraps, key=_target)
+
+
+def _validate_v3_message(data, *, group):
+    client_id = data.get("client_message_id")
+    if not isinstance(client_id, str) or not client_id or len(client_id) > 64 or "\x00" in client_id:
+        _reject("invalid_payload", "client_message_id is missing or invalid.")
+    try:
+        client_id.encode("utf-8")
+    except UnicodeError:
+        _reject("invalid_payload", "client_message_id must be valid Unicode.")
+    message_type = data.get("message_type", "text")
+    if message_type not in EncryptedMessage.MessageType.values:
+        _reject("invalid_payload", "Invalid message type.")
+    file_id, reply_id = data.get("file_id"), data.get("reply_to_message_id")
+    if file_id is not None and (type(file_id) is not int or not 0 <= file_id < 2**63):
+        _reject("invalid_payload", "file_id must be a nonnegative integer.")
+    if reply_id is not None and (type(reply_id) is not int or not 0 < reply_id < 2**63):
+        _reject("invalid_payload", "reply_to_message_id must be a positive integer.")
+    if not group and (type(data.get("membership_version", 0)) is not int or data.get("membership_version", 0) != 0):
+        _reject("invalid_payload", "Private membership_version must be zero.")
+    require_base64(data, "body_ciphertext", max_decoded_length=65536, canonical=True)
+    for field, size in (("body_nonce", 12), ("body_auth_tag", 16), ("body_signature", 64)):
+        require_base64(data, field, decoded_length=size, canonical=True)
+    identity = (
+        {"group_id": require_positive_integer(data, "group_id")}
+        if group else {field: require_positive_integer(data, field) for field in ("conversation_id", "receiver_id")}
+    )
+    return {
+        **identity, "algorithm": V3_MESSAGE_ALGORITHM, "client_message_id": client_id,
+        "message_type": message_type, "file_id": file_id or None, "reply_to_message_id": reply_id,
+        "membership_version": require_positive_integer(data, "membership_version") if group else 0,
+        "sender_device_id": _device_id(data, "sender_device_id"),
+        **{field: require_positive_integer(data, field) for field in ("sender_msk_version", "sender_ssk_version")},
+        **{field: data[field] for field in ("body_ciphertext", "body_nonce", "body_auth_tag", "body_signature")},
+        "key_wraps": _validate_v3_wraps(data.get("key_wraps"), "ciphertext"),
+        "file_keys": _validate_v3_wraps(data.get("file_keys", []), "encrypted_file_key"),
+    }
 
 
 def validate_attached_file(*, file_id, sender_id, conversation, message_type,
@@ -416,7 +518,7 @@ def normalize_pending_file_keys(raw):
         if isinstance(holder_id, bool) or not isinstance(holder_id, int) or holder_id <= 0:
             raise PayloadError("invalid_file_metadata", "Each file_key must have a valid holder_id.")
         algorithm = fk.get("algorithm", private_message_algorithm)
-        if not isinstance(algorithm, str) or algorithm not in supported_algorithms:
+        if algorithm not in (private_message_algorithm, authenticated_message_algorithm):
             raise PayloadError("unsupported_algorithm", "Unsupported file key algorithm.")
 
         encrypted_file_key = fk.get("encrypted_file_key")
@@ -463,7 +565,58 @@ def _new_message_file_keys(data, raw_file_keys):
     return keys
 
 
-def group_recipient_envelope(recipient, viewer_id):
+def _wrap_target_payload(key, user_id):
+    return {
+        "target_user_id": user_id,
+        "target_kind": "device" if key.target_device_id else "backup",
+        "target_device_id": key.target_device_id,
+        "backup_epoch": key.backup_epoch,
+        "nonce": key.nonce,
+        "auth_tag": key.auth_tag,
+        "sender_ephemeral_public_key": key.sender_ephemeral_public_key,
+    }
+
+
+def _device_wraps(query, device_id):
+    if not device_id:
+        return query.none()
+    return query.filter(Q(target_device_id=device_id) | Q(backup_epoch__isnull=False))
+
+
+def v3_message_envelope(message, viewer_id, device_id, *, membership_version=0):
+    group = isinstance(message, GroupMessage)
+    body_prefix = "body_" if group else ""
+    wraps = _device_wraps(message.key_wraps.filter(target_user_id=viewer_id), device_id)
+    body = {
+        "conversation_type": Conversation.Type.GROUP if group else Conversation.Type.SINGLE,
+        "conversation_id": message.conversation_id,
+        "message_id": message.pk,
+        "membership_version": membership_version,
+        "algorithm": message.algorithm,
+        "client_message_id": message.client_message_id,
+        "sender_id": message.sender_id,
+        "sender_device_id": message.sender_device_id,
+        "sender_msk_version": message.sender_msk_version,
+        "sender_ssk_version": message.sender_ssk_version,
+        "message_type": message.message_type,
+        "file_id": message.body_file_id,
+        "reply_to_message_id": message.reply_to_message_id,
+        "body_signature": message.body_signature,
+        **{f"body_{field}": getattr(message, f"{body_prefix}{field}") for field in ("ciphertext", "nonce", "auth_tag")},
+    }
+    if body["body_ciphertext"]:
+        body["body_commitment_hex"] = crypto.body_commitment(body)
+    body["key_wraps"] = [
+        {**_wrap_target_payload(wrap, wrap.target_user_id), "ciphertext": wrap.ciphertext}
+        for wrap in wraps.order_by("pk")
+    ]
+    return body
+
+
+def group_recipient_envelope(recipient, viewer_id, device_id=None):
+    message = recipient.group_message
+    if message.algorithm == V3_MESSAGE_ALGORITHM:
+        return v3_message_envelope(message, viewer_id, device_id, membership_version=recipient.membership_version)
     envelope = {
         "ciphertext": recipient.ciphertext,
         "nonce": recipient.nonce,
@@ -473,7 +626,6 @@ def group_recipient_envelope(recipient, viewer_id):
         "receiver_key_version": recipient.receiver_key_version or 0,
         "sender_ephemeral_public_key": recipient.sender_ephemeral_public_key,
     }
-    message = recipient.group_message
     if (
         viewer_id is None
         or int(viewer_id) != message.sender_id
@@ -498,14 +650,261 @@ def group_recipient_envelope(recipient, viewer_id):
     return sender_copy
 
 
-def _validate_message_key_versions(sender_id, data, receiver_versions):
-    """Check recipient versions while holding the same locks as key rotation."""
-    authenticated = data["algorithm"] == authenticated_message_algorithm
-    list(
-        get_user_model().objects.select_for_update()
-        .filter(pk__in={sender_id, *receiver_versions})
-        .order_by("pk").values_list("pk", flat=True)
+def _lock_message_users(sender_id, recipient_ids):
+    users = get_user_model().objects.select_for_update().filter(
+        pk__in={sender_id, *recipient_ids},
+    ).order_by("pk").only("is_active")
+    return {user.pk: user for user in users}
+
+
+def _check_sender_session(sender_id, session, *, is_v3):
+    access = (session or SessionContext(None, False)).check_write(sender_id)
+    if is_v3 and access.mode != LEGACY and access.binding != ACTIVE:
+        _reject("device_vmk_locked" if access.device_session else "device_not_bound")
+    return access
+
+
+
+RECALL_LIMIT_MINUTES = 30
+
+
+def check_locked_actor(user_id, session, *, affected_user_ids=()):
+    users = _lock_message_users(user_id, affected_user_ids)
+    if user_id not in users or not users[user_id].is_active:
+        _reject("device_revoked")
+    session.check_write(user_id)
+
+
+def lock_message_mutation(conversation_id, user_id, session):
+    conversation = Conversation.objects.select_for_update().filter(
+        pk=conversation_id, status=Conversation.Status.ACTIVE,
+    ).first()
+    if conversation is None:
+        _reject("conversation_forbidden", "Conversation not found or not a member.")
+    check_locked_actor(user_id, session)
+    member = ConversationMember.objects.filter(
+        conversation=conversation, user_id=user_id, status=ConversationMember.Status.ACTIVE,
+    ).first()
+    if member is None:
+        _reject("conversation_forbidden", "Conversation not found or not a member.")
+    return conversation, member
+
+
+def publish_message_event(event, data, user_ids, *, channel_layer=None):
+    recipients = tuple(user_ids)
+
+    def publish():
+        layer = channel_layer or get_channel_layer()
+        if layer is not None:
+            for uid in recipients:
+                async_to_sync(layer.group_send)(f"user_{uid}", {"type": event, "data": data})
+
+    transaction.on_commit(publish, robust=True)
+
+
+@transaction.atomic
+def recall_message(user_id, message_id, session, *, conversation_id=None, conversation_type=None,
+                   channel_layer=None):
+    http = conversation_id is not None
+    if not http:
+        model = EncryptedMessage if conversation_type == Conversation.Type.SINGLE else GroupMessage
+        conversation_id = model.objects.filter(pk=message_id).values_list("conversation_id", flat=True).first()
+        if conversation_id is None:
+            _reject("message_not_found", "Message not found or cannot be recalled.")
+    conversation, _ = lock_message_mutation(conversation_id, user_id, session)
+    members = ConversationMember.objects.filter(conversation=conversation, status=ConversationMember.Status.ACTIVE)
+    single = conversation.type == Conversation.Type.SINGLE
+    model = EncryptedMessage if single else GroupMessage
+    message = model.objects.select_for_update().filter(pk=message_id, conversation=conversation).first()
+    if message is None or (not http and message.sender_id != user_id):
+        _reject("message_not_found", "Message not found or cannot be recalled.")
+    if message.sender_id != user_id:
+        _reject("recall_forbidden", "Only the sender can recall this message.")
+    if message.status == model.Status.RECALLED:
+        _reject("already_recalled", "Message already recalled.")
+    if (timezone.now() - message.created_at).total_seconds() > RECALL_LIMIT_MINUTES * 60:
+        _reject("recall_timeout", f"Recall time limit exceeded ({RECALL_LIMIT_MINUTES} minutes).")
+    message.status = model.Status.RECALLED
+    message.recalled_at = timezone.now()
+    message.save(update_fields=["status", "recalled_at", "updated_at"])
+
+    data = {
+        "conversation_type": conversation.type, "message_id": message.pk, "conversation_id": conversation.pk,
+        "sender_id": user_id, "recalled_at": message.recalled_at.isoformat(),
+    }
+    if single:
+        data["other_user_id"] = message.receiver_id
+        recipients = (user_id, message.receiver_id) if http else (message.receiver_id,)
+    else:
+        message.recipients.update(status=GroupMessageRecipient.Status.RECALLED)
+        recipients = (members if http else members.exclude(user_id=user_id)).values_list("user_id", flat=True)
+    publish_message_event("message.recalled", data, recipients, channel_layer=channel_layer)
+    return data
+
+
+def _check_protocol(data, participant_ids):
+    is_v3 = data["algorithm"] == V3_MESSAGE_ALGORITHM
+    enforced = UserKeyVault.objects.filter(
+        user_id__in=participant_ids, account_mode=UserKeyVault.Mode.ENFORCED,
+    ).count() == len(participant_ids)
+    if enforced:
+        if not settings.E2EE_V3_SEND_ENABLED:
+            _reject("v3_send_paused")
+        if not is_v3:
+            _reject("protocol_upgrade_required")
+    elif is_v3:
+        _reject("recipient_protocol_unsupported")
+
+
+def _check_v3_authority(data, conversation, sender_id, participant_ids, access):
+    if access.binding != ACTIVE:
+        _reject("device_vmk_locked" if access.device_session else "device_not_bound")
+    device = access.device_session.device
+    if device.device_id != data["sender_device_id"]:
+        _reject("device_list_changed", "The sender device does not match the current session.")
+    cert = UserDeviceCertificate.objects.filter(device=device).select_related("ssk").order_by("-ssk__key_version").first()
+    if (
+        cert is None or not cert.ssk.is_active or cert.ssk.kind != UserCrossSigningKey.Kind.SELF
+        or cert.ssk.user_id != sender_id or cert.ssk.key_version != data["sender_ssk_version"]
+        or not UserCrossSigningKey.objects.filter(
+            user_id=sender_id, kind=UserCrossSigningKey.Kind.MASTER, is_active=True,
+            key_version=data["sender_msk_version"], root_version=cert.ssk.root_version,
+        ).exists()
+    ):
+        _reject("device_list_changed", "The sender device certificate has changed.")
+
+    commitment = crypto.body_commitment({
+        **data, "conversation_type": conversation.type, "conversation_id": conversation.pk,
+        "sender_id": sender_id, "file_id": data["file_id"] or 0,
+    })
+    if not crypto.verify_signature(
+        device.device_sign_public_spki,
+        crypto.body_signature_payload(commitment),
+        data["body_signature"],
+    ):
+        _reject("invalid_payload", "body_signature is invalid.")
+
+    expected = {
+        (uid, "device", device_id) for uid, device_id in UserDevice.objects.filter(
+            user_id__in=participant_ids, is_revoked=False,
+        ).exclude(pk=device.pk).values_list("user_id", "device_id")
+    }
+    backups = dict(UserBackupKey.objects.filter(
+        user_id__in=participant_ids, is_active=True,
+    ).values_list("user_id", "backup_epoch"))
+    expected.update((uid, "backup", epoch) for uid, epoch in backups.items())
+    if backups.keys() != participant_ids or {_target(w) for w in data["key_wraps"]} != expected:
+        _reject("device_list_changed")
+    return expected
+
+
+def _validate_v3_attachment(data, conversation, sender_id, expected, enforce_conversation):
+    if data["file_id"] is None:
+        if data["file_keys"]:
+            _reject("invalid_file_metadata", "file_keys require an attached file.")
+        return None, None
+    try:
+        file = EncryptedFile.objects.select_for_update().get(pk=data["file_id"])
+    except EncryptedFile.DoesNotExist:
+        _reject("file_not_found")
+    if file.owner_id != sender_id and not file.keys.filter(holder_id=sender_id).exists():
+        _reject("file_forbidden")
+    if file.status != EncryptedFile.Status.AVAILABLE:
+        _reject("file_unavailable")
+    if enforce_conversation and file.conversation_id != conversation.pk:
+        _reject("file_forbidden")
+    if file.message_kind != data["message_type"]:
+        _reject("file_type_mismatch")
+    supplied = {_target(wrap) for wrap in data["file_keys"]}
+    sending_device = (sender_id, "device", data["sender_device_id"])
+    if supplied - {sending_device} != expected:
+        _reject("device_list_changed")
+    digest = file_metadata_digest(file)
+    if digest is None:
+        _reject("invalid_file_metadata", "The attachment requires authenticated file metadata.")
+    return file, digest
+
+
+def file_metadata_digest(file):
+    value = file.ciphertext_sha256
+    if len(value) != 64 or any(char not in "0123456789abcdef" for char in value):
+        return None
+    try:
+        crypto.decode64(file.metadata_nonce, 12)
+        crypto.decode64(file.metadata_auth_tag, 16)
+        if file.encrypted_metadata:
+            return crypto.file_metadata_digest(file.client_file_id, value, file.encrypted_metadata,
+                                               file.metadata_nonce, file.metadata_auth_tag)
+    except ValueError:
+        return None
+
+
+def _write_v3_message(conversation, data, sender_id, participant_ids, access, digest, enforce_file_conversation):
+    group = conversation.type == Conversation.Type.GROUP
+    if data["message_type"] == EncryptedMessage.MessageType.SYSTEM:
+        _reject("invalid_payload", "System messages are reserved for the server.")
+    expected = _check_v3_authority(data, conversation, sender_id, participant_ids, access)
+    file, metadata_digest = _validate_v3_attachment(data, conversation, sender_id, expected, enforce_file_conversation)
+    issuer = {field: data[field] for field in ("sender_device_id", "sender_msk_version", "sender_ssk_version")}
+    fields = {
+        **issuer, "conversation": conversation, "sender_id": sender_id, "file_id": file,
+        "body_file_id": data["file_id"] or 0,
+        "v3_request_digest": digest,
+        **{name: data[name] for name in (
+            "message_type", "client_message_id", "reply_to_message_id", "algorithm", "body_signature",
+        )},
+    }
+    body = {name: data[f"body_{name}"] for name in ("ciphertext", "nonce", "auth_tag")}
+    if group:
+        message = GroupMessage.objects.create(**fields, **{f"body_{name}": value for name, value in body.items()})
+        GroupMessageRecipient.objects.bulk_create([
+            GroupMessageRecipient(
+                group_message=message, receiver_id=uid, algorithm=V3_MESSAGE_ALGORITHM,
+                membership_version=data["membership_version"],
+            ) for uid in sorted(participant_ids)
+        ])
+    else:
+        message = EncryptedMessage.objects.create(**fields, **body, receiver_id=data["receiver_id"])
+    message_fk = "group_message" if group else "private_message"
+    MessageKeyWrap.objects.bulk_create([
+        MessageKeyWrap(**{message_fk: message}, **{name: value for name, value in wrap.items() if name != "target_kind"})
+        for wrap in data["key_wraps"]
+    ])
+    for wrap in data["file_keys"]:
+        EncryptedFileKey.objects.get_or_create(
+            file=file, holder_id=wrap["target_user_id"], target_device_id=wrap["target_device_id"],
+            backup_epoch=wrap["backup_epoch"], algorithm=V3_MESSAGE_ALGORITHM, issuer_user_id=sender_id,
+            membership_version=data["membership_version"], **issuer,
+            defaults={
+                "sender_id": sender_id, "ciphertext_sha256": file.ciphertext_sha256,
+                "file_metadata_digest": metadata_digest,
+                **{name: wrap[name] for name in (
+                    "encrypted_file_key", "nonce", "auth_tag", "sender_ephemeral_public_key",
+                )},
+            },
+        )
+    return message
+
+
+def _record_message(conversation, message, recipients):
+    conversation.sync_sequence += 1
+    ConversationEvent.objects.create(
+        conversation=conversation, sequence=conversation.sync_sequence, kind=ConversationEvent.Kind.MESSAGE,
+        message_type=message.message_type, message_id=message.pk,
     )
+    conversation.last_message_id = message.pk
+    conversation.last_message_at = message.created_at
+    conversation.save(update_fields=["last_message_id", "last_message_at", "updated_at", "sync_sequence"])
+    recipients.update(unread_count=F("unread_count") + 1)
+
+
+def _validate_message_key_versions(sender_id, data, receiver_versions):
+    """Check current sender and recipient versions under the account row locks."""
+    if not UserPublicKey.objects.filter(
+        user_id=sender_id, key_version=data["sender_key_version"], is_active=True,
+    ).exists():
+        _reject("sender_key_changed")
+    authenticated = data["algorithm"] == authenticated_message_algorithm
     active = dict(
         UserPublicKey.objects.filter(user_id__in=receiver_versions, is_active=True)
         .order_by().values_list("user_id", "key_version")
@@ -515,10 +914,6 @@ def _validate_message_key_versions(sender_id, data, receiver_versions):
             continue
         if active.get(user_id) != version:
             raise PayloadError("recipient_key_changed", "Refresh recipients' encryption keys and send again.")
-    if authenticated and not UserPublicKey.objects.filter(
-        user_id=sender_id, key_version=data["sender_key_version"],
-    ).exists():
-        raise PayloadError("invalid_payload", "The sender key version is not registered.")
 
 
 def _validate_file_key_versions(file_id, pending, sender_id, data, receiver_versions):
@@ -556,9 +951,10 @@ def _validate_file_key_versions(file_id, pending, sender_id, data, receiver_vers
             raise PayloadError("recipient_key_changed", "File key versions differ from the message key versions.")
 
 
-def file_key_envelope(file, holder_id):
-    """Project a holder's wraps, keeping the legacy AES entry point."""
-    keys = EncryptedFileKey.objects.filter(file=file, holder_id=holder_id).exclude(
+def file_key_envelope(file, holder_id, device_id=None):
+    """Project the caller's usable wraps with the context saved at issuance."""
+    holder_keys = EncryptedFileKey.objects.filter(file=file, holder_id=holder_id)
+    keys = holder_keys.exclude(algorithm=V3_MESSAGE_ALGORITHM).exclude(
         algorithm=authenticated_message_algorithm, sender__isnull=True,
     ).order_by(
         Case(When(algorithm=private_message_algorithm, then=0), default=1), "created_at", "pk",
@@ -570,7 +966,25 @@ def file_key_envelope(file, holder_id):
         issuer = key.sender_id if key.algorithm == authenticated_message_algorithm else None
         by_issuer.setdefault((key.algorithm, issuer), []).append(key)
 
+    v3_keys = _device_wraps(holder_keys.filter(algorithm=V3_MESSAGE_ALGORITHM), device_id)
     envelopes = [
+        {
+            **_wrap_target_payload(key, key.holder_id),
+            "file_id": key.file_id,
+            "encrypted_file_key": key.encrypted_file_key,
+            "algorithm": key.algorithm,
+            "sender_id": key.issuer_user_id,
+            "sender_device_id": key.sender_device_id,
+            "sender_msk_version": key.sender_msk_version,
+            "sender_ssk_version": key.sender_ssk_version,
+            "membership_version": key.membership_version,
+            "ciphertext_sha256": key.ciphertext_sha256,
+            "file_metadata_digest": key.file_metadata_digest,
+        }
+        for key in v3_keys.order_by(
+            Case(When(target_device_id=device_id, then=0), default=1), "-created_at", "-pk",
+        )
+    ] + [
         {
             "encrypted_file_key": key.encrypted_file_key,
             "nonce": key.nonce,
@@ -622,7 +1036,8 @@ def _write_pending_file_keys(file, pending, sender_id):
 
 def _replay_or_conflict(existing, incoming_digest, stored_payload):
     """Return a replay result, or raise 409 when the request content differs."""
-    if _canonical_digest(stored_payload) != incoming_digest:
+    stored_digest = existing.v3_request_digest or _canonical_digest(stored_payload)
+    if stored_digest != incoming_digest:
         raise PayloadError(
             "idempotency_conflict",
             "client_message_id 已被不同内容使用",
@@ -633,12 +1048,20 @@ def _replay_or_conflict(existing, incoming_digest, stored_payload):
 # ── private send ──────────────────────────────────────────────────────────
 
 
-def send_private_message(sender_id, data, *, enforce_file_conversation=True, pending_file_keys=None):
+def _created_message(message, on_created):
+    if on_created is not None:
+        transaction.on_commit(lambda: on_created(message), robust=True)
+    return SendResult(created=True, message=message)
+
+
+def send_private_message(sender_id, data, *, enforce_file_conversation=True, pending_file_keys=None, session=None,
+                         on_created=None):
     """Persist one private encrypted message. Returns SendResult."""
     payload = data
     data = validate_private_message(payload)
     client_message_id = data["client_message_id"]
-    incoming_digest = _canonical_digest(_private_digest_payload(data))
+    is_v3 = data["algorithm"] == V3_MESSAGE_ALGORITHM
+    incoming_digest = _canonical_digest(data if is_v3 else _private_digest_payload(data))
 
     with transaction.atomic():
         # 1. conversation lock (identity of the target conversation)
@@ -651,20 +1074,17 @@ def send_private_message(sender_id, data, *, enforce_file_conversation=True, pen
         except Conversation.DoesNotExist as error:
             raise PayloadError("conversation_not_found", "Private conversation not found or unavailable.") from error
 
-        # 2. identity / permission (R-01: BEFORE any idempotency hit)
+        # Steps 2?3: lock the conversation and accounts before checking mutable authorization.
         active_members = ConversationMember.objects.filter(
             conversation=conversation,
             status=ConversationMember.Status.ACTIVE,
         )
-        if (
-            sender_id == data["receiver_id"]
-            or active_members.count() != 2
-            or not active_members.filter(user_id=sender_id).exists()
-            or not active_members.filter(user_id=data["receiver_id"]).exists()
-        ):
+        participant_ids = set(active_members.values_list("user_id", flat=True))
+        users = _lock_message_users(sender_id, participant_ids)
+        if len(participant_ids) != 2 or participant_ids != {sender_id, data["receiver_id"]}:
             raise PayloadError("conversation_forbidden", "Cannot send in this private conversation.")
-
-        from accounts.models import BlockedUser
+        if sender_id not in users or not users[sender_id].is_active:
+            _reject("device_revoked")
 
         blocked = (
             BlockedUser.objects.filter(blocker=data["receiver_id"], blocked=sender_id).exists()
@@ -675,10 +1095,12 @@ def send_private_message(sender_id, data, *, enforce_file_conversation=True, pen
 
         # 2b. the receiver account must still exist and be active (R-06 fix
         # parity: HTTP used to check this, WS did not — single source now)
-        if not get_user_model().objects.filter(pk=data["receiver_id"], is_active=True).exists():
+        if data["receiver_id"] not in users or not users[data["receiver_id"]].is_active:
             raise PayloadError("receiver_not_found", "Receiver not found or inactive.")
 
-        # 3. idempotency replay with content digest (R-01/R-04)
+        access = _check_sender_session(sender_id, session, is_v3=is_v3)
+
+        # Step 4: idempotency replay with content digest (R-01/R-04).
         if client_message_id:
             existing = (
                 EncryptedMessage.objects.filter(
@@ -687,10 +1109,18 @@ def send_private_message(sender_id, data, *, enforce_file_conversation=True, pen
             )
             if existing is not None:
                 return _replay_or_conflict(
-                    existing, incoming_digest, _private_stored_payload(existing)
+                    existing, incoming_digest, None if existing.v3_request_digest else _private_stored_payload(existing)
                 )
 
-        # 4. new-message-only checks and insert
+        # Step 5: new-message-only checks and insert.
+        _check_protocol(data, participant_ids)
+        if is_v3:
+            message = _write_v3_message(
+                conversation, data, sender_id, participant_ids, access, incoming_digest, enforce_file_conversation,
+            )
+            _record_message(conversation, message, active_members.filter(user_id=data["receiver_id"]))
+            return _created_message(message, on_created)
+
         if data["message_type"] == EncryptedMessage.MessageType.SYSTEM:
             raise PayloadError("invalid_payload", "System messages are reserved for the server.")
         if data["algorithm"] == authenticated_message_algorithm:
@@ -749,44 +1179,29 @@ def send_private_message(sender_id, data, *, enforce_file_conversation=True, pen
             if existing is None:
                 raise
             return _replay_or_conflict(
-                existing, incoming_digest, _private_stored_payload(existing)
+                existing, incoming_digest, None if existing.v3_request_digest else _private_stored_payload(existing)
             )
 
         # 5. wrapped keys + counters (created path only — replay never
         # rewrites key material or re-bumps)
         if data.get("file_id") and pending_keys:
             _write_pending_file_keys(message.file_id, pending_keys, sender_id)
-        # T34: durable sync event; the dense sequence is allocated while the
-        # conversation row is locked, so concurrent sends can never collide.
-        conversation.sync_sequence += 1
-        ConversationEvent.objects.create(
-            conversation=conversation,
-            sequence=conversation.sync_sequence,
-            kind=ConversationEvent.Kind.MESSAGE,
-            message_type=message.message_type,
-            message_id=message.pk,
-        )
-        conversation.last_message_id = message.pk
-        conversation.last_message_at = message.created_at
-        conversation.save(
-            update_fields=["last_message_id", "last_message_at", "updated_at", "sync_sequence"]
-        )
-        active_members.filter(user_id=data["receiver_id"]).update(
-            unread_count=F("unread_count") + 1
-        )
+        _record_message(conversation, message, active_members.filter(user_id=data["receiver_id"]))
 
-    return SendResult(created=True, message=message)
+        return _created_message(message, on_created)
 
 
 # ── group send ────────────────────────────────────────────────────────────
 
 
-def send_group_message(sender_id, data, *, enforce_file_conversation=True, pending_file_keys=None):
+def send_group_message(sender_id, data, *, enforce_file_conversation=True, pending_file_keys=None, session=None,
+                       on_created=None):
     """Persist one group encrypted message with per-recipient copies."""
     payload = data
     data = validate_group_message(payload)
     client_message_id = data["client_message_id"]
-    incoming_digest = _canonical_digest(_group_digest_payload(data))
+    is_v3 = data["algorithm"] == V3_MESSAGE_ALGORITHM
+    incoming_digest = _canonical_digest(data if is_v3 else _group_digest_payload(data))
 
     with transaction.atomic():
         try:
@@ -803,12 +1218,18 @@ def send_group_message(sender_id, data, *, enforce_file_conversation=True, pendi
             status=ConversationMember.Status.ACTIVE,
         )
         active_member_ids = set(active_members.values_list("user_id", flat=True))
-        if len(active_member_ids) > max_group_active_members:
-            raise PayloadError(
-                "group_too_large", f"Active group members exceed limit {max_group_active_members}."
-            )
+        users = _lock_message_users(sender_id, active_member_ids)
         if sender_id not in active_member_ids:
             raise PayloadError("conversation_forbidden", "Cannot send in this group conversation.")
+        if sender_id not in users or not users[sender_id].is_active:
+            _reject("device_revoked")
+
+        if BlockedUser.objects.filter(
+            Q(blocker_id=sender_id, blocked_id__in=active_member_ids)
+            | Q(blocked_id=sender_id, blocker_id__in=active_member_ids)
+        ).exists():
+            _reject("conversation_forbidden", "Blocked users cannot send messages to each other.")
+        access = _check_sender_session(sender_id, session, is_v3=is_v3)
 
         # R-02: idempotency replay BEFORE membership_version/recipients checks
         # so an ACK-lost retry still finds its original confirmation even when
@@ -823,7 +1244,7 @@ def send_group_message(sender_id, data, *, enforce_file_conversation=True, pendi
             )
             if existing is not None:
                 return _replay_or_conflict(
-                    existing, incoming_digest, _group_stored_payload(existing)
+                    existing, incoming_digest, None if existing.v3_request_digest else _group_stored_payload(existing)
                 )
 
         if conversation.muted_until and conversation.muted_until > timezone.now():
@@ -833,10 +1254,22 @@ def send_group_message(sender_id, data, *, enforce_file_conversation=True, pendi
                     "group_muted", "This group is muted. Only owners and admins can send messages."
                 )
 
+        _check_protocol(data, active_member_ids)
+        if len(active_member_ids) > max_group_active_members:
+            raise PayloadError(
+                "group_too_large", f"Active group members exceed limit {max_group_active_members}."
+            )
         if data["membership_version"] != conversation.membership_version:
             raise PayloadError(
                 "membership_conflict", "Group membership version changed. Refresh member list."
             )
+
+        if is_v3:
+            message = _write_v3_message(
+                conversation, data, sender_id, active_member_ids, access, incoming_digest, enforce_file_conversation,
+            )
+            _record_message(conversation, message, active_members.exclude(user_id=sender_id))
+            return _created_message(message, on_created)
 
         recipient_user_ids = {r["receiver_id"] for r in data["recipients"]}
         if recipient_user_ids != active_member_ids:
@@ -873,6 +1306,7 @@ def send_group_message(sender_id, data, *, enforce_file_conversation=True, pendi
                     conversation=conversation,
                     sender_id=sender_id,
                     message_type=data["message_type"],
+                    algorithm=data["algorithm"],
                     client_message_id=client_message_id,
                     reply_to_message_id=data.get("reply_to_message_id"),
                     file_id_id=data.get("file_id"),
@@ -892,7 +1326,7 @@ def send_group_message(sender_id, data, *, enforce_file_conversation=True, pendi
             if existing is None:
                 raise
             return _replay_or_conflict(
-                existing, incoming_digest, _group_stored_payload(existing)
+                existing, incoming_digest, None if existing.v3_request_digest else _group_stored_payload(existing)
             )
 
         GroupMessageRecipient.objects.bulk_create(
@@ -916,20 +1350,6 @@ def send_group_message(sender_id, data, *, enforce_file_conversation=True, pendi
         if data.get("file_id") and pending_keys:
             _write_pending_file_keys(group_message.file_id, pending_keys, sender_id)
 
-        # T34: durable sync event (same lock-protected allocation).
-        conversation.sync_sequence += 1
-        ConversationEvent.objects.create(
-            conversation=conversation,
-            sequence=conversation.sync_sequence,
-            kind=ConversationEvent.Kind.MESSAGE,
-            message_type=group_message.message_type,
-            message_id=group_message.pk,
-        )
-        conversation.last_message_id = group_message.pk
-        conversation.last_message_at = group_message.created_at
-        conversation.save(
-            update_fields=["last_message_id", "last_message_at", "updated_at", "sync_sequence"]
-        )
-        active_members.exclude(user_id=sender_id).update(unread_count=F("unread_count") + 1)
+        _record_message(conversation, group_message, active_members.exclude(user_id=sender_id))
 
-    return SendResult(created=True, message=group_message)
+        return _created_message(group_message, on_created)

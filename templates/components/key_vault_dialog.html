@@ -1,0 +1,166 @@
+{% load static %}
+<link rel="stylesheet" href="{% static 'css/key-vault.css' %}?v=20261204-m5">
+<dialog id="key-vault-dialog" class="key-vault-dialog" aria-labelledby="key-vault-title"
+        data-mandatory="{{ e2ee_vault_setup_required|yesno:'true,false' }}"
+        data-logout-url="{% url 'logout' %}" data-login-url="{% url 'login' %}"
+        data-session-digest="{{ logout_session_digest }}">
+  <h2 id="key-vault-title" data-i18n="vault_title">Encryption key vault</h2>
+  <p id="key-vault-status" role="status" aria-live="polite"></p>
+
+  <section data-vault-view="retry" hidden>
+    <button type="button" data-vault-action="retry" data-i18n="vault_retry">Try again</button>
+  </section>
+  <form data-vault-view="setup" hidden>
+    {% csrf_token %}
+    <p data-vault-migration></p>
+    <label data-vault-migration-import hidden>
+      <span data-i18n="vault_import_legacy">Import an old key backup (JSON)</span>
+      <input name="backups" type="file" accept=".json,application/json" multiple>
+    </label>
+    <p data-i18n="vault_save_recovery">Save this 256-bit recovery key safely, then enter it to confirm your backup.</p>
+    <output data-vault-recovery class="vault-secret"></output>
+    <label><span data-i18n="vault_recovery">Recovery key</span>
+      <input name="recovery" type="password" autocomplete="off" required>
+    </label>
+    <label><span data-i18n="vault_setup_method">Setup method</span>
+      <select name="setup_method">
+        <option value="pin" data-i18n="vault_pin_and_recovery">8-digit sync PIN and recovery key</option>
+        <option value="recovery" data-i18n="vault_recovery_only">256-bit recovery key only</option>
+      </select>
+    </label>
+    <label data-vault-setup-pin><span data-i18n="vault_pin">8-digit sync PIN</span>
+      <input name="pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" pattern="[0-9]{8}" required>
+    </label>
+    <button type="submit" data-vault-primary data-i18n="vault_create">Create vault</button>
+  </form>
+
+  <form data-vault-view="unlock" hidden>
+    <p data-i18n="vault_unlock_intro">Unlock your encryption keys on this device.</p>
+    <button type="button" data-vault-action="pair-start" data-i18n="vault_pair_online">Pair with an online device</button>
+    <label><span data-i18n="vault_unlock_method">Unlock credential</span>
+      <select name="credential_type">
+        <option value="passphrase_pin" data-i18n="vault_pin">8-digit sync PIN</option>
+        <option value="recovery_key" data-i18n="vault_recovery">Recovery key</option>
+      </select>
+    </label>
+    <label><span data-i18n="vault_credential">Selected credential</span>
+      <input name="credential" type="password" autocomplete="off" required>
+    </label>
+    <p data-vault-pin-status role="status"></p>
+    <button type="submit" data-vault-primary data-i18n="vault_unlock_device">Unlock this device</button>
+    <button type="button" data-vault-action="root-warning" data-vault-danger data-i18n="vault_no_credentials">I have no device or credentials</button>
+  </form>
+
+  <form data-vault-view="manage" hidden>
+    <label><span data-i18n="vault_pair_id_entry">Pairing ID from your other device</span>
+      <input name="pair_id" required autocomplete="off" maxlength="96">
+    </label>
+    <button type="submit" data-vault-primary data-i18n="vault_pair_approve">Approve pairing</button>
+    <div class="vault-actions">
+      <button type="button" data-vault-action="pin-change" data-i18n="vault_pin_change">Change sync PIN</button>
+      <button type="button" data-vault-action="pin-enable" data-i18n="vault_pin_enable">Turn sync PIN on</button>
+      <button type="button" data-vault-action="pin-disable" data-i18n="vault_pin_disable">Turn sync PIN off</button>
+    </div>
+    <h3 data-i18n="vault_devices">Encryption devices</h3>
+    <ul data-vault-device-list></ul>
+    <button type="button" data-vault-action="root-warning" data-vault-danger data-i18n="vault_tier3">Tier 3 · Reset a compromised root</button>
+  </form>
+
+  <section data-vault-view="pair" hidden>
+    <ol class="vault-steps">
+      <li data-i18n="vault_sas_1">Start pairing on the device you want to unlock.</li>
+      <li data-i18n="vault_sas_2">On an unlocked device, open the vault and enter the pairing ID.</li>
+      <li data-i18n="vault_sas_3">Wait for the same verification codes to appear on both devices.</li>
+      <li data-i18n="vault_sas_4">Compare all six digits and all four emoji.</li>
+      <li data-i18n="vault_sas_5">Confirm the match on both devices. Cancel if any symbol differs.</li>
+      <li data-i18n="vault_sas_6">Wait for the requesting device to finish unlocking.</li>
+    </ol>
+    <output data-vault-pair-id class="vault-secret"></output>
+    <div class="vault-sas" aria-live="polite">
+      <output data-vault-sas-digits></output>
+      <output data-vault-sas-emoji></output>
+    </div>
+    <button type="button" data-vault-action="pair-refresh" data-i18n="vault_pair_refresh">Check pairing</button>
+    <button type="button" data-vault-action="pair-match" data-vault-primary data-i18n="vault_pair_match" disabled>Codes match</button>
+    <button type="button" data-vault-action="pair-cancel" data-i18n="vault_pair_cancel">Cancel pairing</button>
+  </section>
+
+  <form data-vault-view="pin" hidden>
+    <p data-vault-pin-warning data-vault-danger data-i18n="vault_pin_boundary" hidden>Turning off the PIN protects keys newly rotated after you turn it off and subsequent new messages only. Historical offline database and KMS backups already saved before you turn it off remain exposed if the old server secrets and PIN are recovered.</p>
+    <label><span data-i18n="vault_recovery">Recovery key</span>
+      <input name="recovery" type="password" autocomplete="off" required>
+    </label>
+    <label data-vault-new-pin><span data-i18n="vault_new_pin">New 8-digit PIN</span>
+      <input name="pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" pattern="[0-9]{8}" required>
+    </label>
+    <button type="submit" data-vault-primary data-i18n="vault_confirm_pin">Confirm PIN settings</button>
+    <button type="button" data-vault-action="back" data-i18n="vault_back">Back</button>
+  </form>
+
+  <section data-vault-view="revoke" hidden>
+    <h3 data-vault-target></h3>
+    <p data-i18n="vault_tier1_desc">Remove the device, end its sessions and rotate the message backup key.</p>
+    <button type="button" data-vault-action="tier1" data-vault-danger data-i18n="vault_tier1">Tier 1 · Remove device</button>
+    <p data-i18n="vault_tier2_desc">Rotate signing, vault, backup and compatibility keys for suspected device compromise.</p>
+    <button type="button" data-vault-action="tier2" data-vault-danger data-i18n="vault_tier2">Tier 2 · Suspected device compromise</button>
+    <button type="button" data-vault-action="back" data-i18n="vault_back">Back</button>
+  </section>
+
+  <form data-vault-view="tier2" hidden>
+    <h3 data-vault-target></h3>
+    <p data-i18n="vault_tier2_slots">Provide the enabled credentials, or replace one missing credential on this device using the other.</p>
+    <label data-vault-two-slots><span data-i18n="vault_missing_credential">Missing credential</span>
+      <select name="missing">
+        <option value="" data-i18n="vault_have_both">I have both credentials</option>
+        <option value="passphrase_pin" data-i18n="vault_replace_pin">Replace missing PIN</option>
+        <option value="recovery_key" data-i18n="vault_replace_recovery">Replace missing recovery key</option>
+      </select>
+    </label>
+    <label data-vault-existing-pin><span data-i18n="vault_pin">8-digit sync PIN</span>
+      <input name="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" pattern="[0-9]{8}">
+    </label>
+    <label data-vault-existing-recovery><span data-i18n="vault_recovery">Recovery key</span>
+      <input name="recovery" type="password" autocomplete="off">
+    </label>
+    <label data-vault-replacement-pin hidden><span data-i18n="vault_new_pin">New 8-digit PIN</span>
+      <input name="new_pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" pattern="[0-9]{8}">
+    </label>
+    <section data-vault-replacement-recovery hidden>
+      <p data-i18n="vault_save_recovery">Save this 256-bit recovery key safely, then enter it to confirm your backup.</p>
+      <output data-vault-recovery class="vault-secret"></output>
+      <label><span data-i18n="vault_recovery">Recovery key</span>
+        <input name="new_recovery" type="password" autocomplete="off">
+      </label>
+    </section>
+    <button type="submit" data-vault-danger data-i18n="vault_confirm_tier2">Confirm removal and key rotation</button>
+    <button type="button" data-vault-action="back" data-i18n="vault_back">Back</button>
+  </form>
+
+  <section data-vault-view="root-warning" hidden>
+    <p data-vault-danger data-i18n="vault_reset_warning">Resetting the root revokes all existing encryption devices, signs out other sessions and replaces the recovery credentials. Encrypted history may become permanently unreadable.</p>
+    <button type="button" data-vault-action="root-confirm" data-vault-danger data-i18n="vault_reset_continue">Continue to password confirmation</button>
+    <button type="button" data-vault-action="back" data-i18n="vault_back">Back</button>
+  </section>
+  <form data-vault-view="root" hidden>
+    <p data-i18n="vault_save_recovery">Save this 256-bit recovery key safely, then enter it to confirm your backup.</p>
+    <output data-vault-recovery class="vault-secret"></output>
+    <label><span data-i18n="vault_recovery">Recovery key</span>
+      <input name="recovery" type="password" autocomplete="off" required>
+    </label>
+    <label><span data-i18n="vault_new_pin_optional">New 8-digit PIN (optional)</span>
+      <input name="pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" pattern="[0-9]{8}">
+    </label>
+    <label><span data-i18n="vault_account_password">Confirm with account password</span>
+      <input name="password" type="password" autocomplete="current-password" required>
+    </label>
+    <button type="submit" data-vault-danger data-i18n="vault_reset_confirm">Reset encryption root</button>
+    <button type="button" data-vault-action="back" data-i18n="vault_back">Back</button>
+  </form>
+
+  <footer class="vault-actions">
+    <a href="{% url 'logout' %}?mode=switch" data-key-vault-logout="switch" data-i18n="vault_switch">Switch account</a>
+    <a href="{% url 'logout' %}?mode=normal" data-key-vault-logout="normal" data-i18n="menu_logout">Sign out</a>
+    <button type="button" data-vault-action="public-clear" data-vault-danger data-i18n="vault_public_clear">Clear keys from this public computer</button>
+    <button type="button" data-vault-action="close" data-i18n="vault_close">Close</button>
+  </footer>
+</dialog>

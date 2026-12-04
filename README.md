@@ -32,6 +32,24 @@ python manage.py runserver 127.0.0.1:8000
 
 settings.py 从进程环境读取配置，不会自动加载 `.env`。`.env.example` 是占位说明；复制文件不会使配置生效。PowerShell 可明确设置 `$env:DJANGO_DEBUG = 'True'` 等变量。生产配置用 [deploy/env.production.example](deploy/env.production.example)，由部署脚本和 systemd 加载，说明见 [Runbook](deploy/runbook.md)。
 
+### 本地直连真实 SMTP（可选）
+
+`DEBUG=True` 下默认使用 `console.EmailBackend`（仅打印到终端）。若要在本地开发验证注册验证码或找回密码的真实发信，可在启动前设置直连 SMTP 环境变量（以东京 Amazon SES 的 `587` + STARTTLS 为例；使用 `465` 时改为 `DJANGO_EMAIL_USE_SSL = 'True'` 且关闭 `DJANGO_EMAIL_USE_TLS`）：
+
+```powershell
+$env:DJANGO_EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+$env:DJANGO_EMAIL_HOST = 'email-smtp.ap-northeast-1.amazonaws.com'
+$env:DJANGO_EMAIL_PORT = '587'
+$env:DJANGO_EMAIL_USE_TLS = 'True'
+$env:DJANGO_EMAIL_HOST_USER = '<SES SMTP 用户名>'
+$env:DJANGO_EMAIL_HOST_PASSWORD = '<SES SMTP 密码>'
+$env:DJANGO_EMAIL_FROM = 'iChat Pro <no-reply@notify.20060810.xyz>'
+$env:DJANGO_EMAIL_LINK_ORIGIN = 'http://127.0.0.1:8000'
+python manage.py runserver 127.0.0.1:8000
+```
+
+如需先单独测试发信连通性，可执行 `python manage.py sendtestemail <收件邮箱>`。切勿把真实 SMTP 凭据写入仓库文件。
+
 ### 扫码登录
 
 电脑打开登录页，用手机相机扫描页面生成的二维码。手机浏览器未登录时，先用账号密码登录，再核对两端的六位号码并确认。电脑会自动进入聊天。二维码两分钟内有效，过期后可在电脑上刷新。跨设备测试时，手机需要能访问电脑上打开的站点地址。

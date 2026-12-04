@@ -1,11 +1,19 @@
 from datetime import UTC, datetime
+from urllib.parse import parse_qs
 
-from asgiref.sync import sync_to_async
+from asgiref.sync import async_to_sync, sync_to_async
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from django.db import OperationalError, transaction
 from django.db.models import F
 from django.utils import timezone
+
+from accounts.e2ee_access import (
+    ACTIVE, BOOTSTRAP_EVENTS, V3_HEADER, SessionContext, access_error, session_access, unlocked_device_id,
+)
+
+from accounts.e2ee_vault import revocation_scope
+from accounts.models import UserDevice
 
 from .errors import (
     PROTOCOL_VERSION,
@@ -18,11 +26,11 @@ from .models import (
     Conversation,
     ConversationMember,
     EncryptedFile,
-    EncryptedFileKey,
     EncryptedMessage,
     GroupMessage,
     GroupMessageRecipient,
     UserPresence,
+    V3_MESSAGE_ALGORITHM,
 )
 
 
@@ -42,6 +50,15 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             await self.close(code=self.unauthenticated_close_code)
             return
 
+        query = parse_qs(self.scope.get('query_string', b'').decode('ascii', errors='replace'))
+        header_v3 = any(name.lower() == V3_HEADER.lower().encode() and value == b'v3'
+                        for name, value in self.scope.get('headers', []))
+        self.session_context = SessionContext(
+            self.scope['session'].session_key, header_v3 or query.get('e2ee_cap') == ['v3'],
+        )
+        # Test liveness at the handshake even on legacy sockets.
+        if not await self._authorize(sensitive=False, outbound=False, handshake=True):
+            return
         self.user_group_name = self.user_group(user.pk)
 
         # R-05 fix: track per-user live connections in the shared cache
@@ -71,7 +88,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         await self.send_event(
             'connection.ready',
             data={
-                'user_id': user.pk,
+                **self.revocation_scope,
                 'heartbeat_interval_seconds': self.heartbeat_interval_seconds,
             },
         )
@@ -83,7 +100,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         if user_group_name:
             await self.channel_layer.group_discard(user_group_name, self.channel_name)
 
-        if user and not user.is_anonymous:
+        if user_group_name and user and not user.is_anonymous:
             remaining = await self._bump_connection_count(user.pk, -1)
             if remaining == 0:
                 await self._set_presence_offline(user.pk)
@@ -148,11 +165,13 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             await self.send_error(request_id=None, code='invalid_payload', message='消息格式错误')
 
     async def receive_json(self, content, **kwargs):
+        event = content.get('event') if isinstance(content, dict) else None
+        request_id = content.get('request_id') if isinstance(content, dict) else None
+        if not await self._authorize(event=event, outbound=False, request_id=request_id):
+            return
         if not isinstance(content, dict):
             await self.send_error(request_id=None, code='invalid_payload', message='消息格式错误')
             return
-
-        request_id = content.get('request_id')
 
         # T31: protocol version gate (ADR-P4-02). Requests SHOULD carry
         # protocol_version at the envelope top level; omitting it is accepted
@@ -168,7 +187,16 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             await self.close(code=UNSUPPORTED_PROTOCOL_CLOSE_CODE)
             return
 
-        event = content.get('event')
+        if event == 'device.session.bind':
+            access = await database_sync_to_async(session_access)(
+                self.scope['user'].pk, self.session_context.key,
+            )
+            await self.send_event('device.session.bind', request_id=request_id, data={
+                **self.revocation_scope,
+                'binding_state': access.binding,
+                'requires_vmk_unlock': bool(access.device_session and not access.device_session.is_vmk_unlocked),
+            })
+            return
         if event == 'connection.ping':
             await self.send_event('connection.pong', request_id=request_id, data={})
             return
@@ -176,89 +204,65 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         try:
             if event == 'message.single.send':
                 result = await self.send_private_message(
-                    self.scope['user'].pk, content.get('data'),
+                    self.scope['user'].pk, content.get('data'), session=self.session_context,
+                    channel_layer=self.channel_layer,
                 )
+                is_v3 = result.message.algorithm == V3_MESSAGE_ALGORITHM
+                device_id = None
+                if is_v3:
+                    device_id = await database_sync_to_async(unlocked_device_id)(
+                        self.scope['user'].pk, self.session_context.key,
+                    )
                 sender_message = await self.serialize_private_message_for_viewer(
-                    result.message.pk,
-                    self.scope['user'].pk,
+                    result.message.pk, self.scope['user'].pk,
+                    device_id=device_id,
                 )
                 # T32: accepted carries the created/replayed distinction so
                 # the client can merge an ACK-lost retry with its pending item.
                 sender_message['created'] = result.created
                 await self.send_event('message.single.accepted', request_id=request_id, data=sender_message)
-                # T36/R-04: the receiver is pushed viewer-projected copies of
-                # NEW messages only — replays never re-broadcast.
-                if result.created:
-                    receiver_message = await self.serialize_private_message_for_viewer(
-                        result.message.pk,
-                        result.message.receiver_id,
-                    )
-                    await self.channel_layer.group_send(
-                        self.user_group(result.message.receiver_id),
-                        {'type': 'message.single.new', 'data': receiver_message},
-                    )
                 return
 
             if event == 'message.group.send':
-                result, accepted, recipients_payload = await self.send_group_message(
-                    self.scope['user'].pk, content.get('data'),
+                result, accepted = await self.send_group_message(
+                    self.scope['user'].pk, content.get('data'), session=self.session_context,
+                    channel_layer=self.channel_layer,
                 )
                 accepted['created'] = result.created
                 await self.send_event('message.group.accepted', request_id=request_id, data=accepted)
-                # T36/R-04: recipients receive viewer-projected copies of NEW
-                # messages only — replays never re-broadcast.
-                if result.created:
-                    for recipient_data in recipients_payload:
-                        await self.channel_layer.group_send(
-                            self.user_group(recipient_data['receiver_id']),
-                            {'type': 'message.group.new', 'data': recipient_data},
-                        )
                 return
 
             if event == 'message.receipt.update':
                 data = content.get('data', {})
+                if not isinstance(data, dict):
+                    raise ClientPayloadError('invalid_payload', 'Message payload must be an object.')
                 conv_type = data.get('conversation_type', 'single')
                 if conv_type == 'single':
                     update = await self.update_private_message_status(
-                        self.scope['user'].pk, data,
+                        self.scope['user'].pk, data, self.session_context, self.channel_layer,
                     )
                 elif conv_type == 'group':
                     update = await self.update_group_message_status(
-                        self.scope['user'].pk, data,
+                        self.scope['user'].pk, data, self.session_context, self.channel_layer,
                     )
                 else:
-                    raise ClientPayloadError('invalid_payload', 'conversation_type 必须为 single 或 group')
-                await self.channel_layer.group_send(
-                    self.user_group(update['sender_id']),
-                    {'type': 'message.receipt.updated', 'data': update},
-                )
-                await self.send_event('message.receipt.updated', request_id=request_id, data=update)
+                    raise ClientPayloadError('invalid_payload', 'conversation_type must be single or group')
+                if update is not None:
+                    await self.send_event('message.receipt.updated', request_id=request_id, data=update)
                 return
 
-            # T20: Message recall via WebSocket
             if event == 'message.recall':
-                result = await self.recall_message(
-                    self.scope['user'].pk, content.get('data'),
+                data = content.get('data')
+                if not isinstance(data, dict):
+                    raise ClientPayloadError('invalid_payload', 'Message payload must be an object.')
+                kind = data.get('conversation_type', 'single')
+                if kind not in ('single', 'group'):
+                    raise ClientPayloadError('invalid_payload', 'conversation_type must be single or group')
+                result = await database_sync_to_async(messaging.recall_message)(
+                    self.scope['user'].pk, messaging.require_positive_integer(data, 'message_id'),
+                    self.session_context, conversation_type=kind, channel_layer=self.channel_layer,
                 )
                 await self.send_event('message.recalled', request_id=request_id, data=result)
-                if result['conversation_type'] == 'single':
-                    await self.channel_layer.group_send(
-                        self.user_group(result['other_user_id']),
-                        {'type': 'message.recalled', 'data': result},
-                    )
-                elif result['conversation_type'] == 'group':
-                    member_ids = await database_sync_to_async(list)(
-                        ConversationMember.objects.filter(
-                            conversation_id=result['conversation_id'],
-                            status=ConversationMember.Status.ACTIVE,
-                        ).values_list('user_id', flat=True)
-                    )
-                    for uid in member_ids:
-                        if uid != self.scope['user'].pk:
-                            await self.channel_layer.group_send(
-                                self.user_group(uid),
-                                {'type': 'message.recalled', 'data': result},
-                            )
                 return
 
             # T22: Typing indicators
@@ -304,6 +308,9 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
                 await self.send_event('typing.stop.ack', request_id=request_id, data={'status': 'ok'})
                 return
         except ClientPayloadError as error:
+            if error.code == 'device_revoked':
+                await self._close_revoked()
+                return
             await self.send_error(request_id=request_id, code=error.code, message=error.message)
             return
         except OperationalError as error:
@@ -325,52 +332,171 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
     # ──── Channel-layer event handlers ────────────────────────────────────────────────────────────────
 
     async def message_single_new(self, event):
-        await self.send_event('message.single.new', data=event['data'])
+        await self._send_channel_event('message.single.new', event)
 
     async def message_receipt_updated(self, event):
-        await self.send_event('message.receipt.updated', data=event['data'])
+        await self._send_channel_event('message.receipt.updated', event)
 
     async def message_group_new(self, event):
-        await self.send_event('message.group.new', data=event['data'])
+        await self._send_channel_event('message.group.new', event)
 
     async def group_members_changed(self, event):
-        await self.send_event('group.members.changed', data=event['data'])
+        await self._send_channel_event('group.members.changed', event)
 
     async def group_invitation_new(self, event):
-        await self.send_event('group.invitation.new', data=event['data'])
+        await self._send_channel_event('group.invitation.new', event)
 
     async def key_verification_new(self, event):
-        await self.send_event('key.verification.new', data=event['data'])
+        await self._send_channel_event('key.verification.new', event)
 
     async def message_recalled(self, event):
-        await self.send_event('message.recalled', data=event['data'])
+        await self._send_channel_event('message.recalled', event)
 
     async def typing_indicator(self, event):
-        await self.send_event('typing', data=event['data'])
+        await self._send_channel_event('typing', event)
 
     async def presence_updated(self, event):
-        await self.send_event('presence.updated', data=event['data'])
+        await self._send_channel_event('presence.updated', event)
 
     async def profile_updated(self, event):
-        await self.send_event('profile.updated', data=event['data'])
+        await self._send_channel_event('profile.updated', event)
 
     async def message_deleted(self, event):
-        await self.send_event('message.deleted', data=event['data'])
+        await self._send_channel_event('message.deleted', event)
 
     async def file_upload_completed(self, event):
-        await self.send_event('file.upload.completed', data=event['data'])
+        await self._send_channel_event('file.upload.completed', event)
 
     # ──── Helpers ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
     async def send_error(self, *, request_id, code, message):
+        if not await self._authorize(event='error', sensitive=False):
+            return
         error = get_error(code)
-        await self.send_event(
+        await self._send_event(
             'error',
             request_id=request_id,
             data={'code': code, 'message': message, 'retryable': error.retryable},
         )
 
+    async def _authorize(self, *, event=None, sensitive=True, outbound=True, request_id=None, handshake=False, revocation=None):
+        if getattr(self, '_session_closed', False):
+            return False
+        access = await database_sync_to_async(session_access)(
+            self.scope['user'].pk, self.session_context.key,
+        )
+        code = access_error(
+            access, self.session_context.v3, bootstrap=event in BOOTSTRAP_EVENTS,
+            sensitive=sensitive, write=not outbound and event not in BOOTSTRAP_EVENTS and event is not None,
+            websocket=True,
+        )
+        if code == 'device_revoked':
+            await self._close_revoked(revocation)
+        elif code == 'unsupported_protocol_version':
+            self._session_closed = True
+            if handshake:
+                await self.accept()
+            await self.close(code=UNSUPPORTED_PROTOCOL_CLOSE_CODE)
+        elif code and not outbound:
+            error = get_error(code)
+            await self._send_event('error', request_id=request_id, data={
+                'code': code, 'message': error.message, 'retryable': error.retryable,
+            })
+        if code is None:
+            self.revocation_scope = revocation_scope(
+                self.scope['user'].pk, self.session_context.key,
+                access.device_session.device.device_id if access.device_session else None,
+            )
+            return access
+        return None
+
+    async def _close_revoked(self, revocation=None):
+        if not getattr(self, '_session_closed', False):
+            self._session_closed = True
+            if hasattr(self, 'user_group_name'):
+                scope = self.revocation_scope
+                if revocation and all(revocation.get(key) == value for key, value in scope.items()):
+                    scope = revocation
+                elif scope['device_id']:
+                    # A sensitive event may discover a revoked session before its
+                    # queued notification reaches this socket.
+                    revoked = await database_sync_to_async(UserDevice.objects.filter(
+                        user_id=scope['user_id'], device_id=scope['device_id'], is_revoked=True,
+                    ).exists)()
+                    scope = {**scope, 'device_invalidated': revoked}
+                await self._send_event('device.revoked', data=scope)
+            await self.close(code=self.unauthenticated_close_code)
+
+    async def device_revoked(self, event):
+        if 'session_keys' in event and self.session_context.key not in event['session_keys']:
+            return
+        await self._authorize(sensitive=False, revocation=event.get('data'))
+
+    async def vault_updated(self, event):
+        await self._send_channel_event('vault.updated', event)
+
+    async def device_updated(self, event):
+        await self._send_channel_event('device.updated', event)
+
+    async def pairing_updated(self, event):
+        await self._send_channel_event('pairing.updated', event)
+
+    async def _send_channel_event(self, name, event):
+        access = await self._authorize(event=name)
+        if not access:
+            return
+        if name == 'pairing.updated' and self.session_context.key not in event['session_keys']:
+            return
+        if 'v3_message_id' not in event:
+            await self._send_event(name, data=event['data'])
+            return
+        if not self.session_context.v3 or access.binding != ACTIVE:
+            return
+        device_id = access.device_session.device.device_id
+        data = await self._project_v3_push(name, event['v3_message_id'], self.scope['user'].pk, device_id)
+        if data is not None:
+            await self.send_event(name, data=data)
+
+    @classmethod
+    async def broadcast_v3_message(cls, layer, message, user_ids):
+        name = 'message.group.new' if isinstance(message, GroupMessage) else 'message.single.new'
+        for user_id in user_ids:
+            await layer.group_send(cls.user_group(user_id), {'type': name, 'v3_message_id': message.pk})
+
+    @classmethod
+    @database_sync_to_async
+    def _project_v3_push(cls, name, message_id, viewer_id, device_id):
+        if name == 'message.single.new':
+            message = EncryptedMessage.objects.filter(pk=message_id, algorithm=V3_MESSAGE_ALGORITHM).first()
+            if not message or viewer_id not in (message.sender_id, message.receiver_id):
+                return None
+            if viewer_id == message.sender_id and device_id == message.sender_device_id:
+                return None
+            if cls._is_active_push_member(viewer_id, message.conversation_id):
+                return cls.serialize_private_message(message, viewer_id, device_id=device_id)
+        elif name == 'message.group.new':
+            recipient = GroupMessageRecipient.objects.select_related('group_message__sender__profile').filter(
+                group_message_id=message_id, receiver_id=viewer_id, group_message__algorithm=V3_MESSAGE_ALGORITHM,
+            ).first()
+            if recipient is None:
+                return None
+            message = recipient.group_message
+            if viewer_id == message.sender_id and device_id == message.sender_device_id:
+                return None
+            if cls._is_active_push_member(viewer_id, message.conversation_id):
+                return cls.serialize_group_recipient(recipient, viewer_id=viewer_id, device_id=device_id)
+
+    @staticmethod
+    def _is_active_push_member(user_id, conversation_id):
+        return ConversationMember.objects.filter(
+            user_id=user_id, conversation_id=conversation_id, status=ConversationMember.Status.ACTIVE,
+        ).exists()
+
     async def send_event(self, event, *, data, request_id=None):
+        if await self._authorize(event=event):
+            await self._send_event(event, data=data, request_id=request_id)
+
+    async def _send_event(self, event, *, data, request_id=None):
         await self.send_json({
             'protocol_version': self.protocol_version,
             'event': event,
@@ -481,20 +607,37 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
     # ──── Private message send (service delegation) ───────────────────────────────────────
 
     @classmethod
-    @database_sync_to_async
-    def send_private_message(cls, sender_id, data):
-        """Run the unified messaging service inside a committed transaction.
+    def push_committed_message(cls, layer, message):
+        single = isinstance(message, EncryptedMessage)
+        if message.algorithm == V3_MESSAGE_ALGORITHM:
+            user_ids = (message.sender_id, message.receiver_id) if single else list(
+                message.recipients.values_list('receiver_id', flat=True),
+            )
+            async_to_sync(cls.broadcast_v3_message)(layer, message, user_ids)
+        elif single:
+            data = cls.serialize_private_message_by_id(message.pk, viewer_id=message.receiver_id)
+            async_to_sync(layer.group_send)(cls.user_group(message.receiver_id), {
+                'type': 'message.single.new', 'data': data,
+            })
+        else:
+            for data in cls._build_recipients_payload(message, conversation=None):
+                async_to_sync(layer.group_send)(cls.user_group(data['receiver_id']), {
+                    'type': 'message.group.new', 'data': data,
+                })
 
-        Returns a services.messaging.SendResult (created + message); callers
-        own viewer serialization and post-commit broadcasting.
-        """
-        return messaging.send_private_message(sender_id, data)
+    @classmethod
+    @database_sync_to_async
+    def send_private_message(cls, sender_id, data, *, session, channel_layer):
+        return messaging.send_private_message(
+            sender_id, data, session=session,
+            on_created=lambda message: cls.push_committed_message(channel_layer, message),
+        )
 
     # ──── Private message receipt updates ──────────────────────────────────────────────────────────
 
     @classmethod
     @database_sync_to_async
-    def update_private_message_status(cls, receiver_id, data):
+    def update_private_message_status(cls, receiver_id, data, session, channel_layer):
         if not isinstance(data, dict):
             raise ClientPayloadError('invalid_payload', 'Message payload must be an object.')
         conversation_type = data.get('conversation_type')
@@ -508,13 +651,20 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             raise ClientPayloadError('invalid_payload', 'message_only 必须为布尔值')
         message_id = messaging.require_positive_integer(data, 'message_id')
         with transaction.atomic():
+            conversation_id = EncryptedMessage.objects.filter(pk=message_id, receiver_id=receiver_id).values_list(
+                'conversation_id', flat=True,
+            ).first()
+            if conversation_id is None:
+                raise ClientPayloadError('message_not_found', 'Private message not found.')
+            _, member = messaging.lock_message_mutation(conversation_id, receiver_id, session)
             try:
                 message = EncryptedMessage.objects.select_for_update().get(
-                    pk=message_id,
-                    receiver_id=receiver_id,
+                    pk=message_id, conversation_id=conversation_id, receiver_id=receiver_id,
                 )
             except EncryptedMessage.DoesNotExist as error:
                 raise ClientPayloadError('message_not_found', '私聊消息不存在或无权更新') from error
+            if message.status == EncryptedMessage.Status.RECALLED:
+                return None
 
             status_order = {
                 EncryptedMessage.Status.SENT: 0,
@@ -526,11 +676,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
                 message.status = status
                 message.save(update_fields=['status', 'updated_at'])
             if status == EncryptedMessage.Status.READ and not message_only:
-                member = ConversationMember.objects.filter(
-                    conversation=message.conversation,
-                    user_id=receiver_id,
-                ).only('pk', 'unread_count', 'last_read_message_id').first()
-                if member and (
+                if (
                     member.unread_count != 0
                     or not member.last_read_message_id
                     or member.last_read_message_id < message.pk
@@ -538,21 +684,25 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
                     member.unread_count = 0
                     member.last_read_message_id = message.pk
                     member.save(update_fields=['unread_count', 'last_read_message_id'])
-        return {
-            'conversation_type': 'single',
-            'message_id': message.pk,
-            'conversation_id': message.conversation_id,
-            'sender_id': message.sender_id,
-            'receiver_id': message.receiver_id,
-            'user_id': receiver_id,
-            'status': message.status,
-        }
+            update = {
+                'conversation_type': 'single',
+                'message_id': message.pk,
+                'conversation_id': message.conversation_id,
+                'sender_id': message.sender_id,
+                'receiver_id': message.receiver_id,
+                'user_id': receiver_id,
+                'status': message.status,
+            }
+            messaging.publish_message_event(
+                'message.receipt.updated', update, (update['sender_id'],), channel_layer=channel_layer,
+            )
+        return update
 
     # ──── T21: Group message receipt updates ──────────────────────────────────────────────────
 
     @classmethod
     @database_sync_to_async
-    def update_group_message_status(cls, receiver_id, data):
+    def update_group_message_status(cls, receiver_id, data, session, channel_layer):
         if not isinstance(data, dict):
             raise ClientPayloadError('invalid_payload', '消息数据格式错误')
         status = data.get('status')
@@ -564,13 +714,22 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             raise ClientPayloadError('invalid_payload', 'message_only 必须为布尔值')
         message_id = messaging.require_positive_integer(data, 'message_id')
         with transaction.atomic():
+            conversation_id = GroupMessageRecipient.objects.filter(
+                group_message_id=message_id, receiver_id=receiver_id,
+            ).values_list('group_message__conversation_id', flat=True).first()
+            if conversation_id is None:
+                raise ClientPayloadError('message_not_found', 'Group message not found.')
+            _, member = messaging.lock_message_mutation(conversation_id, receiver_id, session)
             try:
                 recipient = GroupMessageRecipient.objects.select_for_update().get(
                     group_message_id=message_id,
+                    group_message__conversation_id=conversation_id,
                     receiver_id=receiver_id,
                 )
             except GroupMessageRecipient.DoesNotExist as error:
                 raise ClientPayloadError('message_not_found', '群聊消息不存在或无权更新') from error
+            if recipient.status == GroupMessageRecipient.Status.RECALLED:
+                return None
 
             status_order = {
                 GroupMessageRecipient.Status.SENT: 0,
@@ -583,11 +742,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
                 recipient.save(update_fields=['status'])
 
             if status == GroupMessageRecipient.Status.READ and not message_only:
-                member = ConversationMember.objects.filter(
-                    conversation_id=recipient.group_message.conversation_id,
-                    user_id=receiver_id,
-                ).only('pk', 'unread_count', 'last_read_message_id').first()
-                if member and (
+                if (
                     member.unread_count != 0
                     or not member.last_read_message_id
                     or member.last_read_message_id < message_id
@@ -596,99 +751,19 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
                     member.last_read_message_id = message_id
                     member.save(update_fields=['unread_count', 'last_read_message_id'])
 
-        return {
-            'conversation_type': 'group',
-            'message_id': recipient.group_message_id,
-            'conversation_id': recipient.group_message.conversation_id,
-            'sender_id': recipient.group_message.sender_id,
-            'receiver_id': receiver_id,
-            'user_id': receiver_id,
-            'status': recipient.status,
-        }
-
-    # ──── T20: Message recall ────────────────────────────────────────────────────────────────────────────────
-
-    recall_limit_minutes = 30
-
-    @classmethod
-    @database_sync_to_async
-    def recall_message(cls, user_id, data):
-        if not isinstance(data, dict):
-            raise ClientPayloadError('invalid_payload', '消息数据格式错误')
-        conversation_type = data.get('conversation_type', 'single')
-        message_id = messaging.require_positive_integer(data, 'message_id')
-
-        if conversation_type == 'single':
-            return cls._recall_private_message(user_id, message_id)
-        elif conversation_type == 'group':
-            return cls._recall_group_message(user_id, message_id)
-        else:
-            raise ClientPayloadError('invalid_payload', 'conversation_type must be single or group')
-
-    @classmethod
-    def _recall_private_message(cls, user_id, message_id):
-        with transaction.atomic():
-            try:
-                message = EncryptedMessage.objects.select_for_update().get(
-                    pk=message_id,
-                    sender_id=user_id,
-                )
-            except EncryptedMessage.DoesNotExist as error:
-                raise ClientPayloadError('message_not_found', 'Message not found or cannot be recalled.') from error
-
-            if message.status == EncryptedMessage.Status.RECALLED:
-                raise ClientPayloadError('already_recalled', 'Message has already been recalled.')
-
-            elapsed = (timezone.now() - message.created_at).total_seconds()
-            if elapsed > cls.recall_limit_minutes * 60:
-                raise ClientPayloadError('recall_timeout', f'Messages can only be recalled within {cls.recall_limit_minutes} minutes.')
-
-            message.status = EncryptedMessage.Status.RECALLED
-            message.recalled_at = timezone.now()
-            message.save(update_fields=['status', 'recalled_at', 'updated_at'])
-
-        return {
-            'conversation_type': 'single',
-            'message_id': message.pk,
-            'conversation_id': message.conversation_id,
-            'sender_id': message.sender_id,
-            'other_user_id': message.receiver_id,
-            'recalled_at': message.recalled_at.isoformat(),
-        }
-
-    @classmethod
-    def _recall_group_message(cls, user_id, message_id):
-        with transaction.atomic():
-            try:
-                group_message = GroupMessage.objects.select_for_update().get(
-                    pk=message_id,
-                    sender_id=user_id,
-                )
-            except GroupMessage.DoesNotExist as error:
-                raise ClientPayloadError('message_not_found', 'Message not found or cannot be recalled.') from error
-
-            if group_message.status == GroupMessage.Status.RECALLED:
-                raise ClientPayloadError('already_recalled', 'Message has already been recalled.')
-
-            elapsed = (timezone.now() - group_message.created_at).total_seconds()
-            if elapsed > cls.recall_limit_minutes * 60:
-                raise ClientPayloadError('recall_timeout', f'Messages can only be recalled within {cls.recall_limit_minutes} minutes.')
-
-            group_message.status = GroupMessage.Status.RECALLED
-            group_message.recalled_at = timezone.now()
-            group_message.save(update_fields=['status', 'recalled_at', 'updated_at'])
-
-            GroupMessageRecipient.objects.filter(
-                group_message=group_message,
-            ).update(status=GroupMessageRecipient.Status.RECALLED)
-
-        return {
-            'conversation_type': 'group',
-            'message_id': group_message.pk,
-            'conversation_id': group_message.conversation_id,
-            'sender_id': group_message.sender_id,
-            'recalled_at': group_message.recalled_at.isoformat(),
-        }
+            update = {
+                'conversation_type': 'group',
+                'message_id': recipient.group_message_id,
+                'conversation_id': recipient.group_message.conversation_id,
+                'sender_id': recipient.group_message.sender_id,
+                'receiver_id': receiver_id,
+                'user_id': receiver_id,
+                'status': recipient.status,
+            }
+            messaging.publish_message_event(
+                'message.receipt.updated', update, (update['sender_id'],), channel_layer=channel_layer,
+            )
+        return update
 
     # ──── Validation helpers (delegating to the service) ──────────────────────────────────
 
@@ -703,7 +778,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
     # ──── Serialization ────────────────────────────────────────────────────────────────────────────────────────────
 
     @staticmethod
-    def serialize_private_message(message, viewer_id=None):
+    def serialize_private_message(message, viewer_id=None, *, device_id=None):
         use_sender_copy = (
             viewer_id is not None
             and int(viewer_id) == message.sender_id
@@ -735,38 +810,42 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             'created_at': message.created_at.isoformat(),
             'file_id': message.file_id_id,
         }
+        if message.algorithm == V3_MESSAGE_ALGORITHM:
+            result.update(messaging.v3_message_envelope(message, viewer_id, device_id))
         # Attach file sub-object for file messages
         if message.file_id_id:
             file_holder_id = viewer_id if viewer_id is not None else message.receiver_id
-            file_data = ChatConsumer._build_file_payload(message.file_id_id, file_holder_id)
+            file_data = ChatConsumer._build_file_payload(message.file_id_id, file_holder_id, device_id=device_id)
             if file_data:
                 result['file'] = file_data
         return result
 
     @staticmethod
-    def serialize_private_message_by_id(message_id, viewer_id=None):
+    def serialize_private_message_by_id(message_id, viewer_id=None, *, device_id=None):
         message = EncryptedMessage.objects.get(pk=message_id)
-        return ChatConsumer.serialize_private_message(message, viewer_id=viewer_id)
+        return ChatConsumer.serialize_private_message(message, viewer_id=viewer_id, device_id=device_id)
 
     @classmethod
     @database_sync_to_async
-    def serialize_private_message_for_viewer(cls, message_id, viewer_id=None):
-        return cls.serialize_private_message_by_id(message_id, viewer_id=viewer_id)
+    def serialize_private_message_for_viewer(cls, message_id, viewer_id=None, *, device_id=None):
+        return cls.serialize_private_message_by_id(message_id, viewer_id=viewer_id, device_id=device_id)
 
     # ──── Group message send (service delegation) ─────────────────────────────────────────
 
     @classmethod
     @database_sync_to_async
-    def send_group_message(cls, sender_id, data):
-        """Run the service and build the accepted/recipients payloads in the
-        same sync context (they need ORM access)."""
-        result = messaging.send_group_message(sender_id, data)
-        accepted = cls._build_group_accepted(result.message)
-        recipients_payload = (
-            cls._build_recipients_payload(result.message, conversation=None)
-            if result.created else None
+    def send_group_message(cls, sender_id, data, *, session, channel_layer):
+        result = messaging.send_group_message(
+            sender_id, data, session=session,
+            on_created=lambda message: cls.push_committed_message(channel_layer, message),
         )
-        return result, accepted, recipients_payload
+        accepted = cls._build_group_accepted(result.message)
+        if result.message.algorithm == V3_MESSAGE_ALGORITHM:
+            accepted.update(cls.serialize_group_recipient(
+                result.message.recipients.get(receiver_id=sender_id), viewer_id=sender_id,
+                device_id=unlocked_device_id(sender_id, session.key),
+            ))
+        return result, accepted
 
     @classmethod
     def _build_group_accepted(cls, group_message):
@@ -794,7 +873,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         ]
 
     @staticmethod
-    def serialize_group_recipient(recipient, membership_version=None, viewer_id=None):
+    def serialize_group_recipient(recipient, membership_version=None, viewer_id=None, *, device_id=None):
         mv = membership_version if membership_version is not None else (recipient.membership_version or 0)
         sender_name = ChatConsumer.display_name(recipient.group_message.sender)
         group_msg = recipient.group_message
@@ -811,24 +890,24 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             'sender_avatar_url': ChatConsumer.avatar_url(group_msg.sender),
             'receiver_id': recipient.receiver_id,
             'message_type': group_msg.message_type,
-            **messaging.group_recipient_envelope(recipient, viewer_id),
+            **messaging.group_recipient_envelope(recipient, viewer_id, device_id),
             'reply_to_message_id': group_msg.reply_to_message_id,
             'status': recipient.status,
             'recalled_at': group_msg.recalled_at.isoformat() if group_msg.recalled_at else None,
             'created_at': group_msg.created_at.isoformat(),
-            'file_id': group_msg.file_id_id,
+            'file_id': group_msg.body_file_id if group_msg.algorithm == V3_MESSAGE_ALGORITHM else group_msg.file_id_id,
         }
         if viewer_id is not None and int(viewer_id) == group_msg.sender_id:
             result["client_message_id"] = group_msg.client_message_id
         # Attach file sub-object for file messages
         if group_msg.file_id_id:
-            file_data = ChatConsumer._build_file_payload(group_msg.file_id_id, recipient.receiver_id)
+            file_data = ChatConsumer._build_file_payload(group_msg.file_id_id, recipient.receiver_id, device_id=device_id)
             if file_data:
                 result['file'] = file_data
         return result
 
     @staticmethod
-    def _build_file_payload(file_id, holder_id):
+    def _build_file_payload(file_id, holder_id, *, device_id=None):
         """Build the ``file`` sub-object for a serialized message.
 
         Called inside ``database_sync_to_async`` so ORM access is safe.
@@ -849,8 +928,9 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             'metadata_nonce': ef.metadata_nonce,
             'metadata_auth_tag': ef.metadata_auth_tag,
             'ciphertext_sha256': ef.ciphertext_sha256,
+            'file_metadata_digest': messaging.file_metadata_digest(ef),
         }
-        key = messaging.file_key_envelope(ef, holder_id)
+        key = messaging.file_key_envelope(ef, holder_id, device_id)
         if key:
             file_obj['file_key'] = key
         return file_obj

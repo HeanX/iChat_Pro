@@ -511,3 +511,172 @@ def log_profile_update(sender, instance, created, **kwargs):
     if created:
         return
     UserProfileUpdateLog.objects.create(user=instance.user, updated_fields=[])
+
+# E2EE v3 key management. Secret payloads are client ciphertexts.
+class UserKeyVault(models.Model):
+    class Mode(models.TextChoices):
+        COMPAT = 'v3_enrolled_compat'
+        ENFORCED = 'v3_enforced'
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    account_mode = models.CharField(max_length=24, choices=Mode, default=Mode.COMPAT)
+    vault_version = models.PositiveBigIntegerField(default=1)
+    synced_compat_key_version = models.PositiveIntegerField(null=True, blank=True)
+    synced_compat_vault_version = models.PositiveBigIntegerField(null=True, blank=True)
+    vmk_epoch = models.PositiveBigIntegerField(default=1)
+    pin_slot_version = models.PositiveBigIntegerField(default=0)
+    used_slot_salts = models.JSONField(default=list)
+    ciphertext = models.TextField()
+    # Hash-indexed, expiring grants, mutable only while holding the owner row lock.
+    unlock_grants = models.JSONField(default=dict)
+
+
+class UserRootKeyEnvelope(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    root_version = models.PositiveBigIntegerField(default=1)
+    root_wrap_version = models.PositiveBigIntegerField(default=1)
+    ciphertext = models.TextField()
+
+
+class UserKeyVaultSlot(models.Model):
+    class Type(models.TextChoices):
+        PIN = 'passphrase_pin'
+        RECOVERY = 'recovery_key'
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    slot_type = models.CharField(max_length=16, choices=Type)
+    slot_version = models.PositiveBigIntegerField()
+    kdf_salt = models.CharField(max_length=24)
+    verifier_digest = models.CharField(max_length=64)
+    seal_key_id = models.CharField(max_length=64)
+    sealed_payload = models.TextField()
+    failed_attempts = models.PositiveSmallIntegerField(default=0)
+    locked_until = models.DateTimeField(null=True)
+    frozen = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['user', 'slot_type'], name='vault_slot_type_unique'),
+        ]
+
+
+class UserCrossSigningKey(models.Model):
+    class Kind(models.TextChoices):
+        MASTER = 'MSK'
+        SELF = 'SSK'
+        USER = 'USK'
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    kind = models.CharField(max_length=3, choices=Kind)
+    key_version = models.PositiveBigIntegerField()
+    root_version = models.PositiveBigIntegerField()
+    public_spki = models.TextField()
+    master_signature = models.TextField(blank=True)
+    is_active = models.BooleanField(default=True)
+    superseded_at = models.DateTimeField(null=True)
+    last_valid_single_message_id = models.PositiveBigIntegerField(null=True)
+    last_valid_group_message_id = models.PositiveBigIntegerField(null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['user', 'kind', 'key_version'], name='cross_signing_version_unique'),
+            models.UniqueConstraint(fields=['user', 'kind'], condition=models.Q(is_active=True),
+                                    name='cross_signing_active_unique'),
+        ]
+
+
+class UserDevice(models.Model):
+    class StorageMode(models.TextChoices):
+        PERSISTENT = 'persistent'
+        MEMORY_ONLY = 'memory_only'
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    device_id = models.CharField(max_length=128)
+    device_name = models.CharField(max_length=100, blank=True)
+    device_enc_public_spki = models.TextField()
+    device_sign_public_spki = models.TextField()
+    vmk_storage_mode = models.CharField(max_length=12, choices=StorageMode)
+    requires_fresh_unlock = models.BooleanField(default=False)
+    is_revoked = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    revoked_at = models.DateTimeField(null=True)
+    last_valid_single_message_id = models.PositiveBigIntegerField(null=True)
+    last_valid_group_message_id = models.PositiveBigIntegerField(null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['user', 'device_id'], name='e2ee_device_id_unique'),
+            models.CheckConstraint(condition=models.Q(vmk_storage_mode__in=['persistent', 'memory_only']),
+                                   name='e2ee_device_storage_mode_valid'),
+        ]
+
+
+class UserDeviceCertificate(models.Model):
+    device = models.ForeignKey(UserDevice, on_delete=models.CASCADE, related_name='certificates')
+    ssk = models.ForeignKey(UserCrossSigningKey, on_delete=models.CASCADE)
+    ssk_signature = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['device', 'ssk'], name='device_certificate_generation_unique'),
+        ]
+
+
+class UserDeviceSession(models.Model):
+    device = models.ForeignKey(UserDevice, on_delete=models.CASCADE, related_name='sessions')
+    session_key = models.CharField(max_length=40, unique=True)
+    is_vmk_unlocked = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class UserBackupKey(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    backup_epoch = models.PositiveBigIntegerField()
+    public_spki = models.TextField()
+    ssk = models.ForeignKey(UserCrossSigningKey, on_delete=models.CASCADE)
+    ssk_signature = models.TextField()
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['user', 'backup_epoch'], name='backup_key_epoch_unique'),
+            models.UniqueConstraint(fields=['user'], condition=models.Q(is_active=True), name='backup_key_active_unique'),
+        ]
+
+
+class UserDeviceVmkWrap(models.Model):
+    device = models.ForeignKey(UserDevice, on_delete=models.CASCADE, related_name='vmk_wraps')
+    sender_certificate = models.ForeignKey(UserDeviceCertificate, on_delete=models.CASCADE)
+    vmk_epoch = models.PositiveBigIntegerField()
+    wrapped_vmk = models.TextField()
+    expires_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['device', 'vmk_epoch'], name='device_vmk_wrap_epoch_unique'),
+        ]
+
+
+class DevicePairingSession(models.Model):
+    class Status(models.TextChoices):
+        STARTED = 'started'
+        ACCEPTED = 'accepted'
+        KEYED = 'keyed'
+        MAC = 'mac'
+        COMPLETE = 'complete'
+        CONSUMED = 'consumed'
+        CANCELLED = 'cancelled'
+        EXPIRED = 'expired'
+
+    session_id = models.CharField(max_length=64, primary_key=True)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    initiator_session_key = models.CharField(max_length=40)
+    approver_session_key = models.CharField(max_length=40, blank=True)
+    approver_device = models.ForeignKey(UserDevice, on_delete=models.CASCADE, null=True)
+    status = models.CharField(max_length=12, choices=Status, default=Status.STARTED)
+    root_version = models.PositiveBigIntegerField()
+    vmk_epoch = models.PositiveBigIntegerField()
+    exchange = models.JSONField(default=dict)
+    delivery = models.JSONField(default=dict)
+    expires_at = models.DateTimeField(db_index=True)

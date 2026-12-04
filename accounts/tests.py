@@ -10,9 +10,11 @@ from pathlib import Path
 
 from PIL import Image
 from cryptography.hazmat.primitives.asymmetric import ec
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import User
-from django.test import TestCase, override_settings
+from django.contrib.sessions.models import Session
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
 from chat.models import Conversation, ConversationMember
@@ -660,6 +662,66 @@ class LogoutViewTests(TestCase):
         self.client.post(self.LOGOUT_URL)
         response = self.client.get(reverse('index'))
         self.assertRedirects(response, f'{self.LOGIN_URL}?next={reverse("index")}')
+
+    def test_scoped_logout_preserves_a_replacement_cookie_session(self):
+        alice = User.objects.get(username='alice')
+        old_key = self.client.session.session_key
+        old_digest = hashlib.sha256(old_key.encode('ascii')).hexdigest()
+        self.assertContains(self.client.get(reverse('index')), f'data-session-digest="{old_digest}"')
+        bob = User.objects.create_user(username='bob')
+        for account in (alice, bob):
+            with self.subTest(account=account.username):
+                self.client.logout()
+                self.client.force_login(account)
+                current_key = self.client.session.session_key
+                response = self.client.post(self.LOGOUT_URL, {
+                    'expected_user_id': alice.pk, 'expected_session_digest': old_digest,
+                })
+                self.assertEqual((response.status_code, response.json()['error']), (409, 'session_mismatch'))
+                self.assertNotIn(settings.SESSION_COOKIE_NAME, response.cookies)
+                self.assertEqual(self.client.session.session_key, current_key)
+                self.assertEqual(self.client.session['_auth_user_id'], str(account.pk))
+                self.assertTrue(Session.objects.filter(pk=current_key).exists())
+
+        response = self.client.post(self.LOGOUT_URL + '?next=/login/?next=/', {
+            'expected_user_id': bob.pk,
+            'expected_session_digest': hashlib.sha256(current_key.encode('ascii')).hexdigest(),
+        })
+        self.assertEqual((response.status_code, response.json()), (200, {'redirect_url': '/login/?next=/'}))
+        self.assertFalse(Session.objects.filter(pk=current_key).exists())
+
+    @override_settings(SESSION_SAVE_EVERY_REQUEST=True)
+    def test_delayed_scoped_logout_response_cannot_clear_or_reissue_session_cookie(self):
+        alice = User.objects.get(username='alice')
+        cookie_name = settings.SESSION_COOKIE_NAME
+        old_key = self.client.cookies[cookie_name].value
+        scope = {
+            'expected_user_id': alice.pk,
+            'expected_session_digest': hashlib.sha256(old_key.encode('ascii')).hexdigest(),
+        }
+        response = self.client.post(self.LOGOUT_URL, scope)
+        self.assertEqual((response.status_code, response.json()), (200, {'redirect_url': self.LOGIN_URL}))
+        self.assertNotIn(cookie_name, response.cookies)
+        self.assertFalse(Session.objects.filter(pk=old_key).exists())
+
+        stale_tab = Client()
+        stale_tab.cookies[cookie_name] = old_key
+        stale_response = stale_tab.post(self.LOGOUT_URL, scope)
+        self.assertEqual((stale_response.status_code, stale_response.json()['error']), (409, 'session_mismatch'))
+        self.assertNotIn(cookie_name, stale_response.cookies)
+        login_page = self.client.get(self.LOGIN_URL)
+        self.assertEqual(login_page.status_code, 200)
+        self.assertNotIn(cookie_name, login_page.cookies)
+
+        bob = User.objects.create_user(username='bob', password='correctpass2')
+        login = self.client.post(self.LOGIN_URL, {'username': bob.username, 'password': 'correctpass2'})
+        self.assertEqual(login.status_code, 302, login.content)
+        new_key = login.cookies[cookie_name].value
+        self.assertNotEqual(new_key, old_key)
+        self.client.cookies.update(response.cookies)
+        self.assertEqual(self.client.cookies[cookie_name].value, new_key)
+        self.assertEqual(self.client.get(reverse('index')).wsgi_request.user.pk, bob.pk)
+        self.assertTrue(Session.objects.filter(pk=new_key).exists())
 
 
 # ─── Contacts ─────────────────────────────────────────────────────────

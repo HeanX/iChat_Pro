@@ -82,6 +82,30 @@ function createHarness() {
   };
 }
 
+function test_superseded_sockets_cannot_dispatch_revocation() {
+  const h = createHarness();
+  const events = [];
+  const conn = ChatConnection.createConnection({
+    url: "wss://x/", socketFactory: h.socketFactory, timers: h.timers,
+    onEvent: event => events.push(event),
+  });
+  conn.connect();
+  const old = h.sockets[0];
+  old.fireOpen();
+  conn.disconnect();
+  conn.networkUp();
+  const current = h.sockets[1];
+  current.fireOpen();
+  old.fireMessage({ event: "device.revoked" });
+  old.onclose({ code: 4401 });
+  assert(conn.isOnline(), "an old close must leave the replacement connection online");
+  assert(events.length === 0, "an old socket must not dispatch a revocation");
+  current.fireMessage({ event: "connection.pong" });
+  assert(events.length === 1, "the current socket remains active");
+  conn.disconnect();
+  console.log("superseded sockets cannot dispatch revocation");
+}
+
 function test_backoff_progression_and_jitter_bounds() {
   const h = createHarness();
   const delays = [];
@@ -654,6 +678,7 @@ const tests = [
   test_apply_queue_preserves_enqueue_order,
   test_sync_walker_resumes_after_stopped_run,
   ...walkerTests,
+  test_superseded_sockets_cannot_dispatch_revocation,
   test_backoff_progression_and_jitter_bounds,
   test_terminal_close_codes_stop_reconnect,
   test_heartbeat_missing_pong_reconnects,

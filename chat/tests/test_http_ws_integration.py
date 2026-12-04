@@ -145,6 +145,7 @@ from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 
+from chat.tests.fixtures import register_test_message_keys
 from chat.errors import REGISTRY, UNSUPPORTED_PROTOCOL_CLOSE_CODE
 from chat.models import (
     Conversation,
@@ -240,6 +241,7 @@ class MessagingHttpBase(TestCase):
     def setUpTestData(cls):
         users = [get_user_model().objects.create_user(f"t13u{i}", password="pass1234") for i in range(4)]
         cls.alice, cls.bob, cls.carol, cls.dave = users
+        register_test_message_keys(*users)
 
         cls.conv_ab = Conversation.objects.create(type=Conversation.Type.SINGLE, created_by=cls.alice)
         ConversationMember.objects.create(conversation=cls.conv_ab, user=cls.alice)
@@ -1123,6 +1125,7 @@ class MessagingWsBase(TransactionTestCase):
         self.alice = get_user_model().objects.create_user("t13ws_a", password="pass1234")
         self.bob = get_user_model().objects.create_user("t13ws_b", password="pass1234")
         self.carol = get_user_model().objects.create_user("t13ws_c", password="pass1234")
+        register_test_message_keys(self.alice, self.bob)
 
         self.conv = Conversation.objects.create(type=Conversation.Type.SINGLE, created_by=self.alice)
         ConversationMember.objects.create(conversation=self.conv, user=self.alice)

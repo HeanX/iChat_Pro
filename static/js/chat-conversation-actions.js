@@ -34,6 +34,7 @@
   function csrfHeaders() {
     var headers = {
       'Content-Type': 'application/json',
+      ...window.iChatAuthenticatedE2EE?.capabilityHeaders,
     };
     var token = getCookie('csrftoken');
     if (token) {

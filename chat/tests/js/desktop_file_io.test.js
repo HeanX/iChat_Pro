@@ -386,7 +386,7 @@ function launch(options = {}) {
     BrowserWindow: Window,
     Notification,
     ipcMain: { handle: (channel, fn) => handlers.set(channel, fn) },
-    safeStorage: {},
+    safeStorage: options.safeStorage || {},
     shell: {
       openExternal() {},
       openPath: async (target) => {
@@ -456,6 +456,43 @@ const frameAt = (origin, senderId = 1) => ({
 
 /** Real ipcMain.handle turns synchronous throws into rejections. */
 const invoke = (handler, event, payload) => Promise.resolve().then(() => handler(event, payload));
+
+test('desktop VMK IPC follows safeStorage availability and rejects foreign origins', async () => {
+  let available = true;
+  let encryptedCount = 0;
+  const nativeCiphertext = Buffer.from('native VMK wrapper');
+  const storage = {
+    isEncryptionAvailable: () => available,
+    encryptString(value) {
+      assert.equal(value, 'synthetic VMK record');
+      ++encryptedCount;
+      return nativeCiphertext;
+    },
+    decryptString(value) {
+      assert.deepEqual(value, nativeCiphertext);
+      return 'synthetic VMK record';
+    },
+  };
+  const desktop = launch({ safeStorage: storage });
+  await desktop.started();
+  const trusted = frameAt(desktop.origin());
+  const foreign = frameAt('https://foreign.invalid');
+  const isAvailable = desktop.handlers.get('ichat:secure-storage:is-available');
+  const encrypt = desktop.handlers.get('ichat:secure-storage:encrypt');
+  const decrypt = desktop.handlers.get('ichat:secure-storage:decrypt');
+  assert.equal(await invoke(isAvailable, trusted), true);
+  const wrapped = await invoke(encrypt, trusted, 'synthetic VMK record');
+  assert.equal(wrapped, 'enc:' + nativeCiphertext.toString('base64'));
+  assert.equal(await invoke(decrypt, trusted, wrapped), 'synthetic VMK record');
+  await assert.rejects(invoke(isAvailable, foreign), /untrusted sender/);
+  await assert.rejects(invoke(encrypt, foreign, 'synthetic VMK record'), /untrusted sender/);
+  await assert.rejects(invoke(decrypt, foreign, wrapped), /untrusted sender/);
+  available = false;
+  assert.equal(await invoke(isAvailable, trusted), false);
+  await assert.rejects(invoke(encrypt, trusted, 'synthetic VMK record'), /safeStorage unavailable/);
+  await assert.rejects(invoke(decrypt, trusted, wrapped), /safeStorage unavailable/);
+  assert.equal(encryptedCount, 1);
+});
 
 test('the file channels are registered with the narrow preload surface', async () => {
   const h = launch();

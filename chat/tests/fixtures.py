@@ -6,6 +6,13 @@ import hashlib
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
+from accounts.models import UserPublicKey
+
+
+def register_test_message_keys(*users):
+    """Register the active v1 directory entries used by synthetic v2 sends."""
+    UserPublicKey.objects.bulk_create([UserPublicKey(user=user, key_version=1) for user in users])
+
 
 def wrapped_file_key_fixture(label):
     """Deterministic, distinct 32-byte stand-in for wrapped file key ciphertext."""

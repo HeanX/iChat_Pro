@@ -1,0 +1,179 @@
+"""Live session authorization shared by HTTP, Channels and message writes."""
+
+from dataclasses import dataclass
+
+from django.conf import settings
+from django.contrib.auth import SESSION_KEY
+from django.contrib.sessions.middleware import SessionMiddleware
+from django.contrib.sessions.models import Session
+from django.http import JsonResponse
+from django.urls import Resolver404, resolve, reverse
+from django.utils import timezone
+from django.utils.cache import patch_vary_headers
+
+from chat.errors import PayloadError, get_error
+
+from .models import UserDeviceSession, UserKeyVault
+
+
+BOUND_DEVICE = 'e2ee_bound_device_id'
+UNBOUND = 'unbound_or_locked'
+ACTIVE = 'bound_active'
+REVOKED = 'bound_revoked'
+LEGACY = 'legacy_v2'
+V3_HEADER = 'X-iChat-E2EE-Cap'
+BOOTSTRAP_NAMES = {
+    'vault-status', 'vault-init', 'vault-unlock', 'vault-reset', 'vault-challenge',
+    'device-register', 'device-attach', 'device-confirm-unlock', 'logout',
+    'pairing-start', 'pairing-action',
+}
+BOOTSTRAP_EVENTS = {'connection.ready', 'connection.ping', 'connection.pong',
+                    'device.session.bind', 'pairing.updated'}
+
+
+@dataclass(frozen=True)
+class SessionAccess:
+    mode: str
+    binding: str
+    device_session: UserDeviceSession | None = None
+
+
+def session_access(user_id, session_key):
+    session = Session.objects.filter(session_key=session_key, expire_date__gt=timezone.now()).first()
+    if session is None:
+        return SessionAccess(LEGACY, REVOKED)
+    data = session.get_decoded()
+    if data.get(SESSION_KEY) != str(user_id):
+        return SessionAccess(LEGACY, REVOKED)
+    marker = data.get(BOUND_DEVICE)
+    binding = UserDeviceSession.objects.filter(session_key=session_key).select_related('device').first()
+    if binding is None and marker:
+        return SessionAccess(LEGACY, REVOKED)
+    if binding and (binding.device.is_revoked or binding.device.user_id != user_id
+                    or marker != binding.device.device_id):
+        return SessionAccess(LEGACY, REVOKED)
+    mode = UserKeyVault.objects.filter(user_id=user_id).values_list('account_mode', flat=True).first() or LEGACY
+    return SessionAccess(mode, ACTIVE if binding and binding.is_vmk_unlocked else UNBOUND, binding)
+
+
+def access_error(access, v3, *, bootstrap=False, sensitive=True, write=False, websocket=False, vault=False):
+    if access.binding == REVOKED:
+        return 'device_revoked'
+    if bootstrap and access.binding == UNBOUND:
+        return None
+    if access.mode == UserKeyVault.Mode.ENFORCED and not v3 and (write or websocket):
+        return 'unsupported_protocol_version'
+    if sensitive and access.device_session and access.binding == UNBOUND and (
+        vault or v3 or access.mode != UserKeyVault.Mode.COMPAT
+    ):
+        return 'device_vmk_locked'
+    if sensitive and access.mode != LEGACY and v3 and access.binding == UNBOUND:
+        return 'device_vmk_locked' if access.device_session else 'device_not_bound'
+    if write and access.mode == LEGACY and v3 and access.binding == UNBOUND and settings.E2EE_V3_MANDATORY_SETUP:
+        return 'vault_setup_required'
+    return None
+
+
+def unlocked_device_id(user_id, session_key):
+    access = session_access(user_id, session_key)
+    if access.binding == ACTIVE:
+        return access.device_session.device.device_id
+
+
+@dataclass(frozen=True)
+class SessionContext:
+    key: str | None
+    v3: bool
+
+    def write_error(self, user_id):
+        return access_error(session_access(user_id, self.key), self.v3, write=True)
+
+    def check_write(self, user_id):
+        access = session_access(user_id, self.key)
+        if code := access_error(access, self.v3, write=True):
+            raise PayloadError(code, get_error(code).message)
+        return access
+
+
+def request_session(request):
+    return SessionContext(request.session.session_key, request.headers.get(V3_HEADER) == 'v3')
+
+
+def error_response(code, *, caller_session_revoked=False):
+    error = get_error(code)
+    response = JsonResponse({'error': error.code, 'detail': error.message}, status=error.http_status)
+    if caller_session_revoked:
+        response._caller_session_revoked = True
+    return response
+
+
+def logout_scope(request):
+    fields = ('expected_user_id', 'expected_session_digest')
+    if any(field in request.POST or field in request.GET for field in fields):
+        return tuple(request.POST.get(field, request.GET.get(field)) for field in fields)
+    return None
+
+
+class ScopedLogoutSessionMiddleware(SessionMiddleware):
+    def process_response(self, request, response):
+        revoked_api = (
+            request.path_info.startswith('/api/')
+            and getattr(response, '_caller_session_revoked', False)
+        )
+        if revoked_api:
+            # Use the cookie on the rejected request, even if Django cleared its in-memory session key.
+            if old_key := request.COOKIES.get(settings.SESSION_COOKIE_NAME):
+                request.session.delete(old_key)
+        if revoked_api or getattr(request, '_scoped_logout', False) or (
+            getattr(request, '_expired_session_login', False) and request.session.is_empty()
+        ):
+            # A delayed response must neither delete nor reissue the session cookie.
+            patch_vary_headers(response, ('Cookie',))
+            return response
+        return super().process_response(request, response)
+
+
+class VaultAccessMiddleware:
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if request.path_info == reverse('logout') and logout_scope(request) is not None:
+            request._scoped_logout = True
+            return self.get_response(request)
+        cookie = request.COOKIES.get(settings.SESSION_COOKIE_NAME)
+        entry_key = request.session.session_key
+        user = request.user
+        if user.is_authenticated:
+            context = request_session(request)
+            access = session_access(user.pk, context.key)
+            try:
+                match = resolve(request.path_info)
+            except Resolver404:
+                match = None
+            name = match.url_name if match else None
+            vault_api = request.path_info.startswith('/api/keys/')
+            chat_api = bool(match and match.func.__module__ == 'chat.views' and request.path_info.startswith('/api/'))
+            # Upload has the vault-managed idempotency check under the owner lock.
+            upload = name == 'upload-public-key'
+            code = access_error(
+                access, context.v3, bootstrap=name in BOOTSTRAP_NAMES,
+                sensitive=(vault_api or chat_api) and not upload,
+                vault=vault_api,
+                write=(chat_api or upload) and request.method not in ('GET', 'HEAD', 'OPTIONS') and not (
+                    upload and access.mode != LEGACY
+                ),
+            )
+            if code == 'device_revoked' and not request.path_info.startswith('/api/'):
+                request.session.flush()
+            if code:
+                return error_response(code, caller_session_revoked=code == 'device_revoked')
+        elif cookie and entry_key:
+            if not Session.objects.filter(session_key=entry_key, expire_date__gt=timezone.now()).exists():
+                if request.path_info == reverse('login'):
+                    request._expired_session_login = True
+                    return self.get_response(request)
+                if not request.path_info.startswith('/api/'):
+                    request.session.flush()
+                return error_response('device_revoked', caller_session_revoked=True)
+        return self.get_response(request)

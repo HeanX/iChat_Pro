@@ -1,0 +1,649 @@
+(function () {
+  'use strict';
+
+  const panel = document.getElementById('key-vault-dialog');
+  const manager = window.iChatKeyManager;
+  const vault = window.iChatKeyVault;
+  if (!panel || !manager || !vault) return;
+
+  const client = vault.forAccount(manager.accountId());
+  const logoutScope = {
+    expected_user_id: String(manager.accountId()), expected_session_digest: panel.dataset.sessionDigest || ''
+  };
+  const mandatory = panel.dataset.mandatory === 'true';
+  const forms = Object.fromEntries([...panel.querySelectorAll('[data-vault-view]')].map(view => [view.dataset.vaultView, view]));
+  const find = selector => panel.querySelector(selector);
+  const button = name => find('[data-vault-action="' + name + '"]');
+  const status = find('#key-vault-status');
+  const t = (key, ...args) => (window.t?.('vault_' + key) || key).replace(/%[sd]/g, () => args.shift() ?? '');
+  const locked = () => !['legacy_v2', 'unlocked'].includes(client.state);
+  const blocked = () => locked() || (mandatory && client.state === 'legacy_v2');
+  let busy = false;
+  let showing;
+  let connection;
+  let connected = false;
+  let ready;
+  let waitForUnlock;
+  let pairId;
+  let pairConfirmed = false;
+  let pairTimer;
+  let pinTimer;
+  let pinState;
+  let recoveryKey;
+  let selectedDevice;
+  let disablePin;
+  let signingOut = false;
+  let resetting = false;
+  let revokeDeferred;
+  let setupBackups = [];
+  let pendingVaultUpdate;
+  let vaultUpdatePaused = false;
+
+  const localizedErrors = new Set([
+    'invalid_pin_format', 'weak_pin', 'invalid_recovery_key', 'invalid_vault_proof', 'pin_locked', 'pin_frozen',
+    'slot_unavailable', 'pairing_expired', 'pairing_cancelled', 'invalid_sas_mac', 'vault_version_conflict',
+    'invalid_password', 'invalid_legacy_backup', 'device_list_changed', 'requires_other_device',
+    'android_keystore_unavailable'
+  ]);
+
+  function view(name, message = '') {
+    showing = name;
+    for (const [id, element] of Object.entries(forms)) element.hidden = id !== name;
+    status.textContent = message;
+    button('close').hidden = blocked() || name === 'pair';
+    if (name !== 'pair') clearTimeout(pairTimer);
+    if (name !== 'unlock') clearTimeout(pinTimer);
+    if (!panel.open) panel.showModal();
+  }
+
+  function setField(form, selector, enabled) {
+    const group = form.querySelector(selector);
+    group.hidden = !enabled;
+    const input = group.querySelector('input, select');
+    input.disabled = !enabled;
+    if (input.tagName === 'INPUT' && input.type !== 'file') input.required = enabled;
+    if (!enabled && input.tagName === 'INPUT') input.value = '';
+  }
+
+  function showRecovery(form, forceNew = false) {
+    if (forceNew || !recoveryKey) recoveryKey = vault.generateRecovery();
+    form.querySelector('[data-vault-recovery]').textContent = recoveryKey;
+  }
+
+  function confirmedRecovery(value) {
+    const key = vault.decodeRecovery(value);
+    try {
+      const canonical = vault.encodeRecovery(key);
+      if (canonical !== recoveryKey) throw new vault.VaultError('invalid_recovery_key');
+      return canonical;
+    } finally {
+      key.fill(0);
+    }
+  }
+
+  function updatePinStatus() {
+    clearTimeout(pinTimer);
+    const fields = forms.unlock.elements;
+    const forPin = fields.credential_type.value === vault.PIN;
+    const seconds = Math.max(0, Math.ceil((Date.parse(pinState?.locked_until) - Date.now()) / 1000)) || 0;
+    const unavailable = !fields.credential_type.value || (forPin && (!pinState || pinState.frozen || seconds));
+    fields.credential.inputMode = forPin ? 'numeric' : 'text';
+    fields.credential.pattern = forPin ? '[0-9]{8}' : '';
+    if (!forPin) fields.credential.removeAttribute('pattern');
+    forms.unlock.querySelector('button[type="submit"]').disabled = busy || !!unavailable;
+    forms.unlock.querySelector('[data-vault-pin-status]').textContent = !forPin || !pinState ? '' :
+      pinState.frozen ? t('pin_frozen') : seconds ? t('pin_countdown', seconds, pinState.attempts_remaining) :
+      t('pin_remaining', pinState.attempts_remaining);
+    if (seconds && forPin && showing === 'unlock') pinTimer = setTimeout(updatePinStatus, 1000);
+  }
+
+  function configureUnlock(info) {
+    const { credential_type: selected, credential } = forms.unlock.elements;
+    pinState = info.slots?.[vault.PIN];
+    for (const option of selected.options) option.disabled = !info.enabled_slots?.includes(option.value);
+    if (!selected.value || selected.selectedOptions[0]?.disabled) selected.value = vault.RECOVERY;
+    credential.value = '';
+    updatePinStatus();
+  }
+
+  function deviceLabel(device) {
+    return device.device_name || t('device_fallback', device.device_id.slice(-8));
+  }
+
+  async function manage(message) {
+    await client.status();
+    const devices = await client.listDevices();
+    const list = find('[data-vault-device-list]');
+    list.replaceChildren();
+    for (const device of devices.filter(item => !item.is_revoked)) {
+      const row = document.createElement('li');
+      const details = document.createElement('span');
+      details.textContent = [
+        deviceLabel(device), device.is_current ? t('current_device') : '',
+        t(device.vmk_storage_mode), t(device.is_active ? 'active' : 'inactive')
+      ].filter(Boolean).join(' · ');
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = t('manage_device');
+      remove.addEventListener('click', () => void action(() => {
+        selectedDevice = device;
+        for (const heading of panel.querySelectorAll('[data-vault-target]')) heading.textContent = deviceLabel(device);
+        button('tier2').disabled = !!device.is_current;
+        view('revoke', device.is_current ? t('requires_other_device') : '');
+      }));
+      row.append(details, remove);
+      list.append(row);
+    }
+    const hasPin = client.enabledSlots.includes(vault.PIN);
+    button('pin-change').hidden = button('pin-disable').hidden = !hasPin;
+    button('pin-enable').hidden = hasPin;
+    view('manage', message);
+  }
+
+  async function openState() {
+    if (client.state === 'legacy_v2') {
+      view('setup');
+      showRecovery(forms.setup);
+      const path = await client.migrationPreview();
+      find('[data-vault-migration]').textContent = t('migration_' + (path || 'new'));
+      find('[data-vault-migration-import]').hidden = path === 'new';
+      return;
+    }
+    if (client.state === 'unlocked') return manage();
+    view('unlock');
+    configureUnlock(await client.status());
+  }
+
+  function clearInputs() {
+    for (const form of Object.values(forms)) if (form.tagName === 'FORM') form.reset();
+    setupBackups = [];
+    recoveryKey = undefined;
+    for (const output of panel.querySelectorAll('[data-vault-recovery], [data-vault-sas-digits], [data-vault-sas-emoji], [data-vault-pair-id]')) {
+      output.textContent = '';
+    }
+    setField(forms.setup, '[data-vault-setup-pin]', true);
+  }
+
+  function finish() {
+    clearTimeout(pinTimer);
+    clearTimeout(pairTimer);
+    showing = null;
+    clearInputs();
+    panel.close();
+    if (!blocked()) {
+      ready?.(client.state);
+      ready = undefined;
+      waitForUnlock = undefined;
+      window.dispatchEvent(new Event(client.state === 'unlocked' ? 'ichat:vault-unlocked' : 'ichat:vault-ready'));
+    }
+  }
+
+  async function action(work) {
+    if (busy || signingOut) return;
+    busy = true;
+    const controls = [...panel.querySelectorAll('button:not(:disabled)')];
+    controls.forEach(control => { control.disabled = true; });
+    panel.setAttribute('aria-busy', 'true');
+    try {
+      await work();
+    } catch (error) {
+      if (error.code === 'device_revoked') {
+        void vault.onDeviceRevoked();
+        return;
+      }
+      if (!panel.open) view('retry');
+      status.textContent = t(localizedErrors.has(error.code) ? error.code : 'operation_failed');
+      if (['invalid_vault_proof', 'pin_locked', 'pin_frozen'].includes(error.code) && showing === 'unlock') {
+        try {
+          pinState = (await client.status()).slots?.[vault.PIN];
+        } catch (refreshError) {
+          if (refreshError.code === 'device_revoked') void vault.onDeviceRevoked();
+        }
+      }
+      if (['pairing_expired', 'pairing_cancelled'].includes(error.code) && showing === 'pair') {
+        clearTimeout(pairTimer);
+        pairId = null;
+        const message = status.textContent;
+        await openState().catch(() => {});
+        status.textContent = message;
+      }
+    } finally {
+      controls.forEach(control => { control.disabled = false; });
+      button('tier2').disabled = !!selectedDevice?.is_current;
+      button('pair-match').disabled = pairConfirmed || !find('[data-vault-sas-digits]').textContent;
+      panel.removeAttribute('aria-busy');
+      busy = false;
+      if (showing === 'unlock') updatePinStatus();
+    }
+  }
+
+  function pairPoll() {
+    clearTimeout(pairTimer);
+    if (showing === 'pair') pairTimer = setTimeout(() => {
+      if (busy) pairPoll();
+      else void action(updatePair);
+    }, 1800);
+  }
+
+  async function showPair(id, isNew) {
+    pairId = id;
+    pairConfirmed = false;
+    find('[data-vault-pair-id]').textContent = isNew ? id : '';
+    find('[data-vault-sas-digits]').textContent = '';
+    find('[data-vault-sas-emoji]').textContent = '';
+    view('pair', isNew ? t('pair_share') : '');
+    await updatePair();
+  }
+
+  async function updatePair() {
+    try {
+      if (pairConfirmed) {
+        const result = await client.advancePairing();
+        if (result === 'unlocked') return finish();
+        if (result === 'delivered') {
+          forms.manage.reset();
+          return manage(t('pair_delivered'));
+        }
+        if (result === 'attached_locked') return openState();
+        status.textContent = t(result === 'waiting_for_delivery' ? 'pair_wait_delivery' : 'pair_wait_peer');
+        return;
+      }
+      const display = await client.sasDisplay();
+      if (display) {
+        find('[data-vault-sas-digits]').textContent = display.digits;
+        find('[data-vault-sas-emoji]').textContent = display.emoji.join(' ');
+        status.textContent = t('pair_compare');
+      }
+    } finally {
+      if (showing === 'pair' && pairId) pairPoll();
+    }
+  }
+
+  function pinSettings(disable) {
+    disablePin = disable;
+    forms.pin.reset();
+    setField(forms.pin, '[data-vault-new-pin]', !disable);
+    find('[data-vault-pin-warning]').hidden = !disable;
+    view('pin');
+  }
+
+  function configureTier2() {
+    const form = forms.tier2;
+    const hasPin = client.enabledSlots.includes(vault.PIN);
+    const missing = hasPin ? form.elements.missing.value : '';
+    setField(form, '[data-vault-existing-pin]', hasPin && missing !== vault.PIN);
+    setField(form, '[data-vault-existing-recovery]', missing !== vault.RECOVERY);
+    setField(form, '[data-vault-replacement-pin]', missing === vault.PIN);
+    setField(form, '[data-vault-replacement-recovery]', missing === vault.RECOVERY);
+    if (missing === vault.RECOVERY) showRecovery(form, true);
+    else {
+      recoveryKey = undefined;
+      form.querySelector('[data-vault-recovery]').textContent = '';
+    }
+  }
+
+  function startConnection() {
+    if (!connection) connection = client.connect().then(state => {
+      connected = true;
+      return state;
+    }).catch(error => {
+      connection = undefined;
+      throw error;
+    });
+    return connection;
+  }
+
+  async function signOut(mode, url) {
+    if (signingOut) return;
+    signingOut = true;
+    vault.cancelVaultUpdate();
+    try {
+      const csrf = /(?:^|;\s*)csrftoken=([^;]+)/.exec(document.cookie);
+      const response = await window.fetch(url, {
+        method: 'POST', credentials: 'same-origin', redirect: 'error',
+        body: new URLSearchParams({
+          ...logoutScope, mode,
+          csrfmiddlewaretoken: csrf ? decodeURIComponent(csrf[1]) :
+            find('input[name="csrfmiddlewaretoken"]')?.value || ''
+        })
+      });
+      const result = await response.json();
+      if ((response.status === 409 && result.error === 'session_mismatch') ||
+          (response.status === 403 && result.error === 'device_revoked')) {
+        clearInputs();
+        vault.stopChat?.();
+        await client.discardRevokedSession();
+        window.location.replace(panel.dataset.loginUrl);
+        return;
+      }
+      if (!response.ok || !result.redirect_url) throw new vault.VaultError('logout_failed');
+      try {
+        await client.logout(mode);
+      } finally {
+        clearInputs();
+        window.location.assign(result.redirect_url);
+      }
+    } catch (error) {
+      signingOut = false;
+      throw error;
+    }
+  }
+
+  const clicks = {
+    close: () => { if (!blocked() && showing !== 'pair') finish(); },
+    retry: async () => {
+      await startConnection();
+      if (!blocked()) finish();
+      else await openState();
+    },
+    back: () => {
+      if (['pin', 'tier2', 'root'].includes(showing)) {
+        const form = forms[showing];
+        form.reset();
+        const output = form.querySelector('[data-vault-recovery]');
+        if (output) output.textContent = '';
+        recoveryKey = undefined;
+      }
+      return openState();
+    },
+    'pair-start': async () => {
+      const sid = await client.startPairing();
+      if (client.state === 'unlocked') return finish();
+      return showPair(sid, true);
+    },
+    'pair-refresh': updatePair,
+    'pair-match': async () => {
+      if (!find('[data-vault-sas-digits]').textContent || pairConfirmed) return;
+      await client.confirmSas();
+      pairConfirmed = true;
+      await updatePair();
+    },
+    'pair-cancel': async () => { await client.cancelPairing(); pairId = null; await openState(); },
+    'pin-change': () => pinSettings(false),
+    'pin-enable': () => pinSettings(false),
+    'pin-disable': () => pinSettings(true),
+    tier1: async () => {
+      if (!window.confirm(t('tier1_confirm', deviceLabel(selectedDevice)))) return;
+      await client.revokeDevice(selectedDevice.device_id);
+      if (selectedDevice.is_current) return vault.onDeviceRevoked();
+      await manage(t('device_removed'));
+    },
+    tier2: async () => {
+      if (selectedDevice.is_current) return;
+      await client.status();
+      forms.tier2.reset();
+      setField(forms.tier2, '[data-vault-two-slots]', client.enabledSlots.includes(vault.PIN));
+      configureTier2();
+      view('tier2');
+    },
+    'root-warning': () => view('root-warning'),
+    'root-confirm': () => {
+      forms.root.reset();
+      showRecovery(forms.root, true);
+      view('root');
+    },
+    'public-clear': async () => {
+      if (window.confirm(t('public_warning'))) await signOut('public', panel.dataset.logoutUrl + '?mode=normal');
+    }
+  };
+
+  panel.addEventListener('click', event => {
+    const name = event.target.closest('[data-vault-action]')?.dataset.vaultAction;
+    if (clicks[name]) void action(clicks[name]);
+  });
+  panel.addEventListener('cancel', event => {
+    event.preventDefault();
+    if (!busy) clicks.close();
+  });
+  forms.setup.elements.setup_method.addEventListener('change', event => {
+    setField(forms.setup, '[data-vault-setup-pin]', event.target.value === 'pin');
+  });
+  forms.setup.elements.backups.addEventListener('change', event => {
+    const input = event.target;
+    void action(async () => {
+      try {
+        const backups = await client.migrationBackups([...input.files]);
+        setupBackups = [...new Map([...setupBackups, ...backups].map(backup => [backup.key_fingerprint, backup])).values()];
+        status.textContent = t('migration_backups', setupBackups.length);
+      } finally {
+        input.value = '';
+      }
+    });
+  });
+  forms.unlock.elements.credential_type.addEventListener('change', () => {
+    forms.unlock.elements.credential.value = '';
+    status.textContent = '';
+    updatePinStatus();
+  });
+  forms.tier2.elements.missing.addEventListener('change', configureTier2);
+
+  panel.addEventListener('submit', event => {
+    event.preventDefault();
+    const form = event.target;
+    if (busy || form.hidden) return;
+    const values = new FormData(form);
+    void action(async () => {
+      switch (form.dataset.vaultView) {
+        case 'setup': {
+          const pin = values.get('setup_method') === 'pin' ? values.get('pin') : null;
+          if (pin !== null) vault.validatePin(pin);
+          await client.initialize(confirmedRecovery(values.get('recovery')), pin, setupBackups);
+          finish();
+          break;
+        }
+        case 'unlock': {
+          const type = values.get('credential_type');
+          if (type === vault.PIN) vault.validatePin(values.get('credential'), false);
+          await client.unlock(type, values.get('credential'));
+          if (client.state === 'unlocked') finish();
+          else await openState();
+          break;
+        }
+        case 'manage':
+          await showPair(await client.acceptPairing(values.get('pair_id').trim()), false);
+          break;
+        case 'pin':
+          if (disablePin) await client.disablePin(values.get('recovery'));
+          else await client.changeSlot(vault.PIN, values.get('pin'), vault.RECOVERY, values.get('recovery'));
+          form.reset();
+          await manage(t('pin_saved'));
+          break;
+        case 'tier2': {
+          const existing = {};
+          const replacements = {};
+          if (values.has('pin')) existing[vault.PIN] = values.get('pin');
+          if (values.has('recovery')) existing[vault.RECOVERY] = values.get('recovery');
+          if (values.has('new_pin')) {
+            vault.validatePin(values.get('new_pin'));
+            replacements[vault.PIN] = values.get('new_pin');
+          }
+          if (values.has('new_recovery')) replacements[vault.RECOVERY] = confirmedRecovery(values.get('new_recovery'));
+          await client.revokeDevice(selectedDevice.device_id, { existing, replacements });
+          form.reset();
+          recoveryKey = undefined;
+          form.querySelector('[data-vault-recovery]').textContent = '';
+          await manage(t('device_removed'));
+          break;
+        }
+        case 'root':
+          resetting = true;
+          try {
+            await client.resetRoot(values.get('password'), confirmedRecovery(values.get('recovery')), values.get('pin') || null);
+            // The reset cycles the Django session. Its old socket must be replaced.
+            signingOut = true;
+            clearInputs();
+            window.location.reload();
+          } finally {
+            resetting = false;
+            if (revokeDeferred && !signingOut) void vault.onDeviceRevoked(revokeDeferred.scope);
+          }
+          break;
+      }
+    });
+  });
+
+  document.addEventListener('click', event => {
+    if (event.target.closest('[data-open-key-vault]')) {
+      event.preventDefault();
+      void action(async () => { await startConnection(); await openState(); });
+      return;
+    }
+    const logout = event.target.closest('a[data-key-vault-logout]');
+    if (!logout || event.defaultPrevented || !logout.href) return;
+    event.preventDefault();
+    const mode = logout.dataset.keyVaultLogout === 'switch' ? 'switch' : 'normal';
+    const url = new URL(logout.href, window.location.href);
+    url.searchParams.set('mode', mode);
+    void action(() => signOut(mode, url.href));
+  });
+
+  vault.sessionState = () => ({
+    ready: connected, unlocked: client.state === 'unlocked', managed: vault.managed(manager.accountId()),
+    legacyAllowed: connected && client.state === 'legacy_v2' && !mandatory
+  });
+  vault.beforeChat = async () => {
+    try {
+      await startConnection();
+      if (!blocked()) return client.state;
+    } catch (error) {
+      if (error.code === 'device_revoked') void vault.onDeviceRevoked();
+      else view('retry', t('operation_failed'));
+    }
+    if (!waitForUnlock) waitForUnlock = new Promise(resolve => { ready = resolve; });
+    if (!panel.open) void action(openState);
+    return waitForUnlock;
+  };
+  vault.switchAccount = async url => signOut('switch', url);
+  vault.bindSessionScope = scope => {
+    if (pendingVaultUpdate && !client.matchesRevokedSession(scope)) vault.cancelVaultUpdate();
+    client.bindSessionScope(scope);
+  };
+  vault.captureRefreshScope = () => client.captureRefreshScope();
+  vault.onDeviceRevoked = async scope => {
+    if (scope && !client.matchesRevokedSession(scope)) return;
+    if (resetting) { revokeDeferred = { scope }; return; }
+    if (signingOut) return;
+    signingOut = true;
+    vault.cancelVaultUpdate();
+    clearInputs();
+    view('retry', t('revoked'));
+    for (const control of panel.querySelectorAll('footer a, footer button')) control.hidden = true;
+    forms.retry.hidden = true;
+    vault.stopChat?.();
+    try {
+      await client.discardRevokedSession(scope);
+    } finally {
+      window.location.replace(panel.dataset.loginUrl);
+    }
+  };
+  vault.onDevicesUpdated = () => {
+    if (showing === 'manage') return action(manage);
+  };
+  vault.onPairingUpdated = event => {
+    if (showing === 'pair' && event.session_id === pairId) void action(updatePair);
+  };
+  vault.onVaultUpdated = async (scope, onTransientFailure) => {
+    if (signingOut || !client.matchesRefreshScope(scope)) return false;
+    try {
+      if (!await client.refresh(scope)) return false;
+      if (showing === 'manage' && !busy) void action(manage);
+      return true;
+    } catch (error) {
+      if (!client.matchesRefreshScope(scope)) return false;
+      if (error.status >= 500 || error.name === 'TypeError') {
+        onTransientFailure?.();
+        return false;
+      }
+      if (error.code === 'vault_refresh_requires_unlock') {
+        vault.cancelVaultUpdate();
+        vault.stopChat?.();
+        await client.discardRevokedSession(scope);
+        window.location.reload();
+      } else if (error.code === 'vault_session_changed' || error.status === 401 ||
+                 (error.status === 403 && ['device_revoked', 'device_not_bound', 'device_vmk_locked'].includes(error.code))) {
+        await vault.onDeviceRevoked(scope);
+      }
+      return false;
+    }
+  };
+
+  vault.cancelVaultUpdate = () => {
+    if (!pendingVaultUpdate) return;
+    clearTimeout(pendingVaultUpdate.timer);
+    pendingVaultUpdate = undefined;
+  };
+
+  vault.pauseVaultUpdate = () => {
+    vaultUpdatePaused = true;
+    if (!pendingVaultUpdate) return;
+    clearTimeout(pendingVaultUpdate.timer);
+    pendingVaultUpdate.generation++;
+  };
+
+  vault.resumeVaultUpdate = scope => {
+    if (!vaultUpdatePaused) return;
+    vaultUpdatePaused = false;
+    if (!pendingVaultUpdate) return;
+    if (signingOut || scope?.binding_state !== 'bound_active' || scope.requires_vmk_unlock ||
+        !client.matchesRevokedSession(scope) || !client.matchesRefreshScope(pendingVaultUpdate.scope)) {
+      vault.cancelVaultUpdate();
+      return;
+    }
+    pendingVaultUpdate.attempt();
+  };
+
+  const MAX_VAULT_UPDATE_ATTEMPTS = 4;
+
+  vault.queueVaultUpdate = enqueue => {
+    const scope = client.captureRefreshScope();
+    if (signingOut || !scope) return;
+    vault.cancelVaultUpdate();
+    const pending = { scope, timer: undefined, generation: 0, attempts: 0 };
+    pendingVaultUpdate = pending;
+    pending.attempt = () => {
+      if (vaultUpdatePaused || pendingVaultUpdate !== pending) return;
+      if (pending.attempts >= MAX_VAULT_UPDATE_ATTEMPTS) {
+        vault.cancelVaultUpdate();
+        return;
+      }
+      const generation = ++pending.generation;
+      enqueue(async () => {
+        if (vaultUpdatePaused || pendingVaultUpdate !== pending || generation !== pending.generation) return false;
+        if (pending.attempts >= MAX_VAULT_UPDATE_ATTEMPTS) {
+          vault.cancelVaultUpdate();
+          return false;
+        }
+        const retries = pending.attempts++;
+        let transient = false;
+        const applied = await vault.onVaultUpdated(scope, () => { transient = true; });
+        if (pendingVaultUpdate !== pending) return false;
+        if (applied) {
+          vault.cancelVaultUpdate();
+          return true;
+        }
+        if (!transient || pending.attempts >= MAX_VAULT_UPDATE_ATTEMPTS) {
+          vault.cancelVaultUpdate();
+          return false;
+        }
+        if (generation !== pending.generation) return false;
+        if (client.matchesRefreshScope(scope)) {
+          pending.timer = setTimeout(() => {
+            if (generation === pending.generation) pending.attempt();
+          }, 500 * 2 ** retries);
+        } else {
+          vault.cancelVaultUpdate();
+        }
+        return false;
+      });
+    };
+    pending.attempt();
+  };
+
+  startConnection().then(() => {
+    if (blocked() && !panel.open) void action(openState);
+    window.dispatchEvent(new Event('ichat:vault-ready'));
+  }).catch(error => {
+    if (error.code === 'device_revoked') void vault.onDeviceRevoked();
+    else if (mandatory && !panel.open) view('retry', t('operation_failed'));
+  });
+})();

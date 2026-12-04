@@ -8,7 +8,7 @@ from unittest import mock
 from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
 
-from chat.tests.fixtures import wrapped_file_key_fixture
+from chat.tests.fixtures import register_test_message_keys, wrapped_file_key_fixture
 from chat.models import (
     Conversation,
     ConversationEvent,
@@ -34,6 +34,7 @@ class SyncApiTestBase(TestCase):
     def setUpTestData(cls):
         cls.alice = get_user_model().objects.create_user("synca", password="pass1234")
         cls.bob = get_user_model().objects.create_user("syncb", password="pass1234")
+        register_test_message_keys(cls.alice, cls.bob)
 
     def setUp(self):
         self.client_a = Client()

@@ -124,10 +124,14 @@
 {% endblock %}
 
 {% block extra_js %}
-<script id="ichat-key-manager-script" src="{% static 'js/key-manager.js' %}?v=20261201-e2ee-v2" data-current-user-id="{{ request.user.pk }}"></script>
-<script src="{% static 'js/authenticated-e2ee.js' %}?v=20261201-e2ee-v2"></script>
-<script src="{% static 'js/private-chat-e2ee.js' %}?v=20261201-e2ee-v4"></script>
-<script src="{% static 'js/group-chat-e2ee.js' %}?v=20261201-e2ee-v4"></script>
+{% include 'components/key_vault_dialog.html' %}
+<script id="ichat-key-manager-script" src="{% static 'js/key-manager.js' %}?v=20261204-v12-review" data-current-user-id="{{ request.user.pk }}"></script>
+<script src="{% static 'js/authenticated-e2ee.js' %}?v=20261204-v12-review"></script>
+<script src="{% static 'js/cross-signing.js' %}?v=20261203-m3"></script>
+<script src="{% static 'js/key-vault.js' %}?v=20261204-v12-review3"></script>
+<script src="{% static 'js/key-vault-ui.js' %}?v=20261204-v12-review5"></script>
+<script src="{% static 'js/private-chat-e2ee.js' %}?v=20261204-v12-review"></script>
+<script src="{% static 'js/group-chat-e2ee.js' %}?v=20261204-v12-review"></script>
 <script nonce="{{ request.csp_nonce }}">
   // Overrides the back button in settings_panel.html to redirect back to the chat page
   function hideSettingsPanel() {

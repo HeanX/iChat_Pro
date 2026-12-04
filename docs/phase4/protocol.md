@@ -1,6 +1,6 @@
 # ADR-P4-02：三端协议版本与错误码规范（P4 T31 / Issue #158）
 
-> 状态：服务端/Web/Windows 已实现，更新于 2026-10-07，代码基线 f2f60ec；T31–T36 已闭环。Android 协议接入及设备级增强仍待实施。
+> WebSocket 外层协议沿用 P4 T31 的 1.0。本页同时记录 E2EE v3 的发布和互操作约定，密码学原像及版本边界以 [v12 冻结规范](e2ee-key-management-plan.md) 为准。客户端实测范围见 [M6 验收证据](e2ee-v3-acceptance-evidence.md)。
 
 ## 1. 协议版本协商
 
@@ -74,9 +74,9 @@ WS `error` 事件 data 形状：`{code, message, retryable}`；`retryable` 自�
 
 自动回执通过 `message.receipt.update` 提交 `message_only: true`，只更新已解密的单条消息。打开会话时，客户端用 `POST /api/conversations/{id}/read/` 的 `through_message_id` 标明已读取的历史快照。服务端按 JSON 对象解析请求数据，也继续支持不带数据的手动标为已读。服务端在持有会话行锁时核对当前用户可见的最新消息，快照落后时返回 409 并保留未读状态。存储暂时不可用时返回 503。
 
-## 5.1 消息与附件密钥加密信封
+## 5.1 v2 兼容消息与附件密钥加密信封
 
-新 Web 客户端发送 `HPKE-Auth-P256-HKDF-SHA256-AES256GCM` 信封，使用 RFC 9180 Auth 模式及现有的 P-256 身份密钥。每个信封生成一把临时密钥，用序号 0 封装一次。`sender_ephemeral_public_key` 是 65 字节未压缩 P-256 点，`nonce` 是派生的 12 字节 nonce，`auth_tag` 保存独立的 16 字节标签。新信封使用规范 Base64 编码，服务端校验临时公钥位于 P-256 曲线上。
+兼容会话发送 `HPKE-Auth-P256-HKDF-SHA256-AES256GCM` 信封，使用 RFC 9180 Auth 模式及现有的 P-256 身份密钥。每个信封生成一把临时密钥，用序号 0 封装一次。`sender_ephemeral_public_key` 是 65 字节未压缩 P-256 点，`nonce` 是派生的 12 字节 nonce，`auth_tag` 保存独立的 16 字节标签。信封使用规范 Base64 编码，服务端校验临时公钥位于 P-256 曲线上。
 
 消息的 HPKE `info` 绑定会话、收发账号、密钥版本、群成员版本（群聊）、消息类型及附件 ID（如有）。附件密钥的 `info` 绑定附件 ID、收发账号、密钥版本及包裹时的成员版本。文件分块使用原来的 AES-256-GCM。
 
@@ -91,6 +91,38 @@ HTTP 和 WebSocket 的私聊、群聊发送接口均接收附件的 `file_id` �
 HTTP 普通群消息和群转发为认证信封回推发件人副本。群附件专用发送接口继续向使用 AES 的发件人回推，供旧客户端实时显示刚上传的附件卡片。群附件推送仅向发件人回传 `client_message_id`。
 
 下载按持有者返回包裹。如果存在 AES 包裹，接收版本最高的 AES 包裹在顶层，其余包裹放在 `recipient_copies`。HPKE 包裹按发件人首次包裹顺序排列，同一发件人内按接收版本从高到低。下载会跳过已失去发件人身份的 HPKE 包裹。认证卡片只使用认证包裹。应用迁移 0022 将文件包裹的唯一性扩展至接收版本及算法。需要回退应用时，保留能读取 HPKE 信封和多版本包裹的版本。
+
+## 5.2 冻结的 E2EE v3 消息与附件
+
+- HTTP 用 `X-iChat-E2EE-Cap: v3` 声明能力，WebSocket 用 `?e2ee_cap=v3`。设备 PoP 绑定会话后通过 `device.session.bind` 刷新连接的设备状态。仅支持 v2 的连接访问强制 v3 账号时收到关闭码 4003。
+- `HPKE-Auth-P256-MEK-v3` 每条消息使用独立 MEK 加密正文。对活跃参与账号的每台活跃收件设备及每个活跃 BackupKey 分别做 HPKE Auth 封装，发件设备从自己的 BackupKey 副本读取。服务端在写事务内校验目标槽位的精确集合。设备签名用 P-256 ECDSA/SHA-256，编码为 64 字节 IEEE P1363、规范 Base64。
+- `body_commitment` 覆盖会话、成员版本、发件设备和 MSK/SSK 代次、客户端消息 ID、消息类型、文件 ID、回复引用及正文密文字节摘要、nonce、tag。正文 AAD 和 MEK 包裹 `info` 与承诺使用各自的规范数组。转发客户端先确定回复引用再签名。跨会话引用原消息 ID，同会话及 AI 转发填 `null`。服务端校验签名及引用并原值落库。完整字节原像与编码见 [v12 §2.6](e2ee-key-management-plan.md#26-字节级原像与映射冻结跨端向量单一事实来源) 和 [测试向量](e2ee-key-vault-vectors.json)。
+- 写入按结构校验、会话行锁、按主键升序锁定用户、成员/拉黑与存活会话复核、幂等重放、群禁言、发送门禁、当前密钥和目标集合复核的顺序执行。同载荷重放回原消息确认。新兼容消息引用停用的发件公钥版本返回 `409 sender_key_changed`。
+- 实时、历史及补同步共用 `MSK → SSK → 设备证书 → body_signature → HPKE Auth` 核验链。旧根仅可用已固定的历史信任锚。旧根、旧 SSK 及吊销设备分别应用私聊和群聊边界。
+- 附件保留每个包裹的签发上下文。`file_metadata_digest` 将完整密文摘要和加密元数据绑定到 `file_key_info`。下载验证完整密文 SHA-256、认证分片数、连续序号/偏移、分片 AEAD 和明文总长度。原件与转发件在校验失败时报告 `file_integrity_failed`。
+
+## 5.3 Vault、SAS 与设备状态
+
+- `UserRootKeyEnvelope` 用 RootWrapKey 封装 MSK，`UserKeyVault` 用 VMK 封装日常可漫游密钥，凭据槽分别包装两把密钥。8 位 PIN 和 256 位 Recovery Key 各自派生认证和包裹密钥。Recovery Key 按 v12 规定做 Crockford Base32 尾部补位。
+- 设备各有加密与签名私钥。凭据注册以当前根和 VMK 代次签发会话绑定的单用 `unlock_token`。在线设备通过六步 SAS 交换临时 P-256 公钥，核对承诺与相同的六位数、四个 Emoji，双向验证 MAC 后交付经 AEAD 封装的 VMK 与代次。注册或确认事务消费令牌并擦除 SAS 密文交付包。
+- 建立 Vault 后，旧 `/api/keys/upload/` 可重放活动兼容公钥，实际轮换必须用 `/api/keys/vault/rotate-compat-key/`，同事务启用新公钥并写回包含对应私钥的 Vault。
+- `UserDeviceVmkWrap` 只发给符合代次连续条件、持久化且无需重新解锁的活跃设备。接收设备打开 Vault 后签名调用 `ack-vmk-epoch` 消费包裹。普通退出删除未消费包裹并要求下次凭据或 SAS 解锁。切号保留设备与本地密钥。公用电脑清钥是独立操作。
+- `memory_only` 和普通退出后重登的设备绑定为 `attached_locked`。用同一会话、同一设备的新令牌调用 `confirm-unlock` 后进入解锁态。崩溃恢复遇到首次 `attach-session=404` 时，以最终绑定和配对状态确认是否保留待注册双私钥。
+
+| 吊销等级 | 同事务更新 |
+| --- | --- |
+| Tier 1 `standard` | 吊销目标设备及会话，固化设备历史边界，轮换 BackupKey。 |
+| Tier 2 `compromised_device` | 固化旧 SSK 和目标设备边界，轮换 SSK、USK、VMK、BackupKey 与兼容公钥，重包凭据槽并给符合条件的存留设备签发 VMK 包裹。 |
+| Tier 3 `compromised_root` | 固化旧 MSK、SSK 和各设备的历史边界，换根，作废旧会话、配对和令牌，重建 Vault 与兼容公钥。提交后旧 HTTP、旧 WS 入站及敏感出站立即失效。`device.revoked` 在提交后通知客户端。 |
+
+关闭 PIN 时同事务轮换 VMK、RootWrapKey 与 BackupKey，并重包 Recovery Key 槽。
+
+## 5.4 两步发布与紧急回退
+
+1. 先部署数据库迁移、服务端读路径和三端兼容客户端。保持 `E2EE_V3_SEND_ENABLED=False` 和 `E2EE_V3_MANDATORY_SETUP=False`，验证旧历史、v3 历史及设备绑定，再安排灰度。
+2. 确认灰度参与端具备读写能力后启用发送开关。所有参与账号均处于 `v3_enforced` 的会话只接受 v3 新消息。混合会话沿用兼容写入。强制初始化是独立开关，默认关闭。
+
+关闭发送开关时全强制 v3 会话的新写入返回 `503 v3_send_paused`，原已提交的重放和历史读取仍可用。灰度紧急迁回兼容协议需显式运行 `manage.py rollback_v3_accounts_to_compat`，核对目标账号已同步兼容钥、记录审计并向用户展示回退横幅。
 
 ## 6. 遗漏消息补取（T34/T35 落地，2026-10-01）
 

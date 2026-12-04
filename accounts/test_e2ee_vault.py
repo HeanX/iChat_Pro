@@ -899,6 +899,33 @@ class VaultCommitBoundaryTests(VaultFixture, TransactionTestCase):
         self.assertTrue(Session.objects.filter(pk=fresh_key).exists())
         self.assertEqual(fresh.get(VAULT + 'status/').status_code, 200)
 
+    def test_scoped_logout_keeps_qr_login_and_public_auth_routes_working(self):
+        old_key = self.owner.session.session_key
+        signed_out = self.owner.post('/logout/', {
+            'expected_user_id': self.user.pk,
+            'expected_session_digest': revocation_scope(self.user.pk, old_key)['session_digest'],
+        })
+        self.assertEqual(signed_out.status_code, 200, signed_out.content)
+        self.assertFalse(Session.objects.filter(pk=old_key).exists())
+        # Browser still carries the deleted sessionid cookie when landing on /login/.
+        self.assertEqual(self.owner.cookies[settings.SESSION_COOKIE_NAME].value, old_key)
+
+        login_page = self.owner.get('/login/')
+        self.assertEqual(login_page.status_code, 200)
+        self.assertNotIn(settings.SESSION_COOKIE_NAME, login_page.cookies)
+
+        qr_start = self.owner.post('/login/qr/start/')
+        self.assertEqual(qr_start.status_code, 200, qr_start.content)
+        token = qr_start.json()['token']
+
+        qr_status = self.owner.post('/login/qr/status/', {'token': token})
+        self.assertEqual((qr_status.status_code, qr_status.json()['status']), (200, 'pending'))
+
+        self.assertEqual(self.owner.get('/register/').status_code, 200)
+        stale = Client()
+        stale.cookies[settings.SESSION_COOKIE_NAME] = old_key
+        self.assertEqual(stale.get(VAULT).status_code, 403)
+
     def test_compat_public_key_and_encrypted_vault_become_visible_together(self):
         if not connection.features.has_select_for_update:
             self.skipTest('requires PostgreSQL visibility during an open write transaction')

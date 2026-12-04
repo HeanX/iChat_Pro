@@ -29,6 +29,12 @@ BOOTSTRAP_NAMES = {
 }
 BOOTSTRAP_EVENTS = {'connection.ready', 'connection.ping', 'connection.pong',
                     'device.session.bind', 'pairing.updated'}
+PUBLIC_AUTH_NAMES = {
+    'login', 'qr-login-start', 'qr-login-status',
+    'register', 'register-email-code', 'register-check-password',
+    'password_reset', 'password_reset_done', 'password_reset_confirm', 'password_reset_complete',
+    'health_live', 'health_ready',
+}
 
 
 @dataclass(frozen=True)
@@ -170,7 +176,11 @@ class VaultAccessMiddleware:
                 return error_response(code, caller_session_revoked=code == 'device_revoked')
         elif cookie and entry_key:
             if not Session.objects.filter(session_key=entry_key, expire_date__gt=timezone.now()).exists():
-                if request.path_info == reverse('login'):
+                try:
+                    match = resolve(request.path_info)
+                except Resolver404:
+                    match = None
+                if (match and match.url_name in PUBLIC_AUTH_NAMES) or request.path_info == '/favicon.ico':
                     request._expired_session_login = True
                     return self.get_response(request)
                 if not request.path_info.startswith('/api/'):

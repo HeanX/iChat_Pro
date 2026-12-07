@@ -434,4 +434,9 @@ test('Android WebView hard contracts and SVG/hash invariants remain intact', () 
     CHAT_JS.includes("window.location.hash !== '#ai-assistant-open'"),
     'openAiAssistant compares hash with leading #'
   );
+  assert.ok(
+    LIQUID_GLASS_JS.includes("insideClip.style.display = 'none'") &&
+      LIQUID_GLASS_JS.includes("cell.classList.toggle('is-resting-active', idx === activeIdx)"),
+    'resting Dock clears clip-path/transform GPU layers so CJK labels stay razor-sharp'
+  );
 });

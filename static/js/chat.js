@@ -5735,7 +5735,7 @@ function getContactCandidatesFromSidebar() {
     const id = Number(avatar.dataset.userId);
     if (!id || map.has(id)) return;
     const row = avatar.closest("[data-contact-search]");
-    const nameEl = row ? row.querySelector("p.text-sm, .settings-template-row-title") : null;
+    const nameEl = row ? row.querySelector(".contacts-row-name, p.text-sm, .settings-template-row-title") : null;
     const username = row ? String(row.dataset.contactSearch || "").trim() : "";
     const displayName = nameEl ? nameEl.textContent.trim() : username;
     map.set(id, {
@@ -8541,7 +8541,7 @@ function closeContactsFab() {
 
 function filterContactsInSidebar(query) {
   const trimmed = (query || '').toLowerCase().trim();
-  const sections = document.querySelectorAll('#sidebar-contacts-content > .divide-y > div');
+  const sections = document.querySelectorAll('#sidebar-contacts-content .contacts-section-block, #sidebar-contacts-content > .divide-y > div');
   const contactItems = document.querySelectorAll('#sidebar-contacts-content [data-contact-search]');
 
   if (!trimmed) {

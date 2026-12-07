@@ -7882,6 +7882,588 @@ input:checked + .slider:before {
 }
 
 /* ==========================================================================
+   Unified Contacts UI Redesign (Desktop Sidebar + Standalone + Mobile)
+   Complies with docs/handoff/frontend-typography-rendering.md: integer px,
+   400/600/700 weights only, <= 13px Chinese strictly weight 400, crisp surfaces.
+   ========================================================================== */
+
+.contacts-sidebar-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 14px 14px 88px 14px;
+}
+
+.contacts-section-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.contacts-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 6px;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+}
+
+.contacts-section-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: rgba(112, 117, 121, 0.12);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+}
+
+[data-theme="dark"] .contacts-section-count {
+  background: rgba(255, 255, 255, 0.10);
+  color: #a0a8b0;
+}
+
+.contacts-card {
+  background: #f8f9fb;
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  border-radius: 18px;
+  overflow: visible;
+}
+
+.contacts-card-list {
+  overflow: hidden;
+}
+
+[data-theme="dark"] .contacts-card {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.07);
+}
+
+.contacts-add-card {
+  padding: 12px;
+}
+
+.contacts-add-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.contacts-add-input-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.contacts-add-input-icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--color-text-secondary);
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.contacts-add-input {
+  width: 100%;
+  height: 40px;
+  padding: 0 14px 0 36px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: #ffffff;
+  color: var(--color-text-main);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+[data-theme="dark"] .contacts-add-input {
+  background: #232d38;
+  border-color: rgba(255, 255, 255, 0.10);
+  color: #f1f5f9;
+}
+
+.contacts-add-input::placeholder {
+  color: var(--color-text-secondary);
+}
+
+.contacts-add-input:focus {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px rgba(51, 144, 236, 0.14);
+}
+
+.contacts-add-btn {
+  flex: 0 0 auto;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--color-primary);
+  color: #ffffff;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: opacity 140ms ease, transform 120ms ease;
+}
+
+.contacts-add-btn:hover {
+  opacity: 0.92;
+}
+
+.contacts-add-btn:active {
+  transform: scale(0.97);
+}
+
+.contacts-search-dropdown {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 6px);
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 16px;
+  box-shadow: 0 12px 30px -8px rgba(15, 23, 42, 0.18);
+  z-index: 30;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+[data-theme="dark"] .contacts-search-dropdown {
+  background: #1c1c1e;
+  border-color: rgba(255, 255, 255, 0.10);
+  box-shadow: 0 14px 32px -8px rgba(0, 0, 0, 0.56);
+}
+
+.contacts-search-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-main);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.contacts-search-item:hover {
+  background: rgba(112, 117, 121, 0.09);
+}
+
+[data-theme="dark"] .contacts-search-item:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.contacts-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px;
+  transition: background-color 140ms ease;
+}
+
+.contacts-row:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 68px;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: rgba(15, 23, 42, 0.06);
+  pointer-events: none;
+}
+
+[data-theme="dark"] .contacts-row:not(:last-child)::after {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.contacts-row:hover {
+  background: rgba(112, 117, 121, 0.06);
+}
+
+[data-theme="dark"] .contacts-row:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.contacts-row-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.contacts-avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #4ea4eb 0%, #3390ec 100%);
+  color: #ffffff;
+  font-size: 16px;
+  line-height: 1;
+  font-weight: 700;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+[data-theme="dark"] .contacts-avatar {
+  background: linear-gradient(135deg, #6e8efb 0%, #5c6bc0 100%);
+}
+
+.contacts-avatar-muted {
+  background: #8e8e93;
+  cursor: default;
+}
+
+[data-theme="dark"] .contacts-avatar-muted {
+  background: #48484a;
+}
+
+.contacts-row-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.contacts-row-name {
+  margin: 0;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--color-text-main);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.contacts-row-sub {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.contacts-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.contacts-msg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: rgba(51, 144, 236, 0.12);
+  color: #007aff;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.contacts-msg-btn:hover {
+  background: var(--color-primary);
+  color: #ffffff;
+}
+
+[data-theme="dark"] .contacts-msg-btn {
+  background: rgba(10, 132, 255, 0.18);
+  color: #64b5ff;
+}
+
+[data-theme="dark"] .contacts-msg-btn:hover {
+  background: #0a84ff;
+  color: #ffffff;
+}
+
+.contacts-remove-icon-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.contacts-remove-icon-btn:hover {
+  background: rgba(255, 59, 48, 0.12);
+  color: #ff3b30;
+}
+
+.contacts-accept-btn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 0;
+  background: #34c759;
+  color: #ffffff;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+  cursor: pointer;
+  transition: opacity 140ms ease;
+}
+
+.contacts-accept-btn:hover {
+  opacity: 0.9;
+}
+
+.contacts-reject-btn {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 0;
+  background: rgba(112, 117, 121, 0.12);
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.contacts-reject-btn:hover {
+  background: rgba(255, 59, 48, 0.14);
+  color: #ff3b30;
+}
+
+.contacts-pending-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgba(142, 142, 147, 0.14);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+  flex-shrink: 0;
+}
+
+.contacts-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 36px 20px;
+  gap: 8px;
+}
+
+.contacts-empty-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 999px;
+  background: rgba(51, 144, 236, 0.10);
+  color: var(--color-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+
+.contacts-empty-title {
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+  color: var(--color-text-main);
+}
+
+.contacts-empty-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 19px;
+  font-weight: 400;
+  color: var(--color-text-secondary);
+  max-width: 260px;
+}
+
+.contacts-alert {
+  padding: 10px 14px;
+  border-radius: 14px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+}
+
+.contacts-alert-error {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+}
+
+[data-theme="dark"] .contacts-alert-error {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.30);
+  color: #fca5a5;
+}
+
+.contacts-alert-success {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  color: #15803d;
+}
+
+[data-theme="dark"] .contacts-alert-success {
+  background: rgba(34, 197, 94, 0.14);
+  border-color: rgba(34, 197, 94, 0.30);
+  color: #86efac;
+}
+
+.contacts-alert-info {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+}
+
+[data-theme="dark"] .contacts-alert-info {
+  background: rgba(59, 130, 246, 0.14);
+  border-color: rgba(59, 130, 246, 0.30);
+  color: #93c5fd;
+}
+
+/* Standalone / Desktop Contacts Workspace (/contacts/) */
+.contacts-sp-shell {
+  max-width: 720px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 8px 0 32px 0;
+}
+
+.contacts-sp-card {
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  border-radius: 22px;
+  box-shadow: 0 8px 26px -12px rgba(15, 23, 42, 0.12);
+  overflow: visible;
+}
+
+.contacts-sp-card-list {
+  overflow: hidden;
+}
+
+[data-theme="dark"] .contacts-sp-card {
+  background: #18222d;
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 12px 30px -12px rgba(0, 0, 0, 0.45);
+}
+
+.contacts-sp-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px 8px 8px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+  color: var(--color-text-secondary);
+}
+
+.contacts-sp-row {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 20px;
+  transition: background-color 140ms ease;
+}
+
+.contacts-sp-row:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 78px;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: rgba(15, 23, 42, 0.06);
+  pointer-events: none;
+}
+
+[data-theme="dark"] .contacts-sp-row:not(:last-child)::after {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.contacts-sp-row:hover {
+  background: rgba(112, 117, 121, 0.05);
+}
+
+[data-theme="dark"] .contacts-sp-row:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.contacts-sp-remove-btn {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(112, 117, 121, 0.22);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.contacts-sp-remove-btn:hover {
+  background: rgba(255, 59, 48, 0.10);
+  border-color: rgba(255, 59, 48, 0.35);
+  color: #ff3b30;
+}
+
+/* ==========================================================================
    Portrait Mobile (< 768px) — Material 3 + Liquid Glass System
    Strictly isolated to <= 767px; preserves existing monochrome light/dark
    surfaces and complies with docs/handoff/frontend-typography-rendering.md.
@@ -7901,11 +8483,11 @@ input:checked + .slider:before {
 
 @media (max-width: 767px) {
   :root {
-    --lg-dock-idle: #1c1c1e;
+    --lg-dock-idle: #3c4a55;
     --lg-dock-active: #007aff;
-    --lg-dock-cutout: #f8f8fa;
-    --lg-dock-platter-top: rgba(0, 0, 0, 0.068);
-    --lg-dock-platter-bottom: rgba(0, 0, 0, 0.052);
+    --lg-dock-cutout: #ffffff;
+    --lg-dock-platter-top: rgba(0, 122, 255, 0.13);
+    --lg-dock-platter-bottom: rgba(0, 122, 255, 0.08);
     --lg-surface-glass: rgba(255, 255, 255, 0.78);
     --lg-surface-glass-strong: rgba(255, 255, 255, 0.86);
     --lg-rim-light: rgba(255, 255, 255, 0.92);
@@ -7917,11 +8499,11 @@ input:checked + .slider:before {
   }
 
   [data-theme="dark"] {
-    --lg-dock-idle: #ffffff;
+    --lg-dock-idle: #9fb0bd;
     --lg-dock-active: #0a84ff;
     --lg-dock-cutout: #1c1c1e;
-    --lg-dock-platter-top: rgba(0, 0, 0, 0.62);
-    --lg-dock-platter-bottom: rgba(0, 0, 0, 0.54);
+    --lg-dock-platter-top: rgba(10, 132, 255, 0.20);
+    --lg-dock-platter-bottom: rgba(10, 132, 255, 0.11);
     --lg-surface-glass: rgba(34, 34, 38, 0.78);
     --lg-surface-glass-strong: rgba(28, 28, 30, 0.84);
     --lg-rim-light: rgba(255, 255, 255, 0.16);
@@ -8008,7 +8590,7 @@ input:checked + .slider:before {
   .mobile-dock-bar {
     pointer-events: auto;
     position: relative;
-    height: 60px;
+    height: 62px;
     padding: 4px;
     border-radius: 999px;
     overflow: visible;
@@ -8016,7 +8598,6 @@ input:checked + .slider:before {
     -webkit-user-select: none;
     touch-action: none;
     cursor: pointer;
-    will-change: transform;
   }
 
   .mobile-dock-surface {
@@ -8027,35 +8608,35 @@ input:checked + .slider:before {
     z-index: 0;
     background: linear-gradient(
       180deg,
-      rgba(252, 252, 254, 0.72) 0%,
-      rgba(246, 246, 250, 0.64) 55%,
-      rgba(250, 250, 253, 0.70) 100%
+      rgba(252, 253, 254, 0.56) 0%,
+      rgba(244, 246, 248, 0.44) 55%,
+      rgba(248, 250, 252, 0.52) 100%
     );
-    -webkit-backdrop-filter: blur(18px) saturate(190%) brightness(1.02);
-    backdrop-filter: blur(18px) saturate(190%) brightness(1.02);
+    -webkit-backdrop-filter: blur(10px) saturate(210%) brightness(1.03);
+    backdrop-filter: blur(10px) saturate(210%) brightness(1.03);
     box-shadow:
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.94),
-      inset 0 -1px 0 0 rgba(255, 255, 255, 0.56),
-      0 0 0 1px rgba(0, 0, 0, 0.06),
-      0 10px 28px -8px rgba(0, 0, 0, 0.14),
-      0 2px 6px -1px rgba(0, 0, 0, 0.05);
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.92),
+      inset 0 -1px 0 0 rgba(255, 255, 255, 0.55),
+      0 0 0 1px rgba(15, 32, 42, 0.08),
+      0 14px 34px -8px rgba(14, 38, 54, 0.18),
+      0 3px 10px -2px rgba(14, 38, 54, 0.07);
   }
 
   [data-theme="dark"] .mobile-dock-surface {
     background: linear-gradient(
       180deg,
-      rgba(36, 36, 40, 0.70) 0%,
-      rgba(24, 24, 27, 0.62) 55%,
-      rgba(30, 30, 34, 0.68) 100%
+      rgba(30, 40, 48, 0.56) 0%,
+      rgba(20, 28, 34, 0.46) 55%,
+      rgba(24, 34, 42, 0.54) 100%
     );
-    -webkit-backdrop-filter: blur(18px) saturate(190%) brightness(1.05);
-    backdrop-filter: blur(18px) saturate(190%) brightness(1.05);
+    -webkit-backdrop-filter: blur(10px) saturate(195%) brightness(1.06);
+    backdrop-filter: blur(10px) saturate(195%) brightness(1.06);
     box-shadow:
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.22),
-      inset 0 -1px 0 0 rgba(255, 255, 255, 0.08),
-      0 0 0 1px rgba(255, 255, 255, 0.11),
-      0 14px 32px -8px rgba(0, 0, 0, 0.65),
-      0 3px 8px -2px rgba(0, 0, 0, 0.40);
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.30),
+      inset 0 -1px 0 0 rgba(255, 255, 255, 0.14),
+      0 0 0 1px rgba(255, 255, 255, 0.12),
+      0 16px 36px -8px rgba(0, 0, 0, 0.58),
+      0 3px 10px -2px rgba(0, 0, 0, 0.34);
   }
 
   .mobile-dock-rim {
@@ -8086,7 +8667,6 @@ input:checked + .slider:before {
     z-index: 5;
     background: linear-gradient(180deg, var(--lg-dock-platter-top) 0%, var(--lg-dock-platter-bottom) 100%);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
-    will-change: transform, opacity;
   }
 
   [data-theme="dark"] .mobile-dock-platter {
@@ -8117,7 +8697,6 @@ input:checked + .slider:before {
       inset 0 -1px 0 0 rgba(255, 255, 255, 0.78),
       0 0 0 1px rgba(15, 23, 42, 0.08),
       0 8px 18px -4px rgba(15, 23, 42, 0.16);
-    will-change: transform, opacity;
   }
 
   [data-theme="dark"] .mobile-dock-glass-lens {
@@ -8142,7 +8721,6 @@ input:checked + .slider:before {
     width: 100%;
     height: 100%;
     pointer-events: none;
-    will-change: clip-path;
   }
 
   .mobile-dock-inside-clip {
@@ -8150,13 +8728,11 @@ input:checked + .slider:before {
     inset: 0;
     z-index: 20;
     pointer-events: none;
-    will-change: clip-path;
   }
 
   .mobile-dock-inside-wrap {
     width: 100%;
     height: 100%;
-    will-change: transform;
   }
 
   .mobile-dock-row {
@@ -8175,6 +8751,28 @@ input:checked + .slider:before {
     align-items: center;
     justify-content: center;
     gap: 2px;
+    color: var(--lg-dock-idle);
+  }
+
+  .mobile-dock-cell.is-resting-active,
+  .mobile-dock-cell.is-inside-active {
+    color: var(--lg-dock-active);
+  }
+
+  .mobile-dock-glyph-outline {
+    display: inline-flex;
+  }
+
+  .mobile-dock-glyph-filled {
+    display: none;
+  }
+
+  .mobile-dock-cell.is-resting-active .mobile-dock-glyph-outline {
+    display: none;
+  }
+
+  .mobile-dock-cell.is-resting-active .mobile-dock-glyph-filled {
+    display: inline-flex;
   }
 
   .mobile-dock-icon-wrap {
@@ -8182,26 +8780,28 @@ input:checked + .slider:before {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 24px;
-    height: 24px;
+    width: 23px;
+    height: 23px;
   }
 
   .mobile-dock-glyph {
-    width: 24px;
-    height: 24px;
+    width: 23px;
+    height: 23px;
     display: block;
   }
 
   .mobile-dock-label {
-    font-size: 11px;
-    line-height: 13px;
+    font-size: 12px;
+    line-height: 15px;
     font-weight: 400;
     white-space: nowrap;
-    color: var(--lg-dock-idle);
+    color: inherit;
   }
 
+  .mobile-dock-cell.is-resting-active .mobile-dock-label,
   .mobile-dock-label.is-active {
     color: var(--lg-dock-active);
+    font-weight: 700;
   }
 
   .mobile-dock-badge {
@@ -8255,11 +8855,17 @@ input:checked + .slider:before {
     background: #000000 !important;
   }
 
-  /* iOS Grouped gray background for Settings & Groups */
+  /* iOS Grouped gray background for Settings, Contacts & Groups */
   #sidebar-container > #sidebar-view-settings-home,
+  #sidebar-container > #sidebar-view-contacts,
   #sidebar-container > #sidebar-view-groups,
   #sidebar-container > .sidebar-view.settings-view {
     background: var(--ios-grouped-bg) !important;
+  }
+
+  /* Keep toast neatly inside top nav bar zone so it never covers profile avatar */
+  #toast-container {
+    top: 12px !important;
   }
 
   /* ── Hide Redundant Back Arrows on Top-Level Dock Tabs ──────────────── */
@@ -8531,21 +9137,21 @@ input:checked + .slider:before {
     font-weight: 400 !important;
   }
 
-  /* Lift Contacts FAB safely above the floating Dock */
+  /* On mobile Contacts, top-right + glass button triggers popover menu cleanly without duplicate bottom FAB */
   #contacts-fab-container {
-    bottom: calc(88px + env(safe-area-inset-bottom, 0px)) !important;
-    right: 16px !important;
+    top: 56px !important;
+    right: 14px !important;
+    bottom: auto !important;
   }
 
   #contacts-fab-btn {
-    width: 50px !important;
-    height: 50px !important;
-    background: #007aff !important;
-    box-shadow: 0 8px 20px -6px rgba(0, 122, 255, 0.45) !important;
+    display: none !important;
   }
 
-  [data-theme="dark"] #contacts-fab-btn {
-    background: #0a84ff !important;
+  #contacts-fab-menu {
+    top: 0 !important;
+    bottom: auto !important;
+    right: 0 !important;
   }
 
   /* ── Contacts & Groups: Two-Row Telegram iOS 26 Headers ─────────────── */
@@ -8554,20 +9160,79 @@ input:checked + .slider:before {
     display: flex !important;
     flex-direction: column !important;
     align-items: stretch !important;
-    padding: 10px 14px 10px 14px !important;
+    padding: 10px 16px 10px 16px !important;
     gap: 10px !important;
-    border-bottom: 1px solid var(--ios-separator) !important;
-    background: #ffffff !important;
-  }
-
-  #sidebar-view-groups .mobile-groups-header {
-    background: var(--ios-grouped-bg) !important;
     border-bottom: 0 !important;
+    background: var(--ios-grouped-bg) !important;
   }
 
   [data-theme="dark"] #sidebar-view-contacts .mobile-contacts-header,
   [data-theme="dark"] #sidebar-view-groups .mobile-groups-header {
     background: #000000 !important;
+  }
+
+  /* Portrait Contacts iOS Grouped Card adaptation */
+  .contacts-sidebar-shell {
+    padding: 4px 16px 24px 16px;
+    gap: 18px;
+  }
+
+  .contacts-card {
+    background: var(--ios-card-bg);
+    border: 0;
+    border-radius: 24px;
+    box-shadow: none;
+  }
+
+  .contacts-add-card {
+    padding: 12px 14px;
+  }
+
+  .contacts-add-input {
+    height: 42px;
+    background: var(--ios-search-bg);
+    border-color: transparent;
+    font-size: 15px;
+  }
+
+  [data-theme="dark"] .contacts-add-input {
+    background: #2c2c2e;
+    border-color: transparent;
+  }
+
+  .contacts-add-btn {
+    height: 42px;
+    padding: 0 18px;
+    background: #007aff;
+    font-size: 15px;
+  }
+
+  [data-theme="dark"] .contacts-add-btn {
+    background: #0a84ff;
+  }
+
+  .contacts-row {
+    padding: 12px 16px;
+  }
+
+  .contacts-row:not(:last-child)::after {
+    left: 72px;
+    background: var(--ios-separator);
+  }
+
+  .contacts-avatar {
+    width: 44px;
+    height: 44px;
+  }
+
+  .contacts-row-name {
+    font-size: 16px;
+    line-height: 22px;
+  }
+
+  .contacts-row-sub {
+    font-size: 13px;
+    line-height: 18px;
   }
 
   .mobile-contacts-header > :not([hidden]) ~ :not([hidden]),
@@ -8617,8 +9282,8 @@ input:checked + .slider:before {
   }
 
   #sidebar-view-settings-home .settings-home-header {
-    padding: 10px 14px 4px 14px !important;
-    min-height: 50px !important;
+    padding: 12px 16px 8px 16px !important;
+    min-height: 58px !important;
     border-bottom: 0 !important;
     background: transparent !important;
     justify-content: space-between !important;
@@ -8633,7 +9298,14 @@ input:checked + .slider:before {
     width: 100% !important;
     display: flex !important;
     align-items: center !important;
-    gap: 8px !important;
+    gap: 10px !important;
+  }
+
+  #sidebar-view-settings-home .settings-home-icon-btn {
+    width: 40px !important;
+    height: 40px !important;
+    min-width: 40px !important;
+    min-height: 40px !important;
   }
 
   /* Float QR Code glass circle button to far-left (matches Telegram iOS 26 screenshot 4) */
@@ -8642,51 +9314,74 @@ input:checked + .slider:before {
   }
 
   #sidebar-view-settings-home .settings-template-body {
-    padding: 0 16px 20px 16px !important;
-    gap: 16px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    padding: 6px 16px 24px 16px !important;
+    gap: 18px !important;
   }
 
   #sidebar-view-settings-home .settings-template-profile {
-    padding-top: 2px !important;
-    padding-bottom: 6px !important;
+    padding: 4px 0 4px 0 !important;
+    margin: 0 !important;
   }
 
   #sidebar-view-settings-home .settings-template-avatar-wrap {
-    width: 90px !important;
-    height: 90px !important;
+    width: 96px !important;
+    height: 96px !important;
     box-shadow: none !important;
   }
 
-  #sidebar-view-settings-home .settings-template-name {
-    font-size: 22px !important;
-    line-height: 28px !important;
+  #sidebar-view-settings-home .settings-template-avatar-fallback {
+    font-size: 38px !important;
     font-weight: 700 !important;
-    margin-top: 8px !important;
   }
 
-  #sidebar-view-settings-home .settings-template-status {
-    font-size: 14px !important;
+  #sidebar-view-settings-home .settings-template-name {
+    font-size: 24px !important;
+    line-height: 30px !important;
+    font-weight: 700 !important;
+    margin-top: 14px !important;
+  }
+
+  #sidebar-view-settings-home .settings-template-status,
+  #sidebar-view-settings-home .settings-template-status.is-online {
+    font-size: 15px !important;
+    line-height: 20px !important;
     font-weight: 400 !important;
+    margin-top: 4px !important;
+    color: #8e8e93 !important;
   }
 
-  /* Pure white cards on #F2F2F7 gray (light) / #1C1C1E cards on #000000 black (dark) — ZERO dirty drop shadows */
+  /* Full-width pure white cards on #F2F2F7 gray (light) / #1C1C1E cards on #000000 black (dark) */
   #sidebar-view-settings-home .settings-template-card,
   #sidebar-view-groups .settings-template-card {
+    width: 100% !important;
+    margin: 0 !important;
     background-color: var(--ios-card-bg) !important;
-    border-radius: 22px !important;
+    border-radius: 26px !important;
     border: 0 !important;
     overflow: hidden;
     box-shadow: none !important;
   }
 
+  #sidebar-view-settings-home .settings-template-card + .settings-template-card {
+    margin-top: 0 !important;
+  }
+
   #sidebar-view-settings-home .settings-template-row,
   #sidebar-view-groups .settings-template-row {
-    min-height: 48px !important;
-    padding: 9px 16px !important;
+    min-height: 56px !important;
+    padding: 11px 16px !important;
+    gap: 14px !important;
     position: relative;
   }
 
-  /* Crisp iOS 60px inset row dividers inside grouped cards */
+  #sidebar-view-settings-home .settings-template-account .settings-template-row {
+    min-height: 64px !important;
+    padding: 12px 16px !important;
+  }
+
+  /* Exact pixel-aligned iOS 60px inset dividers (16px padding + 30px icon + 14px gap) */
   #sidebar-view-settings-home .settings-template-card > .settings-template-row:not(:last-child)::after {
     content: "";
     position: absolute;
@@ -8699,8 +9394,34 @@ input:checked + .slider:before {
   }
 
   #sidebar-view-settings-home .settings-template-row-title {
-    font-size: 15px !important;
+    font-size: 17px !important;
+    line-height: 22px !important;
     font-weight: 400 !important;
+  }
+
+  #sidebar-view-settings-home .settings-template-row-subtitle {
+    font-size: 13px !important;
+    line-height: 18px !important;
+    font-weight: 400 !important;
+    color: #8e8e93 !important;
+    margin-top: 2px !important;
+  }
+
+  #sidebar-view-settings-home .settings-template-row-value {
+    font-size: 16px !important;
+    line-height: 22px !important;
+    font-weight: 400 !important;
+    color: #8e8e93 !important;
+  }
+
+  #sidebar-view-settings-home .settings-template-chevron {
+    width: 18px !important;
+    height: 18px !important;
+    color: #c7c7cc !important;
+  }
+
+  [data-theme="dark"] #sidebar-view-settings-home .settings-template-chevron {
+    color: #545458 !important;
   }
 
   /* Telegram iOS 26 Vivid Squircle Icon Badges */
@@ -8720,8 +9441,8 @@ input:checked + .slider:before {
   #sidebar-view-settings-home .settings-template-menu .settings-template-row-icon svg,
   #sidebar-view-settings-home .settings-template-danger .settings-template-row-icon svg,
   #sidebar-view-settings-home .settings-template-account .settings-template-row-icon svg {
-    width: 16px !important;
-    height: 16px !important;
+    width: 17px !important;
+    height: 17px !important;
     color: #ffffff !important;
   }
 

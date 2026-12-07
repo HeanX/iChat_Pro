@@ -5,28 +5,28 @@
 <header class="select-none flex-shrink-0 z-10 w-full" style="background: transparent; padding: 14px 22px 8px; display: flex; align-items: flex-start; justify-content: center; position: relative; box-sizing: border-box;">
   <div class="chat-header-bubble" style="width: 100%; max-width: 100%;">
     <div class="chat-header-main">
-      <a href="{% url 'index' %}" class="p-1.5 rounded-full hover:bg-bgSearch text-textMain transition-all focus:outline-none" title="Back to Chat" data-i18n-title="back_to_sidebar">
+      <a href="{% url 'index' %}" class="p-2 rounded-full hover:bg-bgSearch text-textMain transition-all focus:outline-none inline-flex items-center justify-center" title="Back to Chat" data-i18n-title="back_to_sidebar">
         <i data-lucide="arrow-left" class="w-5 h-5"></i>
       </a>
-      <div class="leading-tight">
-        <h1 class="text-sm font-bold text-textMain" data-i18n="menu_contacts">Contacts</h1>
-        <p class="text-[10px] text-textSecondary" data-i18n="contacts_subtitle">Manage friend requests and private-chat contacts</p>
+      <div class="leading-tight min-w-0">
+        <h1 class="text-[16px] font-bold text-textMain truncate" data-i18n="menu_contacts">Contacts</h1>
+        <p class="text-[13px] text-textSecondary truncate" data-i18n="contacts_subtitle">Manage friend requests and private-chat contacts</p>
       </div>
+    </div>
+    <div class="flex items-center gap-2 flex-shrink-0 pr-1">
+      <span class="contacts-section-count">{{ contacts|length }}</span>
     </div>
   </div>
 </header>
 
 <!-- Scrollable Content Area -->
-<div class="flex-1 overflow-y-auto custom-scrollbar px-4 sm:px-6 pb-6 pt-2">
-  <div class="max-w-2xl mx-auto p-4 sm:p-6 standalone-content-card backdrop-blur-md rounded-custom-lg shadow-lg text-textMain space-y-8">
+<div class="flex-1 overflow-y-auto custom-scrollbar px-4 sm:px-6 pb-8 pt-2">
+  <div class="contacts-sp-shell text-textMain">
 
     {% if messages %}
     <div class="space-y-2">
       {% for message in messages %}
-      <div class="p-3 rounded-custom-md text-sm font-medium
-        {% if message.tags == 'error' %}bg-red-50 border border-red-200 text-red-700 dark:bg-red-950/20 dark:border-red-900/50 dark:text-red-400
-        {% elif message.tags == 'success' %}bg-green-50 border border-green-200 text-green-700 dark:bg-green-950/20 dark:border-green-900/50 dark:text-green-400
-        {% else %}bg-blue-50 border border-blue-200 text-blue-700 dark:bg-blue-950/20 dark:border-blue-900/50 dark:text-blue-400{% endif %}">
+      <div class="contacts-alert {% if message.tags == 'error' %}contacts-alert-error{% elif message.tags == 'success' %}contacts-alert-success{% else %}contacts-alert-info{% endif %}">
         {{ message }}
       </div>
       {% endfor %}
@@ -35,58 +35,61 @@
 
     <!-- Add Contact -->
     <section>
-      <h2 id="contact-search-heading-sp" class="text-sm font-semibold text-textSecondary uppercase tracking-wide mb-3" data-i18n="add_contact">Add Contact</h2>
-      <form method="POST" action="{% url 'friend_request_send' %}" class="flex gap-3" autocomplete="off">
-        {% csrf_token %}
-        <input type="hidden" id="contact-search-user-id-sp" name="user_id">
-        <div class="flex-1 min-w-0 relative">
-          <input type="text" id="contact-search-input-sp" name="username"
-            placeholder="Search by username, nickname, or user ID..."
-            data-i18n-placeholder="search_by_username_id_placeholder"
-            aria-labelledby="contact-search-heading-sp"
-            data-search-url="{% url 'search_users' %}"
-            class="w-full px-4 py-2.5 rounded-custom-md border border-borderColor bg-bgSearch text-textMain placeholder-textSecondary/60 text-sm focus:outline-none focus:ring-2 focus:ring-brand-light dark:focus:ring-brand-dark transition-all">
-          <div id="sp-search-results-dropdown"
-            class="hidden absolute top-full left-0 right-0 mt-1 bg-bgSidebar border border-borderColor rounded-custom-md shadow-lg z-20 max-h-60 overflow-y-auto">
+      <h2 id="contact-search-heading-sp" class="contacts-sp-section-head" data-i18n="add_contact">Add Contact</h2>
+      <div class="contacts-sp-card p-4 sm:p-5">
+        <form method="POST" action="{% url 'friend_request_send' %}" class="flex items-center gap-3" autocomplete="off">
+          {% csrf_token %}
+          <input type="hidden" id="contact-search-user-id-sp" name="user_id">
+          <div class="flex-1 min-w-0 relative">
+            <input type="text" id="contact-search-input-sp" name="username"
+              placeholder="Search by username, nickname, or user ID..."
+              data-i18n-placeholder="search_by_username_id_placeholder"
+              aria-labelledby="contact-search-heading-sp"
+              data-search-url="{% url 'search_users' %}"
+              class="w-full h-11 px-4 rounded-full border border-borderColor bg-bgSearch text-textMain placeholder-textSecondary/70 text-[14px] focus:outline-none focus:ring-2 focus:ring-brand-light dark:focus:ring-brand-dark transition-all">
+            <div id="sp-search-results-dropdown"
+              class="contacts-search-dropdown hidden">
+            </div>
           </div>
-        </div>
-        <button type="submit" class="flex-none px-5 py-2.5 bg-brand-light dark:bg-brand-dark text-white text-sm font-semibold rounded-custom-md hover:opacity-90 transition-opacity flex items-center space-x-2">
-          <i data-lucide="user-plus" class="w-4 h-4"></i>
-          <span data-i18n="add_btn">Add</span>
-        </button>
-      </form>
+          <button type="submit" class="flex-none h-11 px-5 bg-brand-light dark:bg-brand-dark text-white text-[14px] font-semibold rounded-full hover:opacity-90 transition-opacity flex items-center gap-2 cursor-pointer">
+            <i data-lucide="user-plus" class="w-4 h-4"></i>
+            <span data-i18n="add_btn">Add</span>
+          </button>
+        </form>
+      </div>
     </section>
 
     <!-- Incoming Requests -->
     {% if incoming_requests %}
     <section>
-      <h2 class="text-sm font-semibold text-textSecondary uppercase tracking-wide mb-3">
-        <span data-i18n="incoming_requests">Incoming Requests</span> ({{ incoming_requests|length }})
-      </h2>
-      <div class="space-y-2">
+      <div class="contacts-sp-section-head">
+        <span data-i18n="incoming_requests">Incoming Requests</span>
+        <span class="contacts-section-count">{{ incoming_requests|length }}</span>
+      </div>
+      <div class="contacts-sp-card contacts-sp-card-list">
         {% for req in incoming_requests %}
-        <div class="flex flex-wrap items-center justify-between gap-3 p-4 bg-bgSidebar border border-borderColor rounded-custom-md">
-          <div class="flex min-w-0 items-center gap-3">
-            <div class="w-10 h-10 shrink-0 rounded-full bg-brand-light dark:bg-brand-dark text-white flex items-center justify-center font-bold text-sm overflow-hidden">
+        <div class="contacts-sp-row">
+          <div class="contacts-row-identity">
+            <div class="contacts-avatar">
               {% if req.sender.profile.avatar %}
                 <img src="{{ req.sender.profile.avatar.url }}?t={{ req.sender.profile.updated_at.timestamp|floatformat:0 }}" alt="{{ req.sender.username }}" class="w-full h-full object-cover">
               {% else %}
                 {{ req.sender.username|slice:":1"|upper }}
               {% endif %}
             </div>
-            <div class="min-w-0 break-words">
-              <p class="text-sm font-semibold">{{ req.sender.username }}</p>
-              <p class="text-xs text-textSecondary" data-i18n="wants_to_be_contact">Wants to be your contact</p>
+            <div class="contacts-row-copy">
+              <p class="contacts-row-name">{{ req.sender.username }}</p>
+              <p class="contacts-row-sub" data-i18n="wants_to_be_contact">Wants to be your contact</p>
             </div>
           </div>
-          <div class="flex items-center space-x-2">
+          <div class="contacts-row-actions">
             <form method="POST" action="{% url 'friend_request_accept' req.id %}">
               {% csrf_token %}
-              <button type="submit" class="px-3 py-1.5 bg-green-500 text-white text-xs font-semibold rounded-custom-md hover:bg-green-600 transition-colors" data-i18n="accept_btn">Accept</button>
+              <button type="submit" class="contacts-accept-btn" data-i18n="accept_btn">Accept</button>
             </form>
             <form method="POST" action="{% url 'friend_request_reject' req.id %}">
               {% csrf_token %}
-              <button type="submit" class="px-3 py-1.5 bg-red-500 text-white text-xs font-semibold rounded-custom-md hover:bg-red-600 transition-colors" data-i18n="reject_btn">Reject</button>
+              <button type="submit" class="contacts-reject-btn" data-i18n="reject_btn">Reject</button>
             </form>
           </div>
         </div>
@@ -98,23 +101,27 @@
     <!-- Sent Requests -->
     {% if outgoing_requests %}
     <section>
-      <h2 class="text-sm font-semibold text-textSecondary uppercase tracking-wide mb-3">
-        <span data-i18n="sent_requests">Sent Requests</span> ({{ outgoing_requests|length }})
-      </h2>
-      <div class="space-y-2">
+      <div class="contacts-sp-section-head">
+        <span data-i18n="sent_requests">Sent Requests</span>
+        <span class="contacts-section-count">{{ outgoing_requests|length }}</span>
+      </div>
+      <div class="contacts-sp-card contacts-sp-card-list">
         {% for req in outgoing_requests %}
-        <div class="flex items-center gap-3 p-4 bg-bgSidebar border border-borderColor rounded-custom-md opacity-70">
-          <div class="w-10 h-10 shrink-0 rounded-full bg-zinc-400 dark:bg-zinc-500 text-white flex items-center justify-center font-bold text-sm overflow-hidden">
-            {% if req.receiver.profile.avatar %}
-              <img src="{{ req.receiver.profile.avatar.url }}?t={{ req.receiver.profile.updated_at.timestamp|floatformat:0 }}" alt="{{ req.receiver.username }}" class="w-full h-full object-cover">
-            {% else %}
-              {{ req.receiver.username|slice:":1"|upper }}
-            {% endif %}
+        <div class="contacts-sp-row">
+          <div class="contacts-row-identity">
+            <div class="contacts-avatar contacts-avatar-muted">
+              {% if req.receiver.profile.avatar %}
+                <img src="{{ req.receiver.profile.avatar.url }}?t={{ req.receiver.profile.updated_at.timestamp|floatformat:0 }}" alt="{{ req.receiver.username }}" class="w-full h-full object-cover">
+              {% else %}
+                {{ req.receiver.username|slice:":1"|upper }}
+              {% endif %}
+            </div>
+            <div class="contacts-row-copy">
+              <p class="contacts-row-name">{{ req.receiver.username }}</p>
+              <p class="contacts-row-sub" data-i18n="request_pending">Request pending...</p>
+            </div>
           </div>
-          <div class="min-w-0 break-words">
-            <p class="text-sm font-semibold">{{ req.receiver.username }}</p>
-            <p class="text-xs text-textSecondary" data-i18n="request_pending">Request pending...</p>
-          </div>
+          <span class="contacts-pending-pill" data-i18n="badge_requested">Requested</span>
         </div>
         {% endfor %}
       </div>
@@ -123,51 +130,57 @@
 
     <!-- My Contacts -->
     <section>
-      <h2 class="text-sm font-semibold text-textSecondary uppercase tracking-wide mb-3">
-        <span data-i18n="my_contacts">My Contacts</span> ({{ contacts|length }})
-      </h2>
-      {% if contacts %}
-      <div class="space-y-2">
-        {% for entry in contacts %}
-        <div class="flex flex-wrap items-center justify-between gap-3 p-4 bg-bgSidebar border border-borderColor rounded-custom-md">
-          {% if entry.user == request.user %}{% with other=entry.contact %}
-          <div class="flex min-w-0 items-center gap-3">
-            <div class="w-10 h-10 shrink-0 rounded-full bg-brand-light dark:bg-brand-dark text-white flex items-center justify-center font-bold text-sm overflow-hidden">
-              {% if other.profile.avatar %}<img src="{{ other.profile.avatar.url }}?t={{ other.profile.updated_at.timestamp|floatformat:0 }}" alt="{{ other.username }}" class="w-full h-full object-cover">{% else %}{{ other.username|slice:":1"|upper }}{% endif %}
+      <div class="contacts-sp-section-head">
+        <span data-i18n="my_contacts">My Contacts</span>
+        <span class="contacts-section-count">{{ contacts|length }}</span>
+      </div>
+      <div class="contacts-sp-card contacts-sp-card-list">
+        {% if contacts %}
+          {% for entry in contacts %}
+          <div class="contacts-sp-row">
+            {% if entry.user == request.user %}{% with other=entry.contact %}
+            <div class="contacts-row-identity">
+              <div class="contacts-avatar">
+                {% if other.profile.avatar %}<img src="{{ other.profile.avatar.url }}?t={{ other.profile.updated_at.timestamp|floatformat:0 }}" alt="{{ other.username }}" class="w-full h-full object-cover">{% else %}{{ other.username|slice:":1"|upper }}{% endif %}
+              </div>
+              <div class="contacts-row-copy">
+                <p class="contacts-row-name">{{ other.username }}</p>
+                <p class="contacts-row-sub"><span data-i18n="contact_since">Contact since</span> {{ entry.created_at|date:"M d, Y" }}</p>
+              </div>
             </div>
-            <div class="min-w-0 break-words">
-              <p class="text-sm font-semibold">{{ other.username }}</p>
-              <p class="text-xs text-textSecondary"><span data-i18n="contact_since">Contact since</span> {{ entry.created_at|date:"M d, Y" }}</p>
+            {% endwith %}{% else %}{% with other=entry.user %}
+            <div class="contacts-row-identity">
+              <div class="contacts-avatar">
+                {% if other.profile.avatar %}<img src="{{ other.profile.avatar.url }}?t={{ other.profile.updated_at.timestamp|floatformat:0 }}" alt="{{ other.username }}" class="w-full h-full object-cover">{% else %}{{ other.username|slice:":1"|upper }}{% endif %}
+              </div>
+              <div class="contacts-row-copy">
+                <p class="contacts-row-name">{{ other.username }}</p>
+                <p class="contacts-row-sub"><span data-i18n="contact_since">Contact since</span> {{ entry.created_at|date:"M d, Y" }}</p>
+              </div>
+            </div>
+            {% endwith %}{% endif %}
+            <div class="contacts-row-actions">
+              <a href="{% url 'contact_chat' entry.id %}" class="contacts-msg-btn">
+                <i data-lucide="message-circle" class="w-4 h-4"></i>
+                <span data-i18n="message_btn">Message</span>
+              </a>
+              <form method="POST" action="{% url 'contact_delete' entry.id %}">
+                {% csrf_token %}
+                <button type="submit" class="contacts-sp-remove-btn" data-i18n="remove_btn">Remove</button>
+              </form>
             </div>
           </div>
-          {% endwith %}{% else %}{% with other=entry.user %}
-          <div class="flex min-w-0 items-center gap-3">
-            <div class="w-10 h-10 shrink-0 rounded-full bg-brand-light dark:bg-brand-dark text-white flex items-center justify-center font-bold text-sm overflow-hidden">
-              {% if other.profile.avatar %}<img src="{{ other.profile.avatar.url }}?t={{ other.profile.updated_at.timestamp|floatformat:0 }}" alt="{{ other.username }}" class="w-full h-full object-cover">{% else %}{{ other.username|slice:":1"|upper }}{% endif %}
-            </div>
-            <div class="min-w-0 break-words">
-              <p class="text-sm font-semibold">{{ other.username }}</p>
-              <p class="text-xs text-textSecondary"><span data-i18n="contact_since">Contact since</span> {{ entry.created_at|date:"M d, Y" }}</p>
-            </div>
+          {% endfor %}
+        {% else %}
+        <div class="contacts-empty-state">
+          <div class="contacts-empty-icon" aria-hidden="true">
+            <i data-lucide="users" class="w-6 h-6"></i>
           </div>
-          {% endwith %}{% endif %}
-          <div class="flex items-center space-x-2">
-            <a href="{% url 'contact_chat' entry.id %}" class="px-3 py-1.5 bg-brand-light dark:bg-brand-dark text-white text-xs font-semibold rounded-custom-md hover:opacity-90 transition-colors" data-i18n="message_btn">Message</a>
-            <form method="POST" action="{% url 'contact_delete' entry.id %}">
-              {% csrf_token %}
-              <button type="submit" class="px-3 py-1.5 border border-red-300 dark:border-red-700 text-red-600 dark:text-red-400 text-xs font-semibold rounded-custom-md hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors" data-i18n="remove_btn">Remove</button>
-            </form>
-          </div>
+          <p class="contacts-empty-title" data-i18n="no_contacts_yet">No contacts yet.</p>
+          <p class="contacts-empty-desc" data-i18n="no_contacts_yet_desc">Search for a username above to add someone.</p>
         </div>
-        {% endfor %}
+        {% endif %}
       </div>
-      {% else %}
-      <div class="p-8 text-center bg-bgSidebar border border-borderColor rounded-custom-md">
-        <i data-lucide="users" class="w-10 h-10 text-textSecondary mx-auto mb-3 opacity-40"></i>
-        <p class="text-sm text-textSecondary" data-i18n="no_contacts_yet">No contacts yet.</p>
-        <p class="text-xs text-textSecondary mt-1" data-i18n="no_contacts_yet_desc">Search for a username above to add someone.</p>
-      </div>
-      {% endif %}
     </section>
   </div>
 </div>
@@ -209,7 +222,11 @@
         } catch {
           if (controller.signal.aborted) return;
           const { search_failed } = getLabels();
-          dropdown.innerHTML = `<div class="p-3 text-xs text-red-500 text-center">${search_failed || 'Search failed'}</div>`;
+          dropdown.textContent = '';
+          const errEl = document.createElement('div');
+          errEl.className = 'p-3 text-[13px] text-red-500 text-center';
+          errEl.textContent = search_failed || 'Search failed';
+          dropdown.appendChild(errEl);
           dropdown.classList.remove('hidden');
         }
       }, 250);
@@ -217,26 +234,72 @@
 
     function renderResults(results) {
       const t = getLabels();
+      dropdown.textContent = '';
       if (!results?.length) {
-        dropdown.innerHTML = `<div class="p-3 text-xs text-textSecondary text-center">${t.no_users_found || 'No users found'}</div>`;
+        const emptyEl = document.createElement('div');
+        emptyEl.className = 'p-3 text-[13px] text-textSecondary text-center';
+        emptyEl.textContent = t.no_users_found || 'No users found';
+        dropdown.appendChild(emptyEl);
         dropdown.classList.remove('hidden');
         return;
       }
 
-      const esc = v => String(v ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-      dropdown.innerHTML = results.map(r => {
-        let badge = '';
-        if (r.is_contact) badge = `<span class="text-[10px] px-2 py-0.5 rounded-full bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 font-medium">${t.badge_contact || 'Contact'}</span>`;
-        else if (r.has_pending_out) badge = `<span class="text-[10px] px-2 py-0.5 rounded-full bg-yellow-100 dark:bg-yellow-900/30 text-yellow-700 dark:text-yellow-400 font-medium">${t.badge_requested || 'Requested'}</span>`;
-        else if (r.has_pending_in) badge = `<span class="text-[10px] px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 font-medium">${t.badge_wants_to_add || 'Wants to add you'}</span>`;
-        const uname = esc(r.username), nick = esc(r.nickname), uid = esc(r.id);
-        const displayName = nick ? `${nick} (@${uname})` : uname;
-        const inner = r.avatar_url ? `<img src="${esc(r.avatar_url)}" alt="" class="w-full h-full object-cover rounded-full">` : uname.charAt(0).toUpperCase();
-        const bgStyle = r.avatar_url ? 'style="background-color:transparent;overflow:hidden"' : '';
-        return `<button type="button" class="w-full flex flex-wrap items-center justify-between gap-2 px-4 py-3 hover:bg-bgSearch transition-colors text-left" data-user-id="${uid}" data-username="${uname}">
-          <div class="flex min-w-0 items-center gap-3"><div class="w-8 h-8 shrink-0 rounded-full bg-brand-light dark:bg-brand-dark text-white flex items-center justify-center font-bold text-xs" ${bgStyle}>${inner}</div>
-          <div class="flex min-w-0 flex-col break-words"><span class="text-sm font-medium text-textMain">${displayName}</span><span class="text-[10px] text-textSecondary">ID: ${uid}</span></div></div>${badge}</button>`;
-      }).join('');
+      results.forEach(r => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'contacts-search-item';
+        btn.dataset.userId = String(r.id ?? '');
+        btn.dataset.username = String(r.username ?? '');
+
+        const left = document.createElement('div');
+        left.className = 'flex min-w-0 items-center gap-3';
+
+        const av = document.createElement('div');
+        av.className = 'w-9 h-9 shrink-0 rounded-full bg-brand-light dark:bg-brand-dark text-white flex items-center justify-center font-bold text-[13px] overflow-hidden';
+        if (r.avatar_url) {
+          av.style.backgroundColor = 'transparent';
+          const img = document.createElement('img');
+          img.src = String(r.avatar_url);
+          img.alt = '';
+          img.className = 'w-full h-full object-cover rounded-full';
+          av.appendChild(img);
+        } else {
+          av.textContent = String(r.username || '?').charAt(0).toUpperCase();
+        }
+        left.appendChild(av);
+
+        const copy = document.createElement('div');
+        copy.className = 'flex min-w-0 flex-col';
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'text-[14px] font-semibold text-textMain truncate';
+        nameSpan.textContent = r.nickname ? `${r.nickname} (@${r.username})` : String(r.username || '');
+        const idSpan = document.createElement('span');
+        idSpan.className = 'text-[12px] text-textSecondary';
+        idSpan.textContent = `ID: ${r.id}`;
+        copy.appendChild(nameSpan);
+        copy.appendChild(idSpan);
+        left.appendChild(copy);
+        btn.appendChild(left);
+
+        if (r.is_contact) {
+          const badge = document.createElement('span');
+          badge.className = 'text-[12px] px-2.5 py-0.5 rounded-full bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 flex-shrink-0';
+          badge.textContent = t.badge_contact || 'Contact';
+          btn.appendChild(badge);
+        } else if (r.has_pending_out) {
+          const badge = document.createElement('span');
+          badge.className = 'text-[12px] px-2.5 py-0.5 rounded-full bg-yellow-100 dark:bg-yellow-900/30 text-yellow-700 dark:text-yellow-400 flex-shrink-0';
+          badge.textContent = t.badge_requested || 'Requested';
+          btn.appendChild(badge);
+        } else if (r.has_pending_in) {
+          const badge = document.createElement('span');
+          badge.className = 'text-[12px] px-2.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 flex-shrink-0';
+          badge.textContent = t.badge_wants_to_add || 'Wants to add you';
+          btn.appendChild(badge);
+        }
+
+        dropdown.appendChild(btn);
+      });
       dropdown.classList.remove('hidden');
     }
 

@@ -218,65 +218,116 @@
   }
 
   /**
-   * Telegram iOS 26 inspired Dock glyphs: crisp balanced silhouettes matching
-   * native iOS Tab Bar proportions (filled monochrome outside, vibrant theme blue inside).
+   * Dual-state Dock glyphs matching D:\Code\ChristmasTree\src\components\LiquidDock.tsx:
+   * - Unselected (filled=false): crisp 23x23 outline (stroke-width 1.85) in calm slate
+   * - Active (filled=true): solid 23x23 theme accent silhouette with crisp white cutouts
    */
   function createDockGlyph(id, filled) {
     var svg = svgEl('svg', { viewBox: '0 0 24 24', class: 'mobile-dock-glyph', fill: 'none', 'aria-hidden': 'true' });
-    var color = filled ? 'var(--lg-dock-active)' : 'var(--lg-dock-idle)';
-    var cutout = 'var(--lg-dock-cutout)';
+    var color = 'currentColor';
 
     if (id === 'chat') {
-      // Telegram overlapping double speech bubbles
+      if (filled) {
+        svg.appendChild(svgEl('path', {
+          d: 'M20.4 11.4c0 4.25-3.76 7.7-8.4 7.7-1.28 0-2.5-.26-3.58-.73L3.7 19.9a.55.55 0 0 1-.7-.72l1.42-3.82A7.2 7.2 0 0 1 3.6 11.4c0-4.25 3.76-7.7 8.4-7.7s8.4 3.45 8.4 7.7z',
+          fill: color
+        }));
+        svg.appendChild(svgEl('path', {
+          d: 'M8.4 10.1h7.2M8.4 13.4h4.6',
+          stroke: '#ffffff',
+          'stroke-width': '1.85',
+          'stroke-linecap': 'round'
+        }));
+        return svg;
+      }
       svg.appendChild(svgEl('path', {
-        d: 'M15.4 7.6c3.2 0 5.8 2.1 5.8 4.8 0 1.2-.5 2.3-1.4 3.2.1.9.5 1.7 1.1 2.2-.9.1-1.9-.2-2.8-.7-.8.3-1.7.4-2.7.4-3.2 0-5.8-2.1-5.8-4.8s2.6-5.1 5.8-5.1z',
-        fill: color,
-        opacity: filled ? '0.86' : '0.78'
+        d: 'M20 11.4c0 4.1-3.6 7.4-8 7.4-1.2 0-2.4-.25-3.4-.7L4 19.6l1.35-3.65A6.9 6.9 0 0 1 4 11.4C4 7.3 7.6 4 12 4s8 3.3 8 7.4z',
+        stroke: color,
+        'stroke-width': '1.85',
+        'stroke-linejoin': 'round'
       }));
       svg.appendChild(svgEl('path', {
-        d: 'M9.6 4.4c-3.9 0-7 2.6-7 5.9 0 1.6.7 3 1.9 4-.2 1.2-.8 2.3-1.5 3 .9.1 2.4-.2 3.7-1.1.9.3 1.9.4 2.9.4 3.9 0 7-2.6 7-5.9s-3.1-6.3-7-6.3z',
-        fill: color,
-        stroke: cutout,
-        'stroke-width': '1.2',
-        'stroke-linejoin': 'round'
+        d: 'M8.6 10.2h6.8M8.6 13.4h4.4',
+        stroke: color,
+        'stroke-width': '1.75',
+        'stroke-linecap': 'round'
       }));
       return svg;
     }
 
     if (id === 'contacts') {
-      // Telegram iOS 26 circular badge contact icon
-      svg.appendChild(svgEl('circle', { cx: '12', cy: '12', r: '9.4', fill: color }));
-      svg.appendChild(svgEl('circle', { cx: '12', cy: '9.1', r: '3.1', fill: cutout }));
+      if (filled) {
+        svg.appendChild(svgEl('circle', { cx: '12', cy: '12', r: '9.4', fill: color }));
+        svg.appendChild(svgEl('circle', { cx: '12', cy: '9.1', r: '3', fill: '#ffffff' }));
+        svg.appendChild(svgEl('path', {
+          d: 'M6.6 18.2c1.1-2.5 3.1-3.9 5.4-3.9s4.3 1.4 5.4 3.9c-1.5 1.3-3.4 2-5.4 2s-3.9-.7-5.4-2z',
+          fill: '#ffffff'
+        }));
+        return svg;
+      }
+      svg.appendChild(svgEl('circle', { cx: '12', cy: '12', r: '9', stroke: color, 'stroke-width': '1.85' }));
+      svg.appendChild(svgEl('circle', { cx: '12', cy: '9.2', r: '2.7', stroke: color, 'stroke-width': '1.8' }));
       svg.appendChild(svgEl('path', {
-        d: 'M6.6 18.2c1.1-2.5 3.1-3.9 5.4-3.9s4.3 1.4 5.4 3.9c-1.5 1.3-3.4 2-5.4 2s-3.9-.7-5.4-2z',
-        fill: cutout
+        d: 'M7.2 18.2c.9-2.3 2.6-3.6 4.8-3.6s3.9 1.3 4.8 3.6',
+        stroke: color,
+        'stroke-width': '1.8',
+        'stroke-linecap': 'round'
       }));
       return svg;
     }
 
     if (id === 'groups') {
-      // Crisp filled overlapping group members silhouette
-      svg.appendChild(svgEl('circle', { cx: '16.5', cy: '9.1', r: '2.7', fill: color, opacity: '0.82' }));
+      if (filled) {
+        svg.appendChild(svgEl('circle', { cx: '16.4', cy: '8.9', r: '2.7', fill: color, opacity: '0.82' }));
+        svg.appendChild(svgEl('path', {
+          d: 'M15.3 13.5c2.8.2 5.1 1.9 5.4 4.7 0 .5-.4 1-.9 1h-3.6c.2-.6.3-1.2.3-1.8 0-1.5-.4-2.8-1.2-3.9z',
+          fill: color,
+          opacity: '0.82'
+        }));
+        svg.appendChild(svgEl('circle', { cx: '9.3', cy: '8.2', r: '3.5', fill: color }));
+        svg.appendChild(svgEl('path', {
+          d: 'M3.1 18.4c.3-3.3 3-5.3 6.2-5.3s5.9 2 6.2 5.3c0 .6-.4 1-1 1H4.1c-.6 0-1-.4-1-1z',
+          fill: color
+        }));
+        return svg;
+      }
+      svg.appendChild(svgEl('circle', { cx: '9.2', cy: '8.2', r: '3.1', stroke: color, 'stroke-width': '1.85' }));
       svg.appendChild(svgEl('path', {
-        d: 'M15.4 13.6c2.8.2 5.2 1.9 5.4 4.7 0 .5-.4 1-.9 1h-3.6c.2-.6.3-1.2.3-1.8 0-1.5-.4-2.8-1.2-3.9z',
-        fill: color,
-        opacity: '0.82'
+        d: 'M3.6 18.8c.4-3.1 2.7-4.9 5.6-4.9s5.2 1.8 5.6 4.9',
+        stroke: color,
+        'stroke-width': '1.85',
+        'stroke-linecap': 'round'
       }));
-      svg.appendChild(svgEl('circle', { cx: '9.4', cy: '8.3', r: '3.6', fill: color }));
       svg.appendChild(svgEl('path', {
-        d: 'M3.1 18.4c.3-3.3 3-5.3 6.3-5.3s6 2 6.3 5.3c0 .6-.4 1-1 1H4.1c-.6 0-1-.4-1-1z',
-        fill: color
+        d: 'M15.6 5.9a2.6 2.6 0 1 1 0 5',
+        stroke: color,
+        'stroke-width': '1.8',
+        'stroke-linecap': 'round'
+      }));
+      svg.appendChild(svgEl('path', {
+        d: 'M16.8 14.2c2.1.4 3.6 1.9 3.9 4.5',
+        stroke: color,
+        'stroke-width': '1.8',
+        'stroke-linecap': 'round'
       }));
       return svg;
     }
 
-    // settings-home — Telegram iOS 26 precision gear with clean spoke cutouts
+    // settings-home
+    var gearPath = 'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z';
+    if (filled) {
+      svg.appendChild(svgEl('path', { d: gearPath, fill: color }));
+      svg.appendChild(svgEl('circle', { cx: '12', cy: '12', r: '3.4', fill: '#ffffff' }));
+      return svg;
+    }
     svg.appendChild(svgEl('path', {
-      d: 'M10.5 2.4h3l.55 2.25c.58.18 1.13.42 1.64.72l1.98-1.15 2.12 2.12-1.15 1.98c.3.51.54 1.06.72 1.64l2.24.55v3l-2.24.55c-.18.58-.42 1.13-.72 1.64l1.15 1.98-2.12 2.12-1.98-1.15c-.51.3-1.06.54-1.64.72l-.55 2.23h-3l-.55-2.23c-.58-.18-1.13-.42-1.64-.72l-1.98 1.15-2.12-2.12 1.15-1.98c-.3-.51-.54-1.06-.72-1.64L2.4 13.5v-3l2.24-.55c.18-.58.42-1.13.72-1.64L4.21 6.33l2.12-2.12 1.98 1.15c.51-.3 1.06-.54 1.64-.72L10.5 2.4z',
-      fill: color
+      d: gearPath,
+      stroke: color,
+      'stroke-width': '1.85',
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round'
     }));
-    svg.appendChild(svgEl('circle', { cx: '12', cy: '12', r: '4.6', fill: cutout }));
-    svg.appendChild(svgEl('circle', { cx: '12', cy: '12', r: '2.2', fill: color }));
+    svg.appendChild(svgEl('circle', { cx: '12', cy: '12', r: '3', stroke: color, 'stroke-width': '1.85' }));
     return svg;
   }
 
@@ -353,6 +404,7 @@
     trackEl.appendChild(a11yLayer);
 
     var labelNodes = { outside: {}, inside: {} };
+    var outsideCells = [];
     var badgeNodes = [];
     var a11yButtons = [];
 
@@ -361,12 +413,23 @@
       row.className = 'mobile-dock-row';
       items.forEach(function (item) {
         var cell = document.createElement('div');
-        cell.className = 'mobile-dock-cell';
+        cell.className = 'mobile-dock-cell' + (filled ? ' is-inside-active' : '');
         cell.dataset.dockId = item.id;
 
         var iconWrap = document.createElement('span');
         iconWrap.className = 'mobile-dock-icon-wrap';
-        iconWrap.appendChild(createDockGlyph(item.id, filled));
+        if (filled) {
+          iconWrap.appendChild(createDockGlyph(item.id, true));
+        } else {
+          var outlineSpan = document.createElement('span');
+          outlineSpan.className = 'mobile-dock-glyph-outline';
+          outlineSpan.appendChild(createDockGlyph(item.id, false));
+          var filledSpan = document.createElement('span');
+          filledSpan.className = 'mobile-dock-glyph-filled';
+          filledSpan.appendChild(createDockGlyph(item.id, true));
+          iconWrap.appendChild(outlineSpan);
+          iconWrap.appendChild(filledSpan);
+        }
 
         if (item.id === 'chat') {
           var badge = document.createElement('span');
@@ -383,6 +446,7 @@
 
         cell.appendChild(iconWrap);
         cell.appendChild(label);
+        if (!filled) outsideCells.push(cell);
         row.appendChild(cell);
       });
       return row;
@@ -439,14 +503,14 @@
       if (key === opticsAppliedKey) return;
       opticsAppliedKey = key;
 
-      // Balanced FlClash circular bevel refraction: crisp glass bend strictly along
-      // the 16px outer rim while keeping the interior silky frosted with zero ghosting.
+      // Exact FlClash / ChristmasTree LiquidGlassStyle.pill parameters
+      // (bevel=20, refraction=60, blur=7.5 haze mixed 62/38 with sharp edge refraction)
       var maps = generateLiquidGlassMaps({
         width: w,
         height: h,
         radius: h * 0.5,
-        bevel: 16,
-        refraction: 30,
+        bevel: 20,
+        refraction: 60,
         dispersion: 0
       });
       if (!maps || !maps.mapUrl) return;
@@ -481,7 +545,7 @@
       }));
       filter.appendChild(svgEl('feGaussianBlur', {
         in: 'SourceGraphic',
-        stdDeviation: '10',
+        stdDeviation: '7.5',
         edgeMode: 'duplicate',
         result: 'hazeSrc'
       }));
@@ -498,14 +562,14 @@
         in2: 'sharpRefract',
         operator: 'arithmetic',
         k1: '0',
-        k2: '0.78',
-        k3: '0.22',
+        k2: '0.62',
+        k3: '0.38',
         k4: '0'
       }));
       defs.appendChild(filter);
 
       // Apply inline on `_DockSurface` so CSS minifiers never strip url(#...)
-      surfaceEl.style.backdropFilter = 'url(#lg-dock-refract-live) saturate(195%) brightness(1.03)';
+      surfaceEl.style.backdropFilter = 'url(#lg-dock-refract-live) saturate(210%) brightness(1.04)';
       if (maps.rimUrl) {
         rimImg.src = maps.rimUrl;
         rimImg.style.display = 'block';
@@ -517,6 +581,46 @@
       var trackH = trackSize.height;
       var cellW = trackW / count;
       var clampedLift = clamp(phys.lift, 0, 1);
+      var activeIdx = clamp(Math.round(phys.targetPos), 0, count - 1);
+
+      // Resting fast-path: zero clip-path / zero transform on text layers so
+      // Chromium renders 12px CJK Dock labels with native crisp ClearType AA.
+      var isResting =
+        !phys.dragging &&
+        !phys.pointerDown &&
+        phys.rafId === 0 &&
+        clampedLift < 0.004 &&
+        Math.abs(phys.pos - activeIdx) < 0.004 &&
+        Math.abs(phys.jelly) < 0.002 &&
+        Math.abs(phys.barPull) < 0.05;
+
+      if (isResting) {
+        barEl.style.transform = '';
+        platterEl.style.width = Math.round(cellW) + 'px';
+        platterEl.style.height = Math.round(trackH) + 'px';
+        platterEl.style.left = Math.round(activeIdx * cellW) + 'px';
+        platterEl.style.transform = '';
+        platterEl.style.opacity = '1';
+
+        lensEl.style.opacity = '0';
+        lensEl.style.transform = '';
+
+        outsideLayer.style.clipPath = '';
+        insideClip.style.display = 'none';
+        insideClip.style.clipPath = '';
+        insideRowWrap.style.transform = '';
+
+        outsideCells.forEach(function (cell, idx) {
+          cell.classList.toggle('is-resting-active', idx === activeIdx);
+        });
+        return;
+      }
+
+      outsideCells.forEach(function (cell) {
+        cell.classList.remove('is-resting-active');
+      });
+      insideClip.style.display = '';
+
       var growth = 8 * clampedLift;
       var lensW = (cellW + growth * 2) * (1 + phys.jelly);
       var lensH = (trackH + growth * 2) * (1 - phys.jelly * 0.42);
@@ -543,11 +647,13 @@
           ? 'translate3d(' + tx.toFixed(2) + 'px, ' + ty.toFixed(2) + 'px, 0) scale(' + scaleX.toFixed(4) + ', ' + scaleY.toFixed(4) + ')'
           : 'translate3d(' + Math.round(tx) + 'px, 0, 0)';
 
+      platterEl.style.left = '0px';
       platterEl.style.width = cellW.toFixed(2) + 'px';
       platterEl.style.height = trackH.toFixed(2) + 'px';
       platterEl.style.transform = pillTransform;
       platterEl.style.opacity = Math.max(0, 1 - clampedLift).toFixed(3);
 
+      lensEl.style.left = '0px';
       lensEl.style.width = cellW.toFixed(2) + 'px';
       lensEl.style.height = trackH.toFixed(2) + 'px';
       if (clampedLift > 0.02) {
@@ -798,6 +904,8 @@
           phys.targetPos = idx;
           phys.liftVel = Math.max(phys.liftVel, 4.2);
           ensureLoop();
+        } else if (!phys.dragging && phys.rafId === 0) {
+          applyFrame();
         }
         a11yButtons.forEach(function (b, i) {
           if (i === idx) b.setAttribute('aria-current', 'page');

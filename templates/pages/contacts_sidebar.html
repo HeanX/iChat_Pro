@@ -1,15 +1,11 @@
-{# contacts_sidebar.html — sidebar-embedded contacts view for Phase 2 #}
-{# Uses the same Django context as the full contacts page #}
-<div class="divide-y divide-borderColor/60">
+{# contacts_sidebar.html — unified sidebar & mobile contacts view #}
+<div class="contacts-sidebar-shell">
   <!-- Messages -->
   <div id="contacts-messages-container">
     {% if messages %}
-    <div class="px-4 pt-4 space-y-2">
+    <div class="space-y-2">
       {% for message in messages %}
-      <div class="p-3 rounded-custom-md text-sm font-medium
-        {% if message.tags == 'error' %}bg-red-50 border border-red-200 text-red-700 dark:bg-red-950/20 dark:border-red-900/50 dark:text-red-400
-        {% elif message.tags == 'success' %}bg-green-50 border border-green-200 text-green-700 dark:bg-green-950/20 dark:border-green-900/50 dark:text-green-400
-        {% else %}bg-blue-50 border border-blue-200 text-blue-700 dark:bg-blue-950/20 dark:border-blue-900/50 dark:text-blue-400{% endif %}">
+      <div class="contacts-alert {% if message.tags == 'error' %}contacts-alert-error{% elif message.tags == 'success' %}contacts-alert-success{% else %}contacts-alert-info{% endif %}">
         {{ message }}
       </div>
       {% endfor %}
@@ -18,46 +14,65 @@
   </div>
 
   <!-- Add Contact Section -->
-  <div class="px-4 py-4">
-    <h3 class="text-xs font-semibold text-textSecondary uppercase tracking-wide mb-3" data-i18n="add_contact">Add Contact</h3>
-    <div class="relative">
-      <form method="POST" action="{% url 'friend_request_send' %}" class="flex space-x-2" autocomplete="off">
-        {% csrf_token %}
-        <input type="text" name="username" id="contact-search-input"
-          class="flex-1 bg-bgSearch border border-borderColor rounded-custom-md px-3 py-2 text-sm text-textMain placeholder-textSecondary focus:outline-none focus:ring-1 focus:ring-brand-light"
-          placeholder="Search by username..."
-          data-i18n-placeholder="search_by_username_placeholder"
-          autocomplete="off"
-          data-ichat-oninput="liveSearchContacts()">
-        <button type="submit" class="px-4 py-2 bg-brand-light dark:bg-brand-dark text-white text-sm font-semibold rounded-custom-md hover:opacity-90 transition-opacity" data-i18n="add_btn">
-          Add
-        </button>
-      </form>
-      <div id="search-results-dropdown" class="hidden absolute left-0 right-0 mt-1 bg-bgSidebar border border-borderColor rounded-custom-md shadow-lg z-10 max-h-48 overflow-y-auto"></div>
+  <div class="contacts-section-block" data-contacts-add-section="1">
+    <div class="contacts-section-header">
+      <span data-i18n="add_contact">Add Contact</span>
+    </div>
+    <div class="contacts-card contacts-add-card">
+      <div class="relative">
+        <form method="POST" action="{% url 'friend_request_send' %}" class="contacts-add-form" autocomplete="off">
+          {% csrf_token %}
+          <div class="contacts-add-input-wrap">
+            <span class="contacts-add-input-icon" aria-hidden="true">
+              <i data-lucide="user-plus" class="w-4 h-4"></i>
+            </span>
+            <input type="text" name="username" id="contact-search-input"
+              class="contacts-add-input"
+              placeholder="Search by username..."
+              data-i18n-placeholder="search_by_username_placeholder"
+              autocomplete="off"
+              data-ichat-oninput="liveSearchContacts()">
+          </div>
+          <button type="submit" class="contacts-add-btn" data-i18n="add_btn">
+            Add
+          </button>
+        </form>
+        <div id="search-results-dropdown" class="contacts-search-dropdown hidden"></div>
+      </div>
     </div>
   </div>
 
   <!-- Incoming Requests -->
   {% if incoming_requests %}
-  <div class="px-4 py-4">
-    <h3 class="text-xs font-semibold text-textSecondary uppercase tracking-wide mb-3">
-      <span data-i18n="incoming_requests">Incoming Requests</span> ({{ incoming_requests|length }})
-    </h3>
-    <div class="space-y-2">
+  <div class="contacts-section-block">
+    <div class="contacts-section-header">
+      <span data-i18n="incoming_requests">Incoming Requests</span>
+      <span class="contacts-section-count">{{ incoming_requests|length }}</span>
+    </div>
+    <div class="contacts-card contacts-card-list">
       {% for req in incoming_requests %}
-      <div class="flex items-center justify-between p-3 bg-bgSearch rounded-custom-md" data-contact-search="{{ req.sender.username }}">
-        <div>
-          <p class="text-sm font-semibold text-textMain">{{ req.sender.username }}</p>
-          <p class="text-[10px] text-textSecondary">{{ req.created_at|date:"M d" }}</p>
+      <div class="contacts-row" data-contact-search="{{ req.sender.username }}">
+        <div class="contacts-row-identity">
+          <div class="contacts-avatar">
+            {% if req.sender.profile.avatar %}
+              <img src="{{ req.sender.profile.avatar.url }}?t={{ req.sender.profile.updated_at.timestamp|floatformat:0 }}" alt="{{ req.sender.username }}" class="w-full h-full object-cover">
+            {% else %}
+              {{ req.sender.username|slice:":1"|upper }}
+            {% endif %}
+          </div>
+          <div class="contacts-row-copy">
+            <p class="contacts-row-name">{{ req.sender.username }}</p>
+            <p class="contacts-row-sub">{{ req.created_at|date:"M d" }}</p>
+          </div>
         </div>
-        <div class="flex space-x-2">
+        <div class="contacts-row-actions">
           <form method="POST" action="{% url 'friend_request_accept' req.id %}">
             {% csrf_token %}
-            <button class="px-3 py-1 text-xs font-semibold bg-brand-light dark:bg-brand-dark text-white rounded-custom-sm hover:opacity-90" data-i18n="accept_btn">Accept</button>
+            <button type="submit" class="contacts-accept-btn" data-i18n="accept_btn">Accept</button>
           </form>
           <form method="POST" action="{% url 'friend_request_reject' req.id %}">
             {% csrf_token %}
-            <button class="px-3 py-1 text-xs font-semibold border border-borderColor text-textSecondary rounded-custom-sm hover:bg-red-50 hover:text-red-600" data-i18n="reject_btn">Reject</button>
+            <button type="submit" class="contacts-reject-btn" data-i18n="reject_btn">Reject</button>
           </form>
         </div>
       </div>
@@ -68,17 +83,28 @@
 
   <!-- Outgoing Requests -->
   {% if outgoing_requests %}
-  <div class="px-4 py-4">
-    <h3 class="text-xs font-semibold text-textSecondary uppercase tracking-wide mb-3">
-      <span data-i18n="sent_requests">Sent Requests</span> ({{ outgoing_requests|length }})
-    </h3>
-    <div class="space-y-2">
+  <div class="contacts-section-block">
+    <div class="contacts-section-header">
+      <span data-i18n="sent_requests">Sent Requests</span>
+      <span class="contacts-section-count">{{ outgoing_requests|length }}</span>
+    </div>
+    <div class="contacts-card contacts-card-list">
       {% for req in outgoing_requests %}
-      <div class="flex items-center justify-between p-3 bg-bgSearch rounded-custom-md" data-contact-search="{{ req.receiver.username }}">
-        <div>
-          <p class="text-sm font-semibold text-textMain">{{ req.receiver.username }}</p>
-          <p class="text-[10px] text-textSecondary" data-i18n="request_pending">Pending</p>
+      <div class="contacts-row" data-contact-search="{{ req.receiver.username }}">
+        <div class="contacts-row-identity">
+          <div class="contacts-avatar contacts-avatar-muted">
+            {% if req.receiver.profile.avatar %}
+              <img src="{{ req.receiver.profile.avatar.url }}?t={{ req.receiver.profile.updated_at.timestamp|floatformat:0 }}" alt="{{ req.receiver.username }}" class="w-full h-full object-cover">
+            {% else %}
+              {{ req.receiver.username|slice:":1"|upper }}
+            {% endif %}
+          </div>
+          <div class="contacts-row-copy">
+            <p class="contacts-row-name">{{ req.receiver.username }}</p>
+            <p class="contacts-row-sub" data-i18n="request_pending">Pending</p>
+          </div>
         </div>
+        <span class="contacts-pending-pill" data-i18n="badge_requested">Requested</span>
       </div>
       {% endfor %}
     </div>
@@ -86,76 +112,85 @@
   {% endif %}
 
   <!-- Contact List -->
-  <div class="px-4 py-4">
-    <h3 class="text-xs font-semibold text-textSecondary uppercase tracking-wide mb-3">
-      <span data-i18n="my_contacts">My Contacts</span> ({{ contacts|length }})
-    </h3>
-    {% if contacts %}
-    <div class="space-y-2">
-      {% for entry in contacts %}
-      <div class="flex items-center justify-between p-3 bg-bgSearch rounded-custom-md" data-contact-search="{% if entry.user == request.user %}{{ entry.contact.username }}{% else %}{{ entry.user.username }}{% endif %}">
-        {% if entry.user == request.user %}
-          {% with peer=entry.contact %}
-        <div class="flex items-center space-x-3 flex-1 min-w-0">
-          <div class="w-10 h-10 rounded-full bg-brand-light dark:bg-brand-dark text-white flex items-center justify-center font-bold text-sm flex-shrink-0 avatar-clickable overflow-hidden"{% if peer %} data-user-id="{{ peer.id }}"{% endif %} style="cursor:pointer">
-            {% if peer.profile.avatar %}
-              <img src="{{ peer.profile.avatar.url }}?t={{ peer.profile.updated_at.timestamp|floatformat:0 }}" alt="{{ peer.username }}" class="w-full h-full object-cover">
-            {% else %}
-              {{ peer.username|slice:":1"|upper }}
-            {% endif %}
-          </div>
-          <div class="min-w-0">
-            <p class="text-sm font-semibold text-textMain">{{ peer.username }}</p>
-            <p class="text-[10px] text-textSecondary"><span data-i18n="contact_since">Contact since</span> {{ entry.created_at|date:"M d, Y" }}</p>
-          </div>
-        </div>
-          {% endwith %}
-        {% else %}
-          {% with peer=entry.user %}
-        <div class="flex items-center space-x-3 flex-1 min-w-0">
-          <div class="w-10 h-10 rounded-full bg-brand-light dark:bg-brand-dark text-white flex items-center justify-center font-bold text-sm flex-shrink-0 avatar-clickable overflow-hidden"{% if peer %} data-user-id="{{ peer.id }}"{% endif %} style="cursor:pointer">
-            {% if peer.profile.avatar %}
-              <img src="{{ peer.profile.avatar.url }}?t={{ peer.profile.updated_at.timestamp|floatformat:0 }}" alt="{{ peer.username }}" class="w-full h-full object-cover">
-            {% else %}
-              {{ peer.username|slice:":1"|upper }}
-            {% endif %}
-          </div>
-          <div class="min-w-0">
-            <p class="text-sm font-semibold text-textMain">{{ peer.username }}</p>
-            <p class="text-[10px] text-textSecondary"><span data-i18n="contact_since">Contact since</span> {{ entry.created_at|date:"M d, Y" }}</p>
-          </div>
-        </div>
-          {% endwith %}
-        {% endif %}
-        <div class="flex space-x-2">
-          <a href="{% url 'contact_chat' entry.id %}" class="px-3 py-1 text-xs font-semibold bg-brand-light dark:bg-brand-dark text-white rounded-custom-sm hover:opacity-90" data-i18n="message_btn">
-            Message
-          </a>
-          <form method="POST" action="{% url 'contact_delete' entry.id %}">
-            {% csrf_token %}
-            <button class="px-3 py-1 text-xs font-semibold border border-borderColor text-red-500 rounded-custom-sm hover:bg-red-50" data-i18n="remove_btn">Remove</button>
-          </form>
-        </div>
-      </div>
-      {% endfor %}
+  <div class="contacts-section-block">
+    <div class="contacts-section-header">
+      <span data-i18n="my_contacts">My Contacts</span>
+      <span class="contacts-section-count">{{ contacts|length }}</span>
     </div>
-    {% else %}
-    <p class="text-sm text-textSecondary text-center py-4">
-      <span data-i18n="no_contacts_yet">No contacts yet.</span>
-      <span data-i18n="no_contacts_yet_desc">Search for users above to add them.</span>
-    </p>
-    {% endif %}
+    <div class="contacts-card contacts-card-list">
+      {% if contacts %}
+        {% for entry in contacts %}
+        <div class="contacts-row" data-contact-search="{% if entry.user == request.user %}{{ entry.contact.username }}{% else %}{{ entry.user.username }}{% endif %}">
+          {% if entry.user == request.user %}
+            {% with peer=entry.contact %}
+          <div class="contacts-row-identity">
+            <div class="contacts-avatar avatar-clickable"{% if peer %} data-user-id="{{ peer.id }}"{% endif %}>
+              {% if peer.profile.avatar %}
+                <img src="{{ peer.profile.avatar.url }}?t={{ peer.profile.updated_at.timestamp|floatformat:0 }}" alt="{{ peer.username }}" class="w-full h-full object-cover">
+              {% else %}
+                {{ peer.username|slice:":1"|upper }}
+              {% endif %}
+            </div>
+            <div class="contacts-row-copy">
+              <p class="contacts-row-name">{{ peer.username }}</p>
+              <p class="contacts-row-sub"><span data-i18n="contact_since">Contact since</span> {{ entry.created_at|date:"M d, Y" }}</p>
+            </div>
+          </div>
+            {% endwith %}
+          {% else %}
+            {% with peer=entry.user %}
+          <div class="contacts-row-identity">
+            <div class="contacts-avatar avatar-clickable"{% if peer %} data-user-id="{{ peer.id }}"{% endif %}>
+              {% if peer.profile.avatar %}
+                <img src="{{ peer.profile.avatar.url }}?t={{ peer.profile.updated_at.timestamp|floatformat:0 }}" alt="{{ peer.username }}" class="w-full h-full object-cover">
+              {% else %}
+                {{ peer.username|slice:":1"|upper }}
+              {% endif %}
+            </div>
+            <div class="contacts-row-copy">
+              <p class="contacts-row-name">{{ peer.username }}</p>
+              <p class="contacts-row-sub"><span data-i18n="contact_since">Contact since</span> {{ entry.created_at|date:"M d, Y" }}</p>
+            </div>
+          </div>
+            {% endwith %}
+          {% endif %}
+          <div class="contacts-row-actions">
+            <a href="{% url 'contact_chat' entry.id %}" class="contacts-msg-btn">
+              <i data-lucide="message-circle" class="w-3.5 h-3.5"></i>
+              <span data-i18n="message_btn">Message</span>
+            </a>
+            <form method="POST" action="{% url 'contact_delete' entry.id %}">
+              {% csrf_token %}
+              <button type="submit" class="contacts-remove-icon-btn" title="Remove" data-i18n-title="remove_btn" aria-label="Remove">
+                <i data-lucide="user-minus" class="w-4 h-4"></i>
+              </button>
+            </form>
+          </div>
+        </div>
+        {% endfor %}
+      {% else %}
+      <div class="contacts-empty-state">
+        <div class="contacts-empty-icon" aria-hidden="true">
+          <i data-lucide="users" class="w-6 h-6"></i>
+        </div>
+        <p class="contacts-empty-title" data-i18n="no_contacts_yet">No contacts yet.</p>
+        <p class="contacts-empty-desc" data-i18n="no_contacts_yet_desc">Search for users above to add them.</p>
+      </div>
+      {% endif %}
+    </div>
   </div>
 </div>
 
 <script nonce="{{ request.csp_nonce }}">
-  // Live search — reuses the same backend search endpoint
+  // Live search — reuses the same backend search endpoint with safe DOM rendering
   var _searchTimer = null;
   function liveSearchContacts() {
     clearTimeout(_searchTimer);
     _searchTimer = setTimeout(function() {
-      var q = document.getElementById('contact-search-input').value.trim();
+      var input = document.getElementById('contact-search-input');
       var dropdown = document.getElementById('search-results-dropdown');
+      if (!input || !dropdown) return;
+      var q = input.value.trim();
       if (!q || q.length < 1) {
         dropdown.classList.add('hidden');
         return;
@@ -163,32 +198,64 @@
       fetch('/contacts/search/?q=' + encodeURIComponent(q))
         .then(function(r) { return r.json(); })
         .then(function(data) {
-          dropdown.innerHTML = '';
-          const lang = localStorage.getItem('ichat_lang') || 'en';
-          const t = window.translations && window.translations[lang] ? window.translations[lang] : window.translations['en'];
+          dropdown.textContent = '';
+          var lang = localStorage.getItem('ichat_lang') || 'en';
+          var t = (window.translations && window.translations[lang]) || (window.translations && window.translations.en) || {};
           if (!data.results || data.results.length === 0) {
-            dropdown.innerHTML = '<p class="px-3 py-2 text-xs text-textSecondary">' + (t.no_users_found || 'No users found') + '</p>';
+            var empty = document.createElement('p');
+            empty.className = 'px-3 py-2.5 text-[13px] text-textSecondary text-center';
+            empty.textContent = t.no_users_found || 'No users found';
+            dropdown.appendChild(empty);
           } else {
             data.results.forEach(function(user) {
-              var el = document.createElement('div');
-              el.className = 'px-3 py-2 hover:bg-bgSearch cursor-pointer text-sm text-textMain flex items-center space-x-2';
-              el.innerHTML = '<span class="font-semibold">' + user.username + '</span>'
-                + (user.is_contact ? '<span class="text-[10px] text-green-500">(' + (t.badge_contact || 'Contact') + ')</span>' : '')
-                + (user.has_pending_out ? '<span class="text-[10px] text-textSecondary">(' + (t.badge_requested || 'Requested') + ')</span>' : '');
-              el.onclick = function() {
-                document.getElementById('contact-search-input').value = user.username;
+              var btn = document.createElement('button');
+              btn.type = 'button';
+              btn.className = 'contacts-search-item';
+
+              var left = document.createElement('div');
+              left.className = 'flex items-center gap-2.5 min-w-0';
+
+              var av = document.createElement('span');
+              av.className = 'w-8 h-8 rounded-full bg-brand-light dark:bg-brand-dark text-white text-[13px] font-bold flex items-center justify-center flex-shrink-0';
+              av.textContent = String(user.username || '?').charAt(0).toUpperCase();
+              left.appendChild(av);
+
+              var name = document.createElement('span');
+              name.className = 'text-[14px] font-semibold text-textMain truncate';
+              name.textContent = String(user.username || '');
+              left.appendChild(name);
+              btn.appendChild(left);
+
+              if (user.is_contact) {
+                var badge = document.createElement('span');
+                badge.className = 'text-[12px] px-2 py-0.5 rounded-full bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 flex-shrink-0';
+                badge.textContent = t.badge_contact || 'Contact';
+                btn.appendChild(badge);
+              } else if (user.has_pending_out) {
+                var pending = document.createElement('span');
+                pending.className = 'text-[12px] px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-textSecondary flex-shrink-0';
+                pending.textContent = t.badge_requested || 'Requested';
+                btn.appendChild(pending);
+              }
+
+              btn.addEventListener('click', function() {
+                input.value = String(user.username || '');
                 dropdown.classList.add('hidden');
-              };
-              dropdown.appendChild(el);
+              });
+              dropdown.appendChild(btn);
             });
           }
           dropdown.classList.remove('hidden');
+        })
+        .catch(function() {
+          dropdown.classList.add('hidden');
         });
     }, 300);
   }
   document.addEventListener('click', function(e) {
-    if (!e.target.closest('#search-results-dropdown') && !e.target.closest('#contact-search-input')) {
-      document.getElementById('search-results-dropdown').classList.add('hidden');
+    var dropdown = document.getElementById('search-results-dropdown');
+    if (dropdown && !e.target.closest('#search-results-dropdown') && !e.target.closest('#contact-search-input')) {
+      dropdown.classList.add('hidden');
     }
   });
 </script>

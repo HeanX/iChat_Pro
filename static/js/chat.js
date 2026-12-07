@@ -8084,8 +8084,26 @@ function setupEventListeners() {
       if (layout && !standalone) layout.classList.remove("chat-window-active");
       document.getElementById("sidebar-container").classList.remove("hidden", "w-full");
       document.getElementById("chat-window-container").classList.remove("w-full");
-      if (!activeChatId && !standalone) {
-        document.getElementById("chat-window-container").classList.add("hidden");
+      if (!standalone) {
+        const activeChatEl = document.getElementById("active-chat-window");
+        const aiWinEl = document.getElementById("ai-assistant-window");
+        const emptyStateEl = document.getElementById("empty-state-window");
+        if (activeChatId) {
+          document.getElementById("chat-window-container").classList.remove("hidden");
+          if (activeChatEl) activeChatEl.classList.remove("hidden");
+          if (aiWinEl) aiWinEl.classList.add("hidden");
+          if (emptyStateEl) emptyStateEl.classList.add("hidden");
+        } else if (activeSpecialChatId) {
+          document.getElementById("chat-window-container").classList.remove("hidden");
+          if (aiWinEl) aiWinEl.classList.remove("hidden");
+          if (activeChatEl) activeChatEl.classList.add("hidden");
+          if (emptyStateEl) emptyStateEl.classList.add("hidden");
+        } else {
+          document.getElementById("chat-window-container").classList.remove("hidden");
+          if (activeChatEl) activeChatEl.classList.add("hidden");
+          if (aiWinEl) aiWinEl.classList.add("hidden");
+          if (emptyStateEl) emptyStateEl.classList.remove("hidden");
+        }
       } else {
         document.getElementById("chat-window-container").classList.remove("hidden");
       }

@@ -20,6 +20,7 @@
   let backdropEl = null;
   let menuEl = null;
   let visible = false;
+  let lastShownAt = 0;
 
   function ensureDOM() {
     if (backdropEl && menuEl) return;
@@ -30,6 +31,7 @@
     backdropEl.addEventListener('click', hide);
     backdropEl.addEventListener('contextmenu', function (e) {
       e.preventDefault();
+      if (Date.now() - lastShownAt < 250) return;
       hide();
     });
     document.body.appendChild(backdropEl);
@@ -95,6 +97,7 @@
   function show(x, y, items) {
     if (!items || items.length === 0) return;
     ensureDOM();
+    lastShownAt = Date.now();
 
     // Build menu HTML
     let html = '';

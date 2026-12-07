@@ -8436,12 +8436,17 @@ input:checked + .slider:before {
   }
 
   /* ── Contacts & Groups Portrait Headers & M3 Grouped Cards ──────────── */
-  .mobile-contacts-header,
-  .mobile-groups-header {
+  #sidebar-view-contacts .mobile-contacts-header,
+  #sidebar-view-groups .mobile-groups-header {
     padding: 10px 14px !important;
     gap: 10px !important;
     border-bottom: 0 !important;
     background: var(--color-sidebar-bg) !important;
+  }
+
+  [data-theme="dark"] #sidebar-view-contacts .mobile-contacts-header,
+  [data-theme="dark"] #sidebar-view-groups .mobile-groups-header {
+    background: #181818 !important;
   }
 
   .mobile-contacts-header > :not([hidden]) ~ :not([hidden]),

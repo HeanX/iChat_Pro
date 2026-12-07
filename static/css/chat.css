@@ -8485,7 +8485,6 @@ input:checked + .slider:before {
   :root {
     --lg-dock-idle: #3c4a55;
     --lg-dock-active: #007aff;
-    --lg-dock-cutout: #ffffff;
     --lg-dock-platter-top: rgba(0, 122, 255, 0.13);
     --lg-dock-platter-bottom: rgba(0, 122, 255, 0.08);
     --lg-surface-glass: rgba(255, 255, 255, 0.78);
@@ -8501,7 +8500,6 @@ input:checked + .slider:before {
   [data-theme="dark"] {
     --lg-dock-idle: #9fb0bd;
     --lg-dock-active: #0a84ff;
-    --lg-dock-cutout: #1c1c1e;
     --lg-dock-platter-top: rgba(10, 132, 255, 0.20);
     --lg-dock-platter-bottom: rgba(10, 132, 255, 0.11);
     --lg-surface-glass: rgba(34, 34, 38, 0.78);
@@ -8798,6 +8796,7 @@ input:checked + .slider:before {
     color: inherit;
   }
 
+  /* Intentional user-requested match to ChristmasTree LiquidDock.tsx (`12px/15px font-bold` on active tab, rendered in native non-composited ClearType at rest) */
   .mobile-dock-cell.is-resting-active .mobile-dock-label,
   .mobile-dock-label.is-active {
     color: var(--lg-dock-active);
@@ -9177,7 +9176,10 @@ input:checked + .slider:before {
     gap: 18px;
   }
 
-  .contacts-card {
+  .contacts-card,
+  [data-theme="dark"] .contacts-card,
+  .contacts-sp-card,
+  [data-theme="dark"] .contacts-sp-card {
     background: var(--ios-card-bg);
     border: 0;
     border-radius: 24px;
@@ -9215,7 +9217,8 @@ input:checked + .slider:before {
     padding: 12px 16px;
   }
 
-  .contacts-row:not(:last-child)::after {
+  .contacts-row:not(:last-child)::after,
+  [data-theme="dark"] .contacts-row:not(:last-child)::after {
     left: 72px;
     background: var(--ios-separator);
   }

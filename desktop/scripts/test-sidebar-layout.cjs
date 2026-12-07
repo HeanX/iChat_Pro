@@ -116,12 +116,17 @@ function assertStationary(before, after) {
   assert.equal(after.view.y, before.view.y, 'the settings card must stay inside the viewport');
   assert.equal(after.settingsHeader.y, before.settingsHeader.y, 'settings header remains fixed');
 }
-function assertChatHeader(state) {
+function assertChatHeader(state, width) {
   assert.equal(state.outerScroll, 0, 'returning to chat must leave the sidebar shell at zero');
   assert.ok(state.chat.y >= 0 && state.chat.bottom <= state.sidebar.bottom, 'chat card is contained');
   assert.ok(state.menu.width >= 38 && state.menu.height >= 38, 'menu has a complete click target');
-  assert.ok(state.search.x - state.menu.right >= 8, 'menu and search must not overlap');
   assert.ok(state.search.right <= state.chatHeader.right, 'search must fit inside the header');
+  if (width < 768) {
+    assert.ok(state.search.y >= state.menu.bottom + 4, 'portrait search pill sits cleanly below nav row');
+    assert.ok(state.search.width >= state.chatHeader.width - 36, 'portrait search pill spans full header width');
+    return;
+  }
+  assert.ok(state.search.x - state.menu.right >= 8, 'menu and search must not overlap');
   assert.ok(Math.abs((state.menu.y + state.menu.height / 2) - (state.search.y + state.search.height / 2)) <= 1,
     'menu and search centers must align');
 }
@@ -293,7 +298,7 @@ async function assertLandscapeResponsive(width, height, theme) {
       assertStationary(before, await evaluate(snapshot));
       checks++;
       await evaluate(() => navigateSidebar('chat'));
-      assertChatHeader(await evaluate(snapshot));
+      assertChatHeader(await evaluate(snapshot), width);
       checks++;
       await assertWorkspaceStyles(theme);
       checks++;

@@ -2926,6 +2926,21 @@ function updateConnectionBadge(status) {
     badge.append(reload);
   }
   if (window.lucide) window.lucide.createIcons({ nodes: badge.querySelectorAll('[data-lucide]') });
+
+  // Portrait Telegram iOS behavior: reflect connecting/offline cleanly in the centered Chats title
+  const mobileTitle = document.getElementById('mobile-chat-title-text');
+  if (mobileTitle) {
+    if (status === 'connecting') {
+      mobileTitle.dataset.connectionOverride = '1';
+      mobileTitle.textContent = _t4('Connecting...', '连接中...', '連線中...', '接続中...');
+    } else if (status === 'disconnected') {
+      mobileTitle.dataset.connectionOverride = '1';
+      mobileTitle.textContent = _t4('Waiting for network...', '等待网络...', '等待網路...', 'ネットワーク待機中...');
+    } else {
+      delete mobileTitle.dataset.connectionOverride;
+      mobileTitle.textContent = _t4('Chats', '聊天', '聊天', 'チャット');
+    }
+  }
 }
 
 // ============================================================================

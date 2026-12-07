@@ -109,6 +109,11 @@
         </div>
       </div>
       
+      <!-- Portrait-only Centered Telegram iOS Nav Title -->
+      <div id="mobile-chat-title-bar" class="mobile-ios-nav-title md:hidden">
+        <span id="mobile-chat-title-text" data-i18n="chats_tab">聊天</span>
+      </div>
+
       <!-- Search Input Container -->
       <div class="sidebar-telegram-search relative flex-1">
         <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-textSecondary pointer-events-none">
@@ -187,9 +192,9 @@
       <button data-ichat-onclick="navigateSidebar('chat')" class="mobile-dock-top-back settings-home-icon-btn p-1.5 rounded-full hover:bg-bgSearch text-textMain transition-all" title="Back to Chats" data-i18n-title="back_to_sidebar">
         <i data-lucide="arrow-left" class="w-5 h-5"></i>
       </button>
-      <h2 class="text-lg font-bold text-textMain flex-1" data-i18n="settings">Settings</h2>
+      <h2 class="mobile-settings-desktop-title text-lg font-bold text-textMain flex-1" data-i18n="settings">Settings</h2>
       <div class="settings-home-actions flex items-center space-x-1 relative">
-        <button data-ichat-onclick="showQRCodeModal()" class="settings-home-icon-btn p-1.5 rounded-full hover:bg-bgSearch text-textMain transition-all" title="QR Code">
+        <button data-ichat-onclick="showQRCodeModal()" class="mobile-settings-qr-btn settings-home-icon-btn p-1.5 rounded-full hover:bg-bgSearch text-textMain transition-all" title="QR Code">
           <i data-lucide="qr-code" class="w-5 h-5"></i>
         </button>
         <button data-ichat-onclick="navigateSidebar('settings-profile')" class="settings-home-icon-btn p-1.5 rounded-full hover:bg-bgSearch text-textMain transition-all" title="Edit Profile" data-i18n-title="menu_profile">
@@ -233,7 +238,14 @@
       <button data-ichat-onclick="navigateSidebar('chat')" class="mobile-dock-top-back p-1.5 rounded-full hover:bg-bgSearch text-textMain transition-all" title="Back to Chats" data-i18n-title="back_to_sidebar">
         <i data-lucide="arrow-left" class="w-5 h-5"></i>
       </button>
-      <div class="relative flex-1">
+      <div class="mobile-ios-nav-row md:hidden">
+        <span class="mobile-ios-nav-spacer" aria-hidden="true"></span>
+        <span id="mobile-contacts-title-text" class="mobile-ios-nav-title-text" data-i18n="menu_contacts">联系人</span>
+        <button type="button" data-ichat-onclick="toggleContactsFab(event)" class="mobile-header-glass-btn lg-surface lg-rim-sheen lg-interactive" title="Add Contact" data-i18n-title="add_contact">
+          <i data-lucide="plus" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div class="mobile-search-wrap relative flex-1">
         <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-textSecondary pointer-events-none">
           <i data-lucide="search" class="w-4 h-4"></i>
         </span>
@@ -280,7 +292,14 @@
       <button data-ichat-onclick="navigateSidebar('chat')" class="mobile-dock-top-back p-1.5 rounded-full hover:bg-bgSearch text-textMain transition-all" title="Back to Chats" data-i18n-title="back_to_sidebar">
         <i data-lucide="arrow-left" class="w-5 h-5"></i>
       </button>
-      <div class="relative flex-1">
+      <div class="mobile-ios-nav-row md:hidden">
+        <span class="mobile-ios-nav-spacer" aria-hidden="true"></span>
+        <span id="mobile-groups-title-text" class="mobile-ios-nav-title-text" data-i18n="groups">群组</span>
+        <button type="button" data-ichat-onclick="startGroupCreationFromGroups()" class="mobile-header-glass-btn mobile-header-glass-btn-primary lg-surface lg-rim-sheen lg-interactive" title="New Group" data-i18n-title="menu_new_group">
+          <i data-lucide="plus" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div class="mobile-search-wrap relative flex-1">
         <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-textSecondary pointer-events-none">
           <i data-lucide="search" class="w-4 h-4"></i>
         </span>
@@ -289,9 +308,6 @@
           placeholder="Search groups..."
           data-ichat-oninput="renderGroupsSidebar(this.value)">
       </div>
-      <button type="button" data-ichat-onclick="startGroupCreationFromGroups()" class="mobile-header-glass-btn mobile-header-glass-btn-primary md:hidden lg-surface lg-rim-sheen lg-interactive" title="New Group" data-i18n-title="menu_new_group">
-        <i data-lucide="plus" class="w-5 h-5"></i>
-      </button>
     </div>
     <div class="flex-1 overflow-y-auto custom-scrollbar">
       {% include 'pages/groups_sidebar.html' %}

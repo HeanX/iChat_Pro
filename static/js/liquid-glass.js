@@ -1,10 +1,15 @@
 /**
  * iChat Pro — Native Liquid Glass Optical Engine & Mobile Floating Dock
  *
- * Mathematical port of FlClash `prism_ui/shaders/liquid_glass.frag` SDF
- * geometry & optical refraction equations for GPU-accelerated SVG
- * `<feDisplacementMap>` filters + 120fps damped spring physics Dock &
- * Segmented Control (vanilla JS, zero framework dependencies, strict CSP).
+ * Faithful mathematical & structural port of FlClash `prism_ui`
+ * (`shaders/liquid_glass.frag` + `lib/navigation_dock.dart`):
+ * - Split `_DockSurface` (`.mobile-dock-surface` carrying SDF refraction + rim)
+ *   and `Clip.none` track so the lifted crystal water-droplet lens swells +8px
+ *   beyond the dock rim without Chromium backdrop-filter clipping.
+ * - Valid SVG `color-interpolation-filters="sRGB"` + `edgeMode="duplicate"`
+ *   so flat interior stays zero-offset and circular bevel bends smoothly inward.
+ * - 120fps damped spring physics (`_followSpring`, `_travelSpring`, `_jellySpring`,
+ *   `_rubberBand`) with zero-layout-thrash GPU transforms & clip-path.
  */
 (function () {
   'use strict';
@@ -95,7 +100,7 @@
     var hy = height * 0.5;
     var halfMinor = Math.min(hx, hy);
     var r = Math.min(radius, halfMinor);
-    var effBevel = Math.max(Math.min(bevel, halfMinor * 0.5), 1e-3);
+    var effBevel = Math.max(Math.min(bevel, halfMinor * 0.55), 1e-3);
     var isLens = refraction < 0;
 
     var shiftsX = new Float32Array(width * height);
@@ -158,21 +163,23 @@
       var nx = normal[0];
       var ny = normal[1];
 
+      // Subtle 0.67dp outer glass hairline
       if (inset < 0.85) {
         var sideFactor = Math.pow(Math.abs(nx), 3);
-        var a = clamp((0.14 + 0.14 * sideFactor) * (1 - inset / 0.85), 0, 1);
+        var a = clamp((0.10 + 0.12 * sideFactor) * (1 - inset / 0.85), 0, 1);
         return [15, 28, 38, Math.round(a * 255)];
       }
 
+      // Specular rim shine along top & bottom fading gracefully around pill ends
       var within = Math.max(inset - 0.67, 0);
       var facing = isLens
         ? smoothstep(0.55, 0.95, Math.abs(ny))
         : ny * ny * (0.65 + 0.35 * (ny < 0 ? 1.0 : 0.72));
-      var band = clamp(1.0 - within / 1.8, 0, 1);
-      var tail = clamp(1.0 - within / 4.5, 0, 1);
-      var shine = clamp(facing * (band * 0.82 + tail * 0.22), 0, 1);
+      var band = clamp(1.0 - within / 1.7, 0, 1);
+      var tail = clamp(1.0 - within / 4.2, 0, 1);
+      var shine = clamp(facing * (band * 0.78 + tail * 0.20), 0, 1);
       if (shine < 0.01) return [0, 0, 0, 0];
-      return [255, 255, 255, Math.round(shine * (isLens ? 230 : 200))];
+      return [255, 255, 255, Math.round(shine * (isLens ? 230 : 195))];
     });
 
     var result = { width: width, height: height, mapUrl: mapUrl, scale: scale, rimUrl: rimUrl };
@@ -211,7 +218,8 @@
   }
 
   /**
-   * Dual-state SVG icons: crisp outline outside the glass lens, solid theme fill inside.
+   * Telegram iOS 26 inspired Dock glyphs: crisp balanced silhouettes matching
+   * native iOS Tab Bar proportions (filled monochrome outside, vibrant theme blue inside).
    */
   function createDockGlyph(id, filled) {
     var svg = svgEl('svg', { viewBox: '0 0 24 24', class: 'mobile-dock-glyph', fill: 'none', 'aria-hidden': 'true' });
@@ -219,84 +227,56 @@
     var cutout = 'var(--lg-dock-cutout)';
 
     if (id === 'chat') {
-      if (filled) {
-        svg.appendChild(svgEl('path', {
-          d: 'M12 3.2C6.9 3.2 2.8 6.8 2.8 11.2c0 2.1.9 4 2.4 5.4-.2 1.5-.9 2.9-1.8 3.8-.3.3-.1.8.3.8 2 0 3.9-.7 5.2-1.7 1 .3 2 .4 3.1.4 5.1 0 9.2-3.6 9.2-8s-4.1-8.7-9.2-8.7z',
-          fill: color
-        }));
-        svg.appendChild(svgEl('circle', { cx: '8.8', cy: '11.3', r: '1.15', fill: cutout }));
-        svg.appendChild(svgEl('circle', { cx: '12', cy: '11.3', r: '1.15', fill: cutout }));
-        svg.appendChild(svgEl('circle', { cx: '15.2', cy: '11.3', r: '1.15', fill: cutout }));
-      } else {
-        svg.appendChild(svgEl('path', {
-          d: 'M12 3.5c-4.9 0-8.8 3.4-8.8 7.6 0 2 .9 3.8 2.3 5.2-.2 1.3-.8 2.6-1.5 3.4 1.8-.1 3.4-.7 4.7-1.5 1 .3 2.1.5 3.3.5 4.9 0 8.8-3.4 8.8-7.6S16.9 3.5 12 3.5z',
-          stroke: color, 'stroke-width': '1.85', 'stroke-linejoin': 'round'
-        }));
-        svg.appendChild(svgEl('circle', { cx: '8.8', cy: '11.2', r: '1', fill: color }));
-        svg.appendChild(svgEl('circle', { cx: '12', cy: '11.2', r: '1', fill: color }));
-        svg.appendChild(svgEl('circle', { cx: '15.2', cy: '11.2', r: '1', fill: color }));
-      }
+      // Telegram overlapping double speech bubbles
+      svg.appendChild(svgEl('path', {
+        d: 'M15.4 7.6c3.2 0 5.8 2.1 5.8 4.8 0 1.2-.5 2.3-1.4 3.2.1.9.5 1.7 1.1 2.2-.9.1-1.9-.2-2.8-.7-.8.3-1.7.4-2.7.4-3.2 0-5.8-2.1-5.8-4.8s2.6-5.1 5.8-5.1z',
+        fill: color,
+        opacity: filled ? '0.86' : '0.78'
+      }));
+      svg.appendChild(svgEl('path', {
+        d: 'M9.6 4.4c-3.9 0-7 2.6-7 5.9 0 1.6.7 3 1.9 4-.2 1.2-.8 2.3-1.5 3 .9.1 2.4-.2 3.7-1.1.9.3 1.9.4 2.9.4 3.9 0 7-2.6 7-5.9s-3.1-6.3-7-6.3z',
+        fill: color,
+        stroke: cutout,
+        'stroke-width': '1.2',
+        'stroke-linejoin': 'round'
+      }));
       return svg;
     }
 
     if (id === 'contacts') {
-      if (filled) {
-        svg.appendChild(svgEl('circle', { cx: '12', cy: '8.2', r: '4.1', fill: color }));
-        svg.appendChild(svgEl('path', {
-          d: 'M4.4 19.6c0-3.6 3.4-6.1 7.6-6.1s7.6 2.5 7.6 6.1c0 .7-.5 1.2-1.2 1.2H5.6c-.7 0-1.2-.5-1.2-1.2z',
-          fill: color
-        }));
-      } else {
-        svg.appendChild(svgEl('circle', { cx: '12', cy: '8.2', r: '3.7', stroke: color, 'stroke-width': '1.85' }));
-        svg.appendChild(svgEl('path', {
-          d: 'M5 19.6c.4-3.3 3.3-5.6 7-5.6s6.6 2.3 7 5.6',
-          stroke: color, 'stroke-width': '1.85', 'stroke-linecap': 'round'
-        }));
-      }
+      // Telegram iOS 26 circular badge contact icon
+      svg.appendChild(svgEl('circle', { cx: '12', cy: '12', r: '9.4', fill: color }));
+      svg.appendChild(svgEl('circle', { cx: '12', cy: '9.1', r: '3.1', fill: cutout }));
+      svg.appendChild(svgEl('path', {
+        d: 'M6.6 18.2c1.1-2.5 3.1-3.9 5.4-3.9s4.3 1.4 5.4 3.9c-1.5 1.3-3.4 2-5.4 2s-3.9-.7-5.4-2z',
+        fill: cutout
+      }));
       return svg;
     }
 
     if (id === 'groups') {
-      if (filled) {
-        svg.appendChild(svgEl('circle', { cx: '9.2', cy: '8.6', r: '3.4', fill: color }));
-        svg.appendChild(svgEl('circle', { cx: '16.2', cy: '9.6', r: '2.6', fill: color, opacity: '0.88' }));
-        svg.appendChild(svgEl('path', {
-          d: 'M3.2 19.4c0-3.1 2.7-5.3 6-5.3s6 2.2 6 5.3c0 .6-.5 1.1-1.1 1.1H4.3c-.6 0-1.1-.5-1.1-1.1z',
-          fill: color
-        }));
-        svg.appendChild(svgEl('path', {
-          d: 'M15.4 14.5c2.5.3 4.6 2 4.6 4.7 0 .6-.4 1.1-1 1.1h-2.8c.2-.5.3-1 .3-1.6 0-1.7-.5-3.1-1.1-4.2z',
-          fill: color, opacity: '0.88'
-        }));
-      } else {
-        svg.appendChild(svgEl('circle', { cx: '9.2', cy: '8.6', r: '3.1', stroke: color, 'stroke-width': '1.8' }));
-        svg.appendChild(svgEl('path', {
-          d: 'M3.6 19.5c.4-2.9 2.7-4.9 5.6-4.9s5.2 2 5.6 4.9',
-          stroke: color, 'stroke-width': '1.8', 'stroke-linecap': 'round'
-        }));
-        svg.appendChild(svgEl('circle', { cx: '16.5', cy: '9.6', r: '2.3', stroke: color, 'stroke-width': '1.75' }));
-        svg.appendChild(svgEl('path', {
-          d: 'M16.4 14.8c2.1.3 3.7 1.8 4 4.3',
-          stroke: color, 'stroke-width': '1.75', 'stroke-linecap': 'round'
-        }));
-      }
+      // Crisp filled overlapping group members silhouette
+      svg.appendChild(svgEl('circle', { cx: '16.5', cy: '9.1', r: '2.7', fill: color, opacity: '0.82' }));
+      svg.appendChild(svgEl('path', {
+        d: 'M15.4 13.6c2.8.2 5.2 1.9 5.4 4.7 0 .5-.4 1-.9 1h-3.6c.2-.6.3-1.2.3-1.8 0-1.5-.4-2.8-1.2-3.9z',
+        fill: color,
+        opacity: '0.82'
+      }));
+      svg.appendChild(svgEl('circle', { cx: '9.4', cy: '8.3', r: '3.6', fill: color }));
+      svg.appendChild(svgEl('path', {
+        d: 'M3.1 18.4c.3-3.3 3-5.3 6.3-5.3s6 2 6.3 5.3c0 .6-.4 1-1 1H4.1c-.6 0-1-.4-1-1z',
+        fill: color
+      }));
       return svg;
     }
 
-    // settings-home
-    if (filled) {
-      svg.appendChild(svgEl('path', {
-        d: 'M10.4 2.8h3.2l.6 2.3c.6.2 1.2.4 1.7.8l2-1.2 2.2 2.2-1.2 2c.3.5.6 1.1.8 1.7l2.3.6v3.2l-2.3.6c-.2.6-.4 1.2-.8 1.7l1.2 2-2.2 2.2-2-1.2c-.5.3-1.1.6-1.7.8l-.6 2.3h-3.2l-.6-2.3c-.6-.2-1.2-.4-1.7-.8l-2 1.2-2.2-2.2 1.2-2c-.3-.5-.6-1.1-.8-1.7l-2.3-.6v-3.2l2.3-.6c.2-.6.4-1.2.8-1.7l-1.2-2 2.2-2.2 2 1.2c.5-.3 1.1-.6 1.7-.8l.6-2.3z',
-        fill: color
-      }));
-      svg.appendChild(svgEl('circle', { cx: '12', cy: '12', r: '3.2', fill: cutout }));
-    } else {
-      svg.appendChild(svgEl('circle', { cx: '12', cy: '12', r: '3', stroke: color, 'stroke-width': '1.85' }));
-      svg.appendChild(svgEl('path', {
-        d: 'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z',
-        stroke: color, 'stroke-width': '1.75', 'stroke-linecap': 'round', 'stroke-linejoin': 'round'
-      }));
-    }
+    // settings-home — Telegram iOS 26 precision gear with clean spoke cutouts
+    svg.appendChild(svgEl('path', {
+      d: 'M10.5 2.4h3l.55 2.25c.58.18 1.13.42 1.64.72l1.98-1.15 2.12 2.12-1.15 1.98c.3.51.54 1.06.72 1.64l2.24.55v3l-2.24.55c-.18.58-.42 1.13-.72 1.64l1.15 1.98-2.12 2.12-1.98-1.15c-.51.3-1.06.54-1.64.72l-.55 2.23h-3l-.55-2.23c-.58-.18-1.13-.42-1.64-.72l-1.98 1.15-2.12-2.12 1.15-1.98c-.3-.51-.54-1.06-.72-1.64L2.4 13.5v-3l2.24-.55c.18-.58.42-1.13.72-1.64L4.21 6.33l2.12-2.12 1.98 1.15c.51-.3 1.06-.54 1.64-.72L10.5 2.4z',
+      fill: color
+    }));
+    svg.appendChild(svgEl('circle', { cx: '12', cy: '12', r: '4.6', fill: cutout }));
+    svg.appendChild(svgEl('circle', { cx: '12', cy: '12', r: '2.2', fill: color }));
     return svg;
   }
 
@@ -326,14 +306,21 @@
     filterSvg.appendChild(defs);
     nav.appendChild(filterSvg);
 
+    // Outer interactive bar container (overflow: visible so lifted crystal lens can swell +8px!)
     var barEl = document.createElement('div');
-    barEl.className = 'lg-surface lg-rim-sheen lg-interactive lg-dock-bar mobile-dock-bar';
+    barEl.className = 'mobile-dock-bar';
+
+    // Dedicated `_DockSurface` background layer carrying real SDF refraction & specular rim
+    var surfaceEl = document.createElement('div');
+    surfaceEl.setAttribute('aria-hidden', 'true');
+    surfaceEl.className = 'lg-surface lg-rim-sheen lg-interactive lg-dock-bar mobile-dock-surface';
 
     var rimImg = document.createElement('img');
     rimImg.setAttribute('aria-hidden', 'true');
     rimImg.alt = '';
     rimImg.className = 'mobile-dock-rim';
-    barEl.appendChild(rimImg);
+    surfaceEl.appendChild(rimImg);
+    barEl.appendChild(surfaceEl);
 
     var trackEl = document.createElement('div');
     trackEl.className = 'mobile-dock-track';
@@ -422,8 +409,8 @@
 
     nav.appendChild(barEl);
 
-    var trackSize = { width: 344, height: 54 };
-    var barSize = { width: 352, height: 62 };
+    var trackSize = { width: 344, height: 52 };
+    var barSize = { width: 352, height: 60 };
     var opticsAppliedKey = '';
 
     var phys = {
@@ -452,12 +439,14 @@
       if (key === opticsAppliedKey) return;
       opticsAppliedKey = key;
 
+      // Balanced FlClash circular bevel refraction: crisp glass bend strictly along
+      // the 16px outer rim while keeping the interior silky frosted with zero ghosting.
       var maps = generateLiquidGlassMaps({
         width: w,
         height: h,
         radius: h * 0.5,
         bevel: 16,
-        refraction: 42,
+        refraction: 30,
         dispersion: 0
       });
       if (!maps || !maps.mapUrl) return;
@@ -492,7 +481,8 @@
       }));
       filter.appendChild(svgEl('feGaussianBlur', {
         in: 'SourceGraphic',
-        stdDeviation: '7',
+        stdDeviation: '10',
+        edgeMode: 'duplicate',
         result: 'hazeSrc'
       }));
       filter.appendChild(svgEl('feDisplacementMap', {
@@ -508,14 +498,14 @@
         in2: 'sharpRefract',
         operator: 'arithmetic',
         k1: '0',
-        k2: '0.62',
-        k3: '0.38',
+        k2: '0.78',
+        k3: '0.22',
         k4: '0'
       }));
       defs.appendChild(filter);
 
-      // Set inline backdropFilter so CSS minifiers never strip url(#...)
-      barEl.style.backdropFilter = 'url(#lg-dock-refract-live) saturate(210%) brightness(1.04)';
+      // Apply inline on `_DockSurface` so CSS minifiers never strip url(#...)
+      surfaceEl.style.backdropFilter = 'url(#lg-dock-refract-live) saturate(195%) brightness(1.03)';
       if (maps.rimUrl) {
         rimImg.src = maps.rimUrl;
         rimImg.style.display = 'block';
@@ -527,7 +517,7 @@
       var trackH = trackSize.height;
       var cellW = trackW / count;
       var clampedLift = clamp(phys.lift, 0, 1);
-      var growth = 7 * clampedLift;
+      var growth = 8 * clampedLift;
       var lensW = (cellW + growth * 2) * (1 + phys.jelly);
       var lensH = (trackH + growth * 2) * (1 - phys.jelly * 0.42);
       var lensCenterX = (phys.pos + 0.5) * cellW;
@@ -543,7 +533,7 @@
 
       if (clampedLift > 0.005 || Math.abs(phys.barPull) > 0.05) {
         barEl.style.transform =
-          'translate3d(' + phys.barPull.toFixed(2) + 'px, 0, 0) scale(' + (1 + clampedLift * 0.016).toFixed(4) + ')';
+          'translate3d(' + phys.barPull.toFixed(2) + 'px, 0, 0) scale(' + (1 + clampedLift * 0.018).toFixed(4) + ')';
       } else {
         barEl.style.transform = '';
       }
@@ -575,15 +565,15 @@
         'polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ' +
         x1 + 'px ' + y1 + 'px, ' + x2 + 'px ' + y1 + 'px, ' + x2 + 'px ' + y2 + 'px, ' + x1 + 'px ' + y2 + 'px, ' + x1 + 'px ' + y1 + 'px)';
 
-      var topInset = Math.max(-12, lensTop);
-      var leftInset = Math.max(-12, lensLeft);
-      var rightInset = Math.max(-12, trackW - (lensLeft + lensW));
-      var bottomInset = Math.max(-12, trackH - (lensTop + lensH));
+      var topInset = Math.max(-14, lensTop);
+      var leftInset = Math.max(-14, lensLeft);
+      var rightInset = Math.max(-14, trackW - (lensLeft + lensW));
+      var bottomInset = Math.max(-14, trackH - (lensTop + lensH));
       insideClip.style.clipPath =
         'inset(' + topInset.toFixed(2) + 'px ' + rightInset.toFixed(2) + 'px ' + bottomInset.toFixed(2) + 'px ' + leftInset.toFixed(2) + 'px round ' + lensRadius.toFixed(1) + 'px)';
 
       if (clampedLift > 0.005) {
-        var magnify = 1 + 0.14 * clampedLift;
+        var magnify = 1 + 0.16 * clampedLift;
         insideRowWrap.style.transformOrigin = lensCenterX.toFixed(1) + 'px ' + lensCenterY.toFixed(1) + 'px';
         insideRowWrap.style.transform = 'scale(' + magnify.toFixed(4) + ')';
       } else {
@@ -607,7 +597,7 @@
       phys.liftVel += ((desiredLift - phys.lift) * 340 - phys.liftVel * 26) * dt;
       phys.lift = clamp(phys.lift + phys.liftVel * dt, 0, 1.12);
 
-      var jellyTarget = Math.min(0.22, (Math.abs(phys.pos - prevPos) / Math.max(dt, 1e-3)) * 0.03);
+      var jellyTarget = Math.min(0.22, (Math.abs(phys.pos - prevPos) / Math.max(dt, 1e-3)) * 0.032);
       phys.jellyVel += ((jellyTarget - phys.jelly) * 140 - phys.jellyVel * 12) * dt;
       phys.jelly = clamp(phys.jelly + phys.jellyVel * dt, -0.07, 0.24);
 
@@ -653,7 +643,7 @@
       if (tr.width > 0 && tr.height > 0) {
         trackSize = { width: tr.width, height: tr.height };
       }
-      var br = barEl.getBoundingClientRect();
+      var br = surfaceEl.getBoundingClientRect();
       if (br.width > 0 && br.height > 0) {
         barSize = { width: Math.round(br.width), height: Math.round(br.height) };
         updateOptics(barSize.width, barSize.height);
@@ -669,12 +659,12 @@
       var raw = localX / cellWidth - 0.5;
       var max = count - 1;
       var pull = 0;
-      if (localX < 0) pull = rubberBand(localX, 12);
-      else if (localX > rect.width) pull = rubberBand(localX - rect.width, 12);
+      if (localX < 0) pull = rubberBand(localX, 14);
+      else if (localX > rect.width) pull = rubberBand(localX - rect.width, 14);
 
       var pos = raw;
-      if (raw < 0) pos = rubberBand(raw, 0.2);
-      else if (raw > max) pos = max + rubberBand(raw - max, 0.2);
+      if (raw < 0) pos = rubberBand(raw, 0.22);
+      else if (raw > max) pos = max + rubberBand(raw - max, 0.22);
       return { pos: pos, pull: pull };
     }
 
@@ -685,7 +675,7 @@
       activeId = target.id;
       phys.targetPos = clamped;
       if (animate) {
-        phys.liftVel = Math.max(phys.liftVel, 4.4);
+        phys.liftVel = Math.max(phys.liftVel, 4.5);
         ensureLoop();
       } else {
         phys.pos = clamped;
@@ -715,10 +705,10 @@
     });
 
     barEl.addEventListener('pointermove', function (e) {
-      var rect = barEl.getBoundingClientRect();
+      var rect = surfaceEl.getBoundingClientRect();
       if (rect.width > 0) {
-        barEl.style.setProperty('--lg-x', Math.round(e.clientX - rect.left) + 'px');
-        barEl.style.setProperty('--lg-y', Math.round(e.clientY - rect.top) + 'px');
+        surfaceEl.style.setProperty('--lg-x', Math.round(e.clientX - rect.left) + 'px');
+        surfaceEl.style.setProperty('--lg-y', Math.round(e.clientY - rect.top) + 'px');
       }
       if (!phys.pointerDown) return;
       if (!phys.dragging && Math.abs(e.clientX - phys.downX) > 6) {
@@ -755,7 +745,7 @@
       var target = items[targetIndex];
       phys.targetPos = targetIndex;
       if (!wasDragging && target && target.id !== prevId) {
-        phys.liftVel = Math.max(phys.liftVel, 4.4);
+        phys.liftVel = Math.max(phys.liftVel, 4.5);
       }
       ensureLoop();
 
@@ -794,7 +784,7 @@
     if (typeof ResizeObserver !== 'undefined') {
       var ro = new ResizeObserver(measure);
       ro.observe(trackEl);
-      ro.observe(barEl);
+      ro.observe(surfaceEl);
     }
     window.addEventListener('resize', measure);
     requestAnimationFrame(measure);
@@ -806,7 +796,7 @@
         activeId = viewName;
         if (!phys.dragging && phys.targetPos !== idx) {
           phys.targetPos = idx;
-          phys.liftVel = Math.max(phys.liftVel, 4.0);
+          phys.liftVel = Math.max(phys.liftVel, 4.2);
           ensureLoop();
         }
         a11yButtons.forEach(function (b, i) {
@@ -829,6 +819,14 @@
           if (labelNodes.inside[item.id]) labelNodes.inside[item.id].textContent = txt;
           if (a11yButtons[idx]) a11yButtons[idx].setAttribute('aria-label', txt);
         });
+        var chatTitle = document.getElementById('mobile-chat-title-text');
+        if (chatTitle && !chatTitle.dataset.connectionOverride) {
+          chatTitle.textContent = getDockLabel('chat');
+        }
+        var contactsTitle = document.getElementById('mobile-contacts-title-text');
+        if (contactsTitle) contactsTitle.textContent = getDockLabel('contacts');
+        var groupsTitle = document.getElementById('mobile-groups-title-text');
+        if (groupsTitle) groupsTitle.textContent = getDockLabel('groups');
       },
       refreshGeometry: function () {
         requestAnimationFrame(measure);
@@ -857,6 +855,9 @@
     bindInteractiveGlow();
     if (typeof window.syncMobileDockState === 'function') window.syncMobileDockState();
     if (typeof window.syncMobileDockUnread === 'function') window.syncMobileDockUnread();
+    if (window.iChatMobileDock && typeof window.iChatMobileDock.updateLabels === 'function') {
+      window.iChatMobileDock.updateLabels();
+    }
   }
 
   window.iChatLiquidGlass = {

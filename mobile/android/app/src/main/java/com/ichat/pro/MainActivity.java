@@ -162,6 +162,8 @@ public class MainActivity extends BridgeActivity {
             + "  return 'handled';"
             + "}"
             + "var chatWin=document.getElementById('chat-window-container');"
+            + "var isStandalone=chatWin && !document.getElementById('active-chat-window') && !document.getElementById('ai-assistant-window');"
+            + "if(window.innerWidth<768 && isStandalone){ return 'unhandled'; }"
             + "var layout=document.querySelector('.chat-layout');"
             + "if(window.innerWidth<768 && chatWin && (!chatWin.classList.contains('hidden') || (layout && layout.classList.contains('chat-window-active')))){"
             + "  if(window.location.hash==='#chat-open' || window.location.hash==='#ai-assistant-open'){"

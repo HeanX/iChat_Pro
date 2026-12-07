@@ -15,6 +15,7 @@ const MAIN_ACTIVITY_JAVA = fs.readFileSync(
 );
 const SIDEBAR_HTML = fs.readFileSync(path.join(ROOT, 'templates/components/sidebar.html'), 'utf8');
 const CHAT_HTML = fs.readFileSync(path.join(ROOT, 'templates/pages/chat.html'), 'utf8');
+const CONV_ACTIONS_JS = fs.readFileSync(path.join(ROOT, 'static/js/chat-conversation-actions.js'), 'utf8');
 
 function extractSlice(source, startAnchor, endAnchor) {
   const start = source.indexOf(startAnchor);
@@ -84,12 +85,24 @@ function buildMobileStateHarness(overrides = {}) {
   let dockActive = 'chat';
   let ctxVisible = Boolean(overrides.ctxVisible);
   let ctxHiddenCalled = false;
+  const replacedUrls = [];
 
   const context = {
     window: {
       innerWidth: overrides.innerWidth ?? 390,
       innerHeight: overrides.innerHeight ?? 844,
-      location: { hash: overrides.hash || '' },
+      location: {
+        pathname: overrides.pathname || '/',
+        search: overrides.search || '',
+        hash: overrides.hash || '',
+      },
+      history: {
+        replaceState: (_state, _title, url) => {
+          replacedUrls.push(url);
+          const hashIdx = String(url).indexOf('#');
+          context.window.location.hash = hashIdx >= 0 ? String(url).slice(hashIdx) : '';
+        },
+      },
       ContextMenu: {
         isVisible: () => ctxVisible,
         hide: () => { ctxVisible = false; ctxHiddenCalled = true; },
@@ -155,6 +168,7 @@ function buildMobileStateHarness(overrides = {}) {
     getDockUnread: () => dockUnread,
     getDockActive: () => dockActive,
     wasCtxHidden: () => ctxHiddenCalled,
+    replacedUrls,
   };
 }
 
@@ -267,6 +281,44 @@ test('P0-2: handleMobileBack dismisses context menu, settings-home-more-dropdown
   assert.equal(h.context.handleMobileBack(), 'unhandled');
 });
 
+test('P0-1: backToSidebar replaces hash without pushing history and prevents ghost reopen', () => {
+  const h = buildMobileStateHarness({
+    innerWidth: 390,
+    hash: '#chat-open',
+    layoutClasses: ['chat-layout', 'chat-window-active'],
+  });
+  h.elements['active-chat-window'].classList.remove('hidden');
+  h.elements['chat-window-container'].classList.remove('hidden');
+  h.elements['sidebar-container'].classList.add('hidden');
+
+  h.context.backToSidebar();
+  assert.deepEqual(h.replacedUrls, ['/'], 'backToSidebar clears #chat-open via history.replaceState');
+  assert.equal(h.elements['active-chat-window'].classList.contains('hidden'), true, 'detail view hidden after back');
+
+  // Even if an older #chat-open hash fires hashchange, closed chat cannot ghost-reopen
+  h.context.window.location.hash = '#chat-open';
+  h.context.handleMobileNavigation();
+  assert.equal(h.layout.classList.contains('chat-window-active'), false, 'closed chat does not ghost-reopen');
+  assert.equal(h.elements['chat-window-container'].classList.contains('hidden'), true);
+});
+
+test('P0-2: handleMobileBack returns unhandled on standalone server panels so WebView goBack runs', () => {
+  const h = buildMobileStateHarness({
+    innerWidth: 390,
+    hash: '',
+    layoutClasses: ['chat-layout', 'chat-window-active'],
+    elements: {
+      'active-chat-window': null,
+      'ai-assistant-window': null,
+      'chat-window-container': new FakeElement('chat-window-container', []),
+      'sidebar-container': new FakeElement('sidebar-container', ['hidden']),
+    },
+  });
+  assert.equal(h.context.handleMobileBack(), 'unhandled');
+  assert.equal(h.layout.classList.contains('chat-window-active'), true, 'standalone panel is not collapsed by backToSidebar');
+  assert.equal(h.elements['chat-window-container'].classList.contains('hidden'), false);
+});
+
 test('P0-2: handleMobileBack delegates #chat-open hash pop to WebView history cleanly', () => {
   const h = buildMobileStateHarness({
     hash: '#chat-open',
@@ -361,8 +413,13 @@ test('Android WebView hard contracts and SVG/hash invariants remain intact', () 
     MAIN_ACTIVITY_JAVA.includes('window.handleMobileBack') &&
       MAIN_ACTIVITY_JAVA.includes('key-vault-dialog') &&
       MAIN_ACTIVITY_JAVA.includes('!vClose.hidden') &&
+      MAIN_ACTIVITY_JAVA.includes('isStandalone') &&
       MAIN_ACTIVITY_JAVA.includes('VmkKeystoreBridge.register'),
-    'MainActivity.java delegates back handling, guards hidden vault close button, and retains VmkKeystoreBridge'
+    'MainActivity.java delegates back handling, guards hidden vault close button & standalone panels, and retains VmkKeystoreBridge'
+  );
+  assert.ok(
+    CONV_ACTIONS_JS.includes('window.syncMobileDockUnread'),
+    'chat-conversation-actions.js syncs Dock unread badge after markRead/markUnread'
   );
   assert.ok(
     LIQUID_GLASS_JS.includes("'color-interpolation-filters': 'sRGB'") &&

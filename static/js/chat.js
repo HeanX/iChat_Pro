@@ -3921,14 +3921,34 @@ function syncMobileDockState() {
   }
 }
 
+function isStandaloneMobilePanel() {
+  const chatWin = document.getElementById("chat-window-container");
+  return Boolean(chatWin && !document.getElementById('active-chat-window') && !document.getElementById('ai-assistant-window'));
+}
+
+function clearMobileChatHashWithoutPush() {
+  if (window.location.hash !== '#chat-open' && window.location.hash !== '#ai-assistant-open') return;
+  if (window.history && typeof window.history.replaceState === 'function') {
+    const cleanUrl = (window.location.pathname || '/') + (window.location.search || '');
+    window.history.replaceState(null, '', cleanUrl);
+    if (window.location.hash) {
+      window.location.hash = '';
+    }
+  } else {
+    window.location.hash = '';
+  }
+}
+
 function backToSidebar() {
   const layout = document.querySelector('.chat-layout');
   if (layout) layout.classList.remove('chat-window-active');
-  if (window.location.hash === '#chat-open' || window.location.hash === '#ai-assistant-open') {
-    window.location.hash = '';
-  }
+  clearMobileChatHashWithoutPush();
   const chatWin = document.getElementById("chat-window-container");
   const sidebar = document.getElementById("sidebar-container");
+  const activeChatEl = document.getElementById('active-chat-window');
+  const aiWinEl = document.getElementById('ai-assistant-window');
+  if (activeChatEl) activeChatEl.classList.add('hidden');
+  if (aiWinEl) aiWinEl.classList.add('hidden');
   if (chatWin) chatWin.classList.add("hidden");
   if (sidebar) {
     sidebar.classList.remove("hidden");
@@ -3947,8 +3967,7 @@ function handleMobileNavigation() {
 
   // Preserve server-rendered standalone panels (/contacts/, /groups/, /groups/<id>/)
   // which render inside #chat-window-container without #active-chat-window/#ai-assistant-window.
-  const isStandalonePanel = Boolean(chatWin && !activeChatEl && !aiWinEl);
-  if (isStandalonePanel) {
+  if (isStandaloneMobilePanel()) {
     if (layout && layout.classList.contains('chat-window-active')) {
       if (sidebar) sidebar.classList.add('hidden');
       chatWin.classList.remove('hidden');
@@ -4090,6 +4109,10 @@ function handleMobileBack() {
   }
 
   // 8. Portrait chat / AI conversation window -> return to sidebar
+  //    (Server-rendered standalone panels delegate back to WebView history cleanly.)
+  if (window.innerWidth < 768 && isStandaloneMobilePanel()) {
+    return 'unhandled';
+  }
   const layout = document.querySelector('.chat-layout');
   const chatWin = document.getElementById('chat-window-container');
   const isChatOpen = window.innerWidth < 768 && chatWin &&
@@ -8056,11 +8079,12 @@ function setupEventListeners() {
   // Window resize to restore desktop sidebar layout
   window.addEventListener("resize", () => {
     if (window.innerWidth >= 768) {
+      const standalone = isStandaloneMobilePanel();
       const layout = document.querySelector(".chat-layout");
-      if (layout) layout.classList.remove("chat-window-active");
+      if (layout && !standalone) layout.classList.remove("chat-window-active");
       document.getElementById("sidebar-container").classList.remove("hidden", "w-full");
       document.getElementById("chat-window-container").classList.remove("w-full");
-      if (!activeChatId) {
+      if (!activeChatId && !standalone) {
         document.getElementById("chat-window-container").classList.add("hidden");
       } else {
         document.getElementById("chat-window-container").classList.remove("hidden");
@@ -8233,10 +8257,19 @@ function navigateSidebar(viewName) {
     if (layoutEl) layoutEl.classList.remove('chat-window-active');
     var sidebarEl = document.getElementById('sidebar-container');
     var chatWinEl = document.getElementById('chat-window-container');
+    var activeChatEl = document.getElementById('active-chat-window');
+    var aiWinEl = document.getElementById('ai-assistant-window');
     if (sidebarEl) sidebarEl.classList.remove('hidden');
+    if (activeChatEl) activeChatEl.classList.add('hidden');
+    if (aiWinEl) aiWinEl.classList.add('hidden');
     if (chatWinEl) chatWinEl.classList.add('hidden');
     if (window.location.hash === '#chat-open' || window.location.hash === '#ai-assistant-open') {
-      window.location.hash = '';
+      if (window.history && typeof window.history.replaceState === 'function') {
+        window.history.replaceState(null, '', (window.location.pathname || '/') + (window.location.search || ''));
+        if (window.location.hash) window.location.hash = '';
+      } else {
+        window.location.hash = '';
+      }
     }
   }
   if (typeof window.syncMobileDockState === 'function') {

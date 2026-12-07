@@ -204,6 +204,7 @@
         conv.unread = 0;
         var badge = document.getElementById('unread-badge-' + conv.id);
         if (badge) { badge.classList.add('hidden'); badge.textContent = '0'; }
+        if (typeof window.syncMobileDockUnread === 'function') window.syncMobileDockUnread();
         window.showToast(t('convMarkedRead', 'Marked as read'));
       })
       .catch(function () {
@@ -218,6 +219,7 @@
         conv.unread = 1;
         var badge = document.getElementById('unread-badge-' + conv.id);
         if (badge) { badge.textContent = '1'; badge.classList.remove('hidden'); }
+        if (typeof window.syncMobileDockUnread === 'function') window.syncMobileDockUnread();
         window.showToast(t('convMarkedUnread', 'Marked as unread'));
       })
       .catch(function () {

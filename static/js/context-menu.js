@@ -36,6 +36,7 @@
 
     // Menu container
     menuEl = document.createElement('div');
+    menuEl.id = 'context-menu';
     menuEl.className = 'context-menu';
     menuEl.setAttribute('role', 'menu');
     menuEl.setAttribute('tabindex', '-1');
@@ -214,5 +215,6 @@
   window.ContextMenu = {
     show: show,
     hide: hide,
+    isVisible: function () { return visible; },
   };
 })();

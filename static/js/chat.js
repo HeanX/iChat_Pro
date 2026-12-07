@@ -1198,6 +1198,7 @@ function renderChatList() {
     appendChatItemToSidebar(conv);
   });
   renderGroupsSidebar();
+  if (typeof syncMobileDockUnread === 'function') syncMobileDockUnread();
 }
 
 function getSidebarGroups() {
@@ -1378,20 +1379,70 @@ function appendChatItemToSidebar(conv) {
   chatListContainer.appendChild(wrapper);
   lucide.createIcons();
 
-  // Wire right-click context menu on this conversation item
+  // Wire right-click & mobile touch long-press context menu on this conversation item
   const btn = wrapper.querySelector('.chat-item-btn');
   if (btn) {
-    btn.addEventListener('contextmenu', function(e) {
-      e.preventDefault();
-      e.stopPropagation();
+    const openConvMenu = function(evt) {
       if (conv.is_ai_assistant) {
-        showAiAssistantConversationMenu(e, conv);
+        showAiAssistantConversationMenu(evt, conv);
         return;
       }
       if (typeof ConversationActions !== 'undefined' && ConversationActions.showMenu) {
-        ConversationActions.showMenu(e, conv);
+        ConversationActions.showMenu(evt, conv);
       }
+    };
+    btn.addEventListener('contextmenu', function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      openConvMenu(e);
     });
+    let longPressTimer = null;
+    let longPressTriggered = false;
+    let touchStartX = 0;
+    let touchStartY = 0;
+    btn.addEventListener('touchstart', function(e) {
+      if (!e.touches || e.touches.length !== 1) return;
+      longPressTriggered = false;
+      const touch = e.touches[0];
+      touchStartX = touch.clientX;
+      touchStartY = touch.clientY;
+      clearTimeout(longPressTimer);
+      longPressTimer = setTimeout(function() {
+        longPressTriggered = true;
+        if (navigator.vibrate) {
+          try { navigator.vibrate(14); } catch (_) {}
+        }
+        openConvMenu({
+          clientX: touchStartX,
+          clientY: touchStartY,
+          preventDefault: function() {},
+          stopPropagation: function() {}
+        });
+      }, 480);
+    }, { passive: true });
+    btn.addEventListener('touchmove', function(e) {
+      if (!longPressTimer || !e.touches || e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      if (Math.hypot(touch.clientX - touchStartX, touch.clientY - touchStartY) > 10) {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+      }
+    }, { passive: true });
+    const cancelLongPress = function() {
+      if (longPressTimer) {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+      }
+    };
+    btn.addEventListener('touchend', cancelLongPress, { passive: true });
+    btn.addEventListener('touchcancel', cancelLongPress, { passive: true });
+    btn.addEventListener('click', function(e) {
+      if (longPressTriggered) {
+        longPressTriggered = false;
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
   }
 
   // Add avatar class for online indicator
@@ -1512,7 +1563,7 @@ async function fetchConversations() {
       const requestedConversation = new URLSearchParams(window.location.search).get("conversation");
       if (requestedConversation && conversationsById[parseInt(requestedConversation)]) {
         selectChat(requestedConversation);
-      } else {
+      } else if (window.innerWidth >= 768) {
         selectChat(conversations[0].id.toString());
       }
     }
@@ -2432,6 +2483,7 @@ async function handlePrivateMessageReceived(data, meta) {
         badge.textContent = conv.unread;
         badge.classList.remove('hidden');
       }
+      if (typeof syncMobileDockUnread === 'function') syncMobileDockUnread();
     }
   }
   // T18: realtime pushes may raise a system notification (gated by the
@@ -2578,6 +2630,7 @@ async function handleGroupMessageReceived(data, meta) {
         badge.textContent = conv.unread;
         badge.classList.remove('hidden');
       }
+      if (typeof syncMobileDockUnread === 'function') syncMobileDockUnread();
     }
   }
 
@@ -3101,6 +3154,7 @@ async function markRenderedConversationRead(conv, selectionVersion, history, ret
   const badge = document.getElementById(`unread-badge-${conv.id}`);
   if (badge) { badge.classList.add('hidden'); badge.textContent = '0'; }
   conv.unread = 0;
+  if (typeof syncMobileDockUnread === 'function') syncMobileDockUnread();
 }
 
 async function selectChat(chatId) {
@@ -3193,10 +3247,15 @@ async function selectChat(chatId) {
 
   // Mobile layout
   if (window.innerWidth < 768) {
+    const layout = document.querySelector(".chat-layout");
+    if (layout) layout.classList.add("chat-window-active");
     document.getElementById("sidebar-container").classList.add("hidden");
     document.getElementById("chat-window-container").classList.remove("hidden");
     document.getElementById("chat-window-container").classList.add("w-full");
-    window.location.hash = 'chat-open';
+    if (window.location.hash !== '#chat-open') {
+      window.location.hash = 'chat-open';
+    }
+    syncMobileDockState();
   }
 
   const history = await fetchMessages(conversationId);
@@ -3806,21 +3865,321 @@ function runChatSearch(activateFirst) {
   }
 }
 
-// 6. Mobile Layout Back Button Handler
+// 6. Mobile Layout Back Button Handler & Unified Portrait State Machine
+const MOBILE_DOCK_TABS = ['chat', 'contacts', 'groups', 'settings-home'];
+const MOBILE_SETTINGS_SUBVIEWS = [
+  'settings',
+  'settings-profile',
+  'notifications',
+  'data-storage',
+  'privacy-security',
+  'general-settings',
+  'chat-folders',
+  'stickers-emoji',
+  'language',
+  'sessions-shortcuts',
+  'settings-birthday'
+];
+
+function syncMobileDockUnread() {
+  if (!window.iChatMobileDock || typeof window.iChatMobileDock.setUnreadCount !== 'function') return;
+  let total = 0;
+  if (Array.isArray(conversations) && conversations.length > 0) {
+    for (let i = 0; i < conversations.length; i++) {
+      const c = conversations[i];
+      if (!c || c.archived_at) continue;
+      total += Math.max(0, Number(c.unread || 0));
+    }
+  } else {
+    document.querySelectorAll('#sidebar-chat-list .unread-badge:not(.hidden)').forEach(function(el) {
+      total += Math.max(0, parseInt(el.textContent || '0', 10) || 0);
+    });
+  }
+  window.iChatMobileDock.setUnreadCount(total);
+}
+
+function syncMobileDockState() {
+  const dockWrap = document.getElementById('mobile-liquid-dock-nav');
+  const layout = document.querySelector('.chat-layout');
+  const isMobile = window.innerWidth < 768;
+  const chatOpen = Boolean(layout && layout.classList.contains('chat-window-active'));
+  const view = typeof lastSidebarView === 'string' ? lastSidebarView : 'chat';
+  const isTopTab = MOBILE_DOCK_TABS.includes(view);
+  const keyboardOpen = document.body.classList.contains('mobile-keyboard-open');
+  const shouldShow = isMobile && !chatOpen && isTopTab && !keyboardOpen;
+
+  if (dockWrap) {
+    dockWrap.classList.toggle('mobile-dock-hidden', !shouldShow);
+    dockWrap.setAttribute('aria-hidden', shouldShow ? 'false' : 'true');
+  }
+  if (window.iChatMobileDock) {
+    if (isTopTab && typeof window.iChatMobileDock.setActiveView === 'function') {
+      window.iChatMobileDock.setActiveView(view);
+    }
+    if (shouldShow && typeof window.iChatMobileDock.refreshGeometry === 'function') {
+      window.iChatMobileDock.refreshGeometry();
+    }
+  }
+}
+
 function backToSidebar() {
-  window.location.hash = '';
-  document.getElementById("chat-window-container").classList.add("hidden");
-  document.getElementById("sidebar-container").classList.remove("hidden");
-  document.getElementById("sidebar-container").classList.add("w-full");
+  const layout = document.querySelector('.chat-layout');
+  if (layout) layout.classList.remove('chat-window-active');
+  if (window.location.hash === '#chat-open' || window.location.hash === '#ai-assistant-open') {
+    window.location.hash = '';
+  }
+  const chatWin = document.getElementById("chat-window-container");
+  const sidebar = document.getElementById("sidebar-container");
+  if (chatWin) chatWin.classList.add("hidden");
+  if (sidebar) {
+    sidebar.classList.remove("hidden");
+    sidebar.classList.add("w-full");
+  }
+  syncMobileDockState();
 }
 
 function handleMobileNavigation() {
-  if (window.innerWidth < 768 && !['#chat-open', '#ai-assistant-open'].includes(window.location.hash)) {
-    document.getElementById("chat-window-container").classList.add("hidden");
-    document.getElementById("sidebar-container").classList.remove("hidden");
-    document.getElementById("sidebar-container").classList.add("w-full");
+  if (window.innerWidth >= 768) return;
+  const layout = document.querySelector('.chat-layout');
+  const chatWin = document.getElementById("chat-window-container");
+  const sidebar = document.getElementById("sidebar-container");
+  const hash = window.location.hash;
+  const isChatHash = hash === '#chat-open' || hash === '#ai-assistant-open';
+  const hasVisibleDetail =
+    (hash === '#chat-open' && !document.getElementById('active-chat-window')?.classList.contains('hidden')) ||
+    (hash === '#ai-assistant-open' && !document.getElementById('ai-assistant-window')?.classList.contains('hidden'));
+
+  if (isChatHash && hasVisibleDetail) {
+    if (layout) layout.classList.add('chat-window-active');
+    if (sidebar) sidebar.classList.add('hidden');
+    if (chatWin) {
+      chatWin.classList.remove('hidden');
+      chatWin.classList.add('w-full');
+    }
+  } else {
+    if (layout) layout.classList.remove('chat-window-active');
+    if (chatWin) chatWin.classList.add("hidden");
+    if (sidebar) {
+      sidebar.classList.remove("hidden");
+      sidebar.classList.add("w-full");
+    }
   }
+  syncMobileDockState();
 }
+
+function handleMobileBack() {
+  // 1. Mandatory E2EE Key Vault dialog guard (never bypass mandatory setup/unlock)
+  const vault = document.getElementById('key-vault-dialog');
+  if (vault && vault.open) {
+    if (vault.dataset && vault.dataset.mandatory === 'true') {
+      return 'handled';
+    }
+    const vClose = vault.querySelector('[data-vault-action="close"]');
+    if (vClose) vClose.click();
+    else if (typeof vault.close === 'function') vault.close();
+    return 'handled';
+  }
+
+  // 2. Fullscreen image preview viewer
+  const imgViewer = document.getElementById('image-preview-viewer');
+  if (imgViewer && !imgViewer.classList.contains('hidden')) {
+    if (typeof closeImagePreviewViewer === 'function') closeImagePreviewViewer();
+    else imgViewer.classList.add('hidden');
+    return 'handled';
+  }
+
+  // 3. Context menu (conversation or message long-press menu)
+  if (window.ContextMenu && typeof window.ContextMenu.isVisible === 'function' && window.ContextMenu.isVisible()) {
+    window.ContextMenu.hide();
+    return 'handled';
+  }
+  const ctxEl = document.getElementById('context-menu') || document.querySelector('.context-menu.context-menu-visible');
+  if (ctxEl && ctxEl.classList.contains('context-menu-visible')) {
+    if (window.ContextMenu && typeof window.ContextMenu.hide === 'function') window.ContextMenu.hide();
+    else ctxEl.classList.remove('context-menu-visible');
+    return 'handled';
+  }
+
+  // 4. Dropdown menus, FAB menu, emoji picker, and in-chat search overlay
+  const menuIds = [
+    'main-menu-more-submenu',
+    'main-menu-dropdown',
+    'chat-header-more-dropdown',
+    'ai-header-more-dropdown',
+    'settings-home-more-dropdown',
+    'contacts-fab-menu',
+    'emoji-picker'
+  ];
+  for (let i = 0; i < menuIds.length; i++) {
+    const el = document.getElementById(menuIds[i]);
+    if (el && !el.classList.contains('hidden')) {
+      el.classList.add('hidden');
+      if (menuIds[i] === 'main-menu-dropdown') {
+        const db = document.getElementById('drawer-btn');
+        if (db) db.classList.remove('active', 'bg-bgSearch', 'text-textMain');
+      }
+      return 'handled';
+    }
+  }
+  const chatSearch = document.getElementById('chat-search-overlay');
+  if (chatSearch && !chatSearch.classList.contains('hidden')) {
+    if (typeof closeChatSearch === 'function') closeChatSearch();
+    else chatSearch.classList.add('hidden');
+    return 'handled';
+  }
+
+  // 5. Message multi-select mode
+  if (typeof isSelectingMessages !== 'undefined' && isSelectingMessages) {
+    if (typeof exitSelectMode === 'function') exitSelectMode();
+    return 'handled';
+  }
+
+  // 6. Native <dialog> & backdrop modals
+  const report = document.getElementById('report-modal');
+  if (report && report.open && typeof report.close === 'function') {
+    report.close();
+    return 'handled';
+  }
+  const fp = document.getElementById('fingerprint-modal');
+  if (fp && !fp.classList.contains('hidden')) {
+    if (typeof closeFingerprintModal === 'function') closeFingerprintModal();
+    else { fp.classList.add('hidden'); fp.classList.remove('flex'); }
+    return 'handled';
+  }
+  const modals = document.querySelectorAll('.modal-backdrop:not(.hidden)');
+  if (modals && modals.length > 0) {
+    const top = modals[modals.length - 1];
+    const cancel = top.querySelector('[id^="close-"], [id*="cancel"], [data-ichat-onclick*="close"]');
+    if (cancel) cancel.click();
+    else { top.classList.add('hidden'); top.classList.remove('flex'); }
+    return 'handled';
+  }
+
+  // 7. Drawer & Right details panel
+  const drawer = document.getElementById('drawer-menu-overlay');
+  if (drawer && !drawer.classList.contains('hidden')) {
+    if (typeof toggleDrawer === 'function') toggleDrawer();
+    else drawer.classList.add('hidden');
+    return 'handled';
+  }
+  const rightPanel = document.getElementById('right-panel');
+  if (rightPanel && !rightPanel.classList.contains('collapsed') && rightPanel.offsetWidth > 0) {
+    if (typeof window.toggleRightPanel === 'function') window.toggleRightPanel();
+    else rightPanel.classList.add('collapsed');
+    return 'handled';
+  }
+
+  // 8. Portrait chat / AI conversation window -> return to sidebar
+  const layout = document.querySelector('.chat-layout');
+  const chatWin = document.getElementById('chat-window-container');
+  const isChatOpen = window.innerWidth < 768 && chatWin &&
+    (!chatWin.classList.contains('hidden') || (layout && layout.classList.contains('chat-window-active')));
+  if (isChatOpen) {
+    if (window.location.hash === '#chat-open' || window.location.hash === '#ai-assistant-open') {
+      return 'unhandled';
+    }
+    backToSidebar();
+    return 'handled';
+  }
+
+  // 9. Portrait sidebar subpages & non-chat Dock tabs
+  if (window.innerWidth < 768) {
+    const view = typeof lastSidebarView === 'string' ? lastSidebarView : 'chat';
+    if (MOBILE_SETTINGS_SUBVIEWS.includes(view)) {
+      navigateSidebar('settings-home');
+      return 'handled';
+    }
+    if (view === 'group-create-final') {
+      navigateSidebar('group-add-members');
+      return 'handled';
+    }
+    if (view === 'group-add-members') {
+      navigateSidebar('groups');
+      return 'handled';
+    }
+    if (view !== 'chat') {
+      navigateSidebar('chat');
+      return 'handled';
+    }
+  }
+
+  return 'unhandled';
+}
+
+function setupMobileViewportHandler() {
+  if (window._ichatMobileViewportBound) return;
+  window._ichatMobileViewportBound = true;
+
+  let baselineHeight = window.innerHeight;
+  const updateViewportMetrics = function() {
+    if (window.innerWidth >= 768) {
+      document.documentElement.style.removeProperty('--app-viewport-height');
+      document.body.classList.remove('mobile-keyboard-open');
+      syncMobileDockState();
+      return;
+    }
+
+    const vv = window.visualViewport;
+    const layoutH = window.innerHeight;
+    if (layoutH > baselineHeight) baselineHeight = layoutH;
+
+    let keyboardOpen = false;
+    if (vv) {
+      const vvDiff = layoutH - vv.height;
+      if (vvDiff > 100) {
+        // Browser overlays IME without shrinking layout viewport (e.g., iOS Safari)
+        document.documentElement.style.setProperty('--app-viewport-height', Math.round(vv.height) + 'px');
+        keyboardOpen = true;
+      } else {
+        // Android WebView (Capacitor SystemBars) shrinks layout viewport directly -> keep pure 100dvh
+        document.documentElement.style.removeProperty('--app-viewport-height');
+        const activeTag = document.activeElement && document.activeElement.tagName;
+        const inputFocused = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || (document.activeElement && document.activeElement.isContentEditable);
+        keyboardOpen = inputFocused && (baselineHeight - layoutH > 120);
+      }
+    }
+
+    const wasKeyboardOpen = document.body.classList.contains('mobile-keyboard-open');
+    document.body.classList.toggle('mobile-keyboard-open', keyboardOpen);
+    syncMobileDockState();
+
+    if (keyboardOpen && !wasKeyboardOpen) {
+      const layout = document.querySelector('.chat-layout');
+      if (layout && layout.classList.contains('chat-window-active')) {
+        setTimeout(function() {
+          if (!document.getElementById('active-chat-window')?.classList.contains('hidden')) {
+            scrollToBottom();
+          } else if (!document.getElementById('ai-assistant-window')?.classList.contains('hidden')) {
+            scrollAiToBottom();
+          }
+        }, 80);
+      }
+    }
+  };
+
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', updateViewportMetrics);
+    window.visualViewport.addEventListener('scroll', updateViewportMetrics);
+  }
+  window.addEventListener('resize', updateViewportMetrics);
+  document.addEventListener('focusin', function(e) {
+    if (window.innerWidth >= 768) return;
+    const t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) {
+      setTimeout(updateViewportMetrics, 120);
+    }
+  });
+  document.addEventListener('focusout', function() {
+    if (window.innerWidth >= 768) return;
+    setTimeout(updateViewportMetrics, 120);
+  });
+  updateViewportMetrics();
+}
+
+window.handleMobileBack = handleMobileBack;
+window.backToSidebar = backToSidebar;
+window.syncMobileDockState = syncMobileDockState;
+window.syncMobileDockUnread = syncMobileDockUnread;
 
 // Helper to derive initials and background color for user avatars based on name
 function getSenderAvatarInfo(senderName, msg, conv) {
@@ -6294,6 +6653,7 @@ function triggerUnreadCount(chatId) {
     }
     badge.classList.remove("hidden");
   }
+  if (typeof syncMobileDockUnread === 'function') syncMobileDockUnread();
 }
 
 // ============================================================================
@@ -7672,6 +8032,8 @@ function setupEventListeners() {
   // Window resize to restore desktop sidebar layout
   window.addEventListener("resize", () => {
     if (window.innerWidth >= 768) {
+      const layout = document.querySelector(".chat-layout");
+      if (layout) layout.classList.remove("chat-window-active");
       document.getElementById("sidebar-container").classList.remove("hidden", "w-full");
       document.getElementById("chat-window-container").classList.remove("w-full");
       if (!activeChatId) {
@@ -7679,12 +8041,16 @@ function setupEventListeners() {
       } else {
         document.getElementById("chat-window-container").classList.remove("hidden");
       }
+      syncMobileDockState();
     } else {
       handleMobileNavigation();
     }
   });
 
   window.addEventListener("hashchange", handleMobileNavigation);
+  setupMobileViewportHandler();
+  syncMobileDockState();
+  syncMobileDockUnread();
 
   // P2 T10: Search sidebar input with debounce
   var searchSidebarInput = document.getElementById('search-sidebar-input');
@@ -7837,11 +8203,20 @@ function navigateSidebar(viewName) {
       : document.getElementById('sidebar-view-' + name);
     if (el) el.classList.toggle('hidden', name !== viewName);
   });
-  // On mobile, back to sidebar when navigating settings/contacts
-  if (window.innerWidth < 768 && viewName !== 'chat') {
-    document.getElementById('sidebar-container').classList.remove('hidden');
-    document.getElementById('chat-window-container').classList.add('hidden');
-    window.location.hash = '';
+  // On mobile, return to sidebar shell when navigating sidebar views
+  if (window.innerWidth < 768) {
+    var layoutEl = document.querySelector('.chat-layout');
+    if (layoutEl) layoutEl.classList.remove('chat-window-active');
+    var sidebarEl = document.getElementById('sidebar-container');
+    var chatWinEl = document.getElementById('chat-window-container');
+    if (sidebarEl) sidebarEl.classList.remove('hidden');
+    if (chatWinEl) chatWinEl.classList.add('hidden');
+    if (window.location.hash === '#chat-open' || window.location.hash === '#ai-assistant-open') {
+      window.location.hash = '';
+    }
+  }
+  if (typeof window.syncMobileDockState === 'function') {
+    window.syncMobileDockState();
   }
   // Refresh data-storage stats when navigating to that view
   if (viewName === 'data-storage' && typeof renderStorageUsage === 'function') {
@@ -9225,6 +9600,9 @@ window.toggleLanguage = function(targetLang) {
   }
   localStorage.setItem('ichat_lang', currentLanguage);
   applyLanguage();
+  if (window.iChatMobileDock && typeof window.iChatMobileDock.updateLabels === 'function') {
+    window.iChatMobileDock.updateLabels();
+  }
 };
 
 function getStatusTranslation(status) {
@@ -11127,10 +11505,15 @@ function openAiAssistant(sessionId = AI_CONVERSATION_ID) {
 
   // Mobile layout responsiveness
   if (window.innerWidth < 768) {
+    const layout = document.querySelector(".chat-layout");
+    if (layout) layout.classList.add("chat-window-active");
     document.getElementById("sidebar-container").classList.add("hidden");
     document.getElementById("chat-window-container").classList.remove("hidden");
     document.getElementById("chat-window-container").classList.add("w-full");
-    window.location.hash = 'ai-assistant-open';
+    if (window.location.hash !== 'ai-assistant-open') {
+      window.location.hash = 'ai-assistant-open';
+    }
+    syncMobileDockState();
   }
 
   scrollAiToBottom();

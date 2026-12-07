@@ -120,6 +120,16 @@
           data-i18n-placeholder="search_placeholder"
           readonly>
       </div>
+
+      <!-- Portrait-only Floating Liquid Glass Quick Actions -->
+      <div class="mobile-chat-header-actions md:hidden flex items-center gap-2 flex-shrink-0">
+        <button type="button" id="mobile-header-ai-btn" data-ichat-onclick="openAiAssistant()" class="mobile-header-glass-btn lg-surface lg-rim-sheen lg-interactive" title="AI Assistant" data-i18n-title="menu_ai_assistant">
+          <i data-lucide="sparkles" class="w-[18px] h-[18px]"></i>
+        </button>
+        <button type="button" id="mobile-header-compose-btn" data-ichat-onclick="navigateSidebar('contacts')" class="mobile-header-glass-btn mobile-header-glass-btn-primary lg-surface lg-rim-sheen lg-interactive" title="New Chat" data-i18n-title="new_private_chat_menu">
+          <i data-lucide="square-pen" class="w-[18px] h-[18px]"></i>
+        </button>
+      </div>
     </div>
     
     <!-- Scrollable Conversations List -->
@@ -174,7 +184,7 @@
   <!-- View 2: Settings Home (P2 T02) -->
   <div id="sidebar-view-settings-home" class="sidebar-view hidden h-full flex flex-col bg-bgSidebar">
     <div class="settings-home-header px-4 py-3 border-b border-borderColor flex items-center space-x-3 flex-shrink-0" style="min-height: 57px;">
-      <button data-ichat-onclick="navigateSidebar('chat')" class="settings-home-icon-btn p-1.5 rounded-full hover:bg-bgSearch text-textMain transition-all" title="Back to Chats" data-i18n-title="back_to_sidebar">
+      <button data-ichat-onclick="navigateSidebar('chat')" class="mobile-dock-top-back settings-home-icon-btn p-1.5 rounded-full hover:bg-bgSearch text-textMain transition-all" title="Back to Chats" data-i18n-title="back_to_sidebar">
         <i data-lucide="arrow-left" class="w-5 h-5"></i>
       </button>
       <h2 class="text-lg font-bold text-textMain flex-1" data-i18n="settings">Settings</h2>
@@ -219,8 +229,8 @@
 
   <!-- View 3: Contacts View (P2 T09) -->
   <div id="sidebar-view-contacts" class="sidebar-view hidden h-full flex flex-col bg-bgSidebar relative">
-    <div class="px-4 py-3 border-b border-borderColor flex items-center space-x-3 flex-shrink-0" style="min-height: 57px;">
-      <button data-ichat-onclick="navigateSidebar('chat')" class="p-1.5 rounded-full hover:bg-bgSearch text-textMain transition-all" title="Back to Chats" data-i18n-title="back_to_sidebar">
+    <div class="mobile-contacts-header px-4 py-3 border-b border-borderColor flex items-center space-x-3 flex-shrink-0" style="min-height: 57px;">
+      <button data-ichat-onclick="navigateSidebar('chat')" class="mobile-dock-top-back p-1.5 rounded-full hover:bg-bgSearch text-textMain transition-all" title="Back to Chats" data-i18n-title="back_to_sidebar">
         <i data-lucide="arrow-left" class="w-5 h-5"></i>
       </button>
       <div class="relative flex-1">
@@ -266,8 +276,8 @@
 
   <!-- View 4: Groups View -->
   <div id="sidebar-view-groups" class="sidebar-view settings-view hidden h-full flex flex-col bg-bgSidebar">
-    <div class="settings-view-header px-4 py-3 flex items-center space-x-3 flex-shrink-0" style="min-height:57px">
-      <button data-ichat-onclick="navigateSidebar('chat')" class="p-1.5 rounded-full hover:bg-bgSearch text-textMain transition-all" title="Back to Chats" data-i18n-title="back_to_sidebar">
+    <div class="settings-view-header mobile-groups-header px-4 py-3 flex items-center space-x-3 flex-shrink-0" style="min-height:57px">
+      <button data-ichat-onclick="navigateSidebar('chat')" class="mobile-dock-top-back p-1.5 rounded-full hover:bg-bgSearch text-textMain transition-all" title="Back to Chats" data-i18n-title="back_to_sidebar">
         <i data-lucide="arrow-left" class="w-5 h-5"></i>
       </button>
       <div class="relative flex-1">
@@ -279,6 +289,9 @@
           placeholder="Search groups..."
           data-ichat-oninput="renderGroupsSidebar(this.value)">
       </div>
+      <button type="button" data-ichat-onclick="startGroupCreationFromGroups()" class="mobile-header-glass-btn mobile-header-glass-btn-primary md:hidden lg-surface lg-rim-sheen lg-interactive" title="New Group" data-i18n-title="menu_new_group">
+        <i data-lucide="plus" class="w-5 h-5"></i>
+      </button>
     </div>
     <div class="flex-1 overflow-y-auto custom-scrollbar">
       {% include 'pages/groups_sidebar.html' %}

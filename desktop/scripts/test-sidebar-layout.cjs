@@ -199,7 +199,7 @@ async function assertLandscapeResponsive(width, height, theme) {
     // Portrait isolation: landscape dark slate colors must NOT bleed into <= 767px
     if (theme === 'dark') {
       assert.equal(m.rightBg, 'rgb(16, 18, 20)', 'portrait dark right panel stays isolated');
-      assert.equal(m.headerBg, 'rgba(33, 33, 33, 0.94)', 'portrait dark chat header stays isolated');
+      assert.equal(m.headerBg, 'rgba(33, 33, 33, 0.78)', 'portrait dark liquid glass chat header stays isolated from landscape slate');
     }
     return;
   }

@@ -108,6 +108,7 @@ body {
   line-height: 1.5;
   overflow: hidden;
   height: 100vh;
+  height: var(--app-viewport-height, 100dvh);
   width: 100vw;
   transition: background-color 0.25s ease, color 0.25s ease;
 }

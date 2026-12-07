@@ -50,6 +50,7 @@ class FakeElement {
     this.offsetWidth = extra.offsetWidth || 0;
     this.closed = false;
     this.clicked = false;
+    this.hidden = Boolean(extra.hidden);
     this._queryMap = extra.queryMap || {};
   }
   setAttribute(k, v) { this.attrs[k] = String(v); }
@@ -71,6 +72,7 @@ function buildMobileStateHarness(overrides = {}) {
     'context-menu': new FakeElement('context-menu', []),
     'settings-home-more-dropdown': new FakeElement('settings-home-more-dropdown', ['hidden']),
     'main-menu-dropdown': new FakeElement('main-menu-dropdown', ['hidden']),
+    'ai-search-overlay': new FakeElement('ai-search-overlay', ['hidden']),
     'drawer-btn': new FakeElement('drawer-btn', []),
     'right-panel': new FakeElement('right-panel', ['collapsed'], { offsetWidth: 0 }),
     ...(overrides.elements || {}),
@@ -128,6 +130,7 @@ function buildMobileStateHarness(overrides = {}) {
     exitSelectMode: () => { context.isSelectingMessages = false; },
     closeImagePreviewViewer: () => { elements['image-preview-viewer'].classList.add('hidden'); },
     closeChatSearch: () => {},
+    closeAiSearch: () => { elements['ai-search-overlay'].classList.add('hidden'); },
     closeFingerprintModal: () => {},
     toggleDrawer: () => {},
     scrollToBottom: () => {},
@@ -177,18 +180,64 @@ test('P0-1: backToSidebar and handleMobileNavigation synchronize .chat-window-ac
   assert.equal(h.elements['mobile-liquid-dock-nav'].classList.contains('mobile-dock-hidden'), false);
 });
 
-test('P0-2: handleMobileBack protects mandatory key-vault-dialog and closes non-mandatory one', () => {
-  const mandatory = buildMobileStateHarness();
-  mandatory.elements['key-vault-dialog'].open = true;
-  mandatory.elements['key-vault-dialog'].dataset.mandatory = 'true';
-  assert.equal(mandatory.context.handleMobileBack(), 'handled');
-  assert.equal(mandatory.elements['key-vault-dialog'].open, true, 'mandatory vault dialog must not close on back');
+test('P0-1: handleMobileNavigation preserves server-rendered standalone panels on resize', () => {
+  const h = buildMobileStateHarness({
+    innerWidth: 390,
+    hash: '',
+    layoutClasses: ['chat-layout', 'chat-window-active'],
+    elements: {
+      'active-chat-window': null,
+      'ai-assistant-window': null,
+      'chat-window-container': new FakeElement('chat-window-container', []),
+      'sidebar-container': new FakeElement('sidebar-container', ['hidden']),
+    },
+  });
+  h.context.handleMobileNavigation();
+  assert.equal(h.layout.classList.contains('chat-window-active'), true, 'standalone panel stays active on resize');
+  assert.equal(h.elements['chat-window-container'].classList.contains('hidden'), false);
+  assert.equal(h.elements['sidebar-container'].classList.contains('hidden'), true);
+});
 
-  const optional = buildMobileStateHarness();
-  optional.elements['key-vault-dialog'].open = true;
-  optional.elements['key-vault-dialog'].dataset.mandatory = 'false';
-  assert.equal(optional.context.handleMobileBack(), 'handled');
-  assert.equal(optional.elements['key-vault-dialog'].open, false, 'non-mandatory vault dialog closes on back');
+test('P0-2: handleMobileBack follows key-vault-ui.js close button visibility instead of static data-mandatory', () => {
+  // Locked/mandatory state: close button is hidden -> absorbed, never calls raw vault.close()
+  const hiddenCloseBtn = new FakeElement('vault-close', [], { hidden: true });
+  const locked = buildMobileStateHarness({
+    elements: {
+      'key-vault-dialog': new FakeElement('key-vault-dialog', [], {
+        open: true,
+        dataset: { mandatory: 'false' },
+        queryMap: { '[data-vault-action="close"]': hiddenCloseBtn },
+      }),
+    },
+  });
+  assert.equal(locked.context.handleMobileBack(), 'handled');
+  assert.equal(hiddenCloseBtn.clicked, false, 'hidden close button must not be clicked');
+  assert.equal(locked.elements['key-vault-dialog'].closed, false, 'raw vault.close() must never bypass lock');
+
+  // Unlocked manage modal even when static data-mandatory="true": close button is visible -> clicks close cleanly
+  const visibleCloseBtn = new FakeElement('vault-close', [], { hidden: false });
+  const unlockedManage = buildMobileStateHarness({
+    elements: {
+      'key-vault-dialog': new FakeElement('key-vault-dialog', [], {
+        open: true,
+        dataset: { mandatory: 'true' },
+        queryMap: { '[data-vault-action="close"]': visibleCloseBtn },
+      }),
+    },
+  });
+  assert.equal(unlockedManage.context.handleMobileBack(), 'handled');
+  assert.equal(visibleCloseBtn.clicked, true, 'visible close button is triggered on unlocked manage modal');
+});
+
+test('P0-2: handleMobileBack closes #ai-search-overlay and routes settings-birthday back to settings-profile', () => {
+  const h = buildMobileStateHarness({ lastSidebarView: 'settings-birthday' });
+  h.elements['ai-search-overlay'].classList.remove('hidden');
+
+  assert.equal(h.context.handleMobileBack(), 'handled');
+  assert.equal(h.elements['ai-search-overlay'].classList.contains('hidden'), true);
+
+  assert.equal(h.context.handleMobileBack(), 'handled');
+  assert.deepEqual(h.navigated, ['settings-profile']);
 });
 
 test('P0-2: handleMobileBack dismisses context menu, settings-home-more-dropdown, subviews, and Dock tabs in priority order', () => {
@@ -299,7 +348,7 @@ test('Liquid Glass optics engine generates valid displacement scale and caches r
   assert.equal(canvasCreates, countAfterFirst, 'cache hit avoids re-encoding canvas');
 });
 
-test('Android WebView hard contracts remain intact across templates and MainActivity.java', () => {
+test('Android WebView hard contracts and SVG/hash invariants remain intact', () => {
   assert.ok(
     SIDEBAR_HTML.includes('id="main-menu-dropdown"') && SIDEBAR_HTML.includes('main-menu-item-custom'),
     'QR_LOGIN_MENU_JS target selector remains intact in sidebar.html'
@@ -311,7 +360,21 @@ test('Android WebView hard contracts remain intact across templates and MainActi
   assert.ok(
     MAIN_ACTIVITY_JAVA.includes('window.handleMobileBack') &&
       MAIN_ACTIVITY_JAVA.includes('key-vault-dialog') &&
+      MAIN_ACTIVITY_JAVA.includes('!vClose.hidden') &&
       MAIN_ACTIVITY_JAVA.includes('VmkKeystoreBridge.register'),
-    'MainActivity.java delegates back handling and retains VmkKeystoreBridge'
+    'MainActivity.java delegates back handling, guards hidden vault close button, and retains VmkKeystoreBridge'
+  );
+  assert.ok(
+    LIQUID_GLASS_JS.includes("'color-interpolation-filters': 'sRGB'") &&
+      !LIQUID_GLASS_JS.includes('colorInterpolationFilters'),
+    'SVG filter uses valid kebab-case color-interpolation-filters attribute'
+  );
+  assert.ok(
+    LIQUID_GLASS_JS.includes("barEl.addEventListener('pointercancel', cancelPointer)"),
+    'pointercancel cancels drag without triggering navigation'
+  );
+  assert.ok(
+    CHAT_JS.includes("window.location.hash !== '#ai-assistant-open'"),
+    'openAiAssistant compares hash with leading #'
   );
 });

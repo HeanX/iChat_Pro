@@ -471,7 +471,7 @@
         y: '0',
         width: maps.width,
         height: maps.height,
-        colorInterpolationFilters: 'sRGB'
+        'color-interpolation-filters': 'sRGB'
       });
       filter.appendChild(svgEl('feImage', {
         href: maps.mapUrl,
@@ -771,8 +771,25 @@
       }
     }
 
+    function cancelPointer() {
+      if (!phys.pointerDown) return;
+      phys.pointerDown = false;
+      phys.dragging = false;
+      phys.targetLift = 0;
+      phys.barPullTarget = 0;
+
+      if (phys.pointerId !== null) {
+        try { barEl.releasePointerCapture(phys.pointerId); } catch (_) {}
+        phys.pointerId = null;
+      }
+
+      var currentIdx = items.findIndex(function (it) { return it.id === activeId; });
+      phys.targetPos = currentIdx >= 0 ? currentIdx : 0;
+      ensureLoop();
+    }
+
     barEl.addEventListener('pointerup', finishPointer);
-    barEl.addEventListener('pointercancel', finishPointer);
+    barEl.addEventListener('pointercancel', cancelPointer);
 
     if (typeof ResizeObserver !== 'undefined') {
       var ro = new ResizeObserver(measure);

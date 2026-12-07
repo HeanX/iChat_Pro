@@ -8292,6 +8292,8 @@ input:checked + .slider:before {
 
   .mobile-header-glass-btn-primary {
     background: linear-gradient(180deg, rgba(59, 154, 245, 0.94) 0%, rgba(36, 126, 224, 0.96) 100%) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
     color: #ffffff !important;
     box-shadow:
       inset 0 1px 0 0 rgba(255, 255, 255, 0.42),
@@ -8301,10 +8303,35 @@ input:checked + .slider:before {
 
   [data-theme="dark"] .mobile-header-glass-btn-primary {
     background: linear-gradient(180deg, rgba(135, 116, 225, 0.94) 0%, rgba(108, 90, 200, 0.96) 100%) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
     box-shadow:
       inset 0 1px 0 0 rgba(255, 255, 255, 0.34),
       0 0 0 1px rgba(135, 116, 225, 0.35),
       0 8px 18px -6px rgba(118, 106, 200, 0.5) !important;
+  }
+
+  /* Redline 5: high-opacity (>= 0.9) text dropdown menus stay crisp opaque without backdrop-filter blur */
+  #main-menu-dropdown.main-menu-dropdown,
+  #main-menu-more-submenu.main-menu-more-submenu,
+  #chat-header-more-dropdown,
+  #ai-header-more-dropdown,
+  #settings-home-more-dropdown,
+  #contacts-fab-menu {
+    background: #ffffff !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  [data-theme="dark"] #main-menu-dropdown.main-menu-dropdown,
+  [data-theme="dark"] #main-menu-more-submenu.main-menu-more-submenu,
+  [data-theme="dark"] #chat-header-more-dropdown,
+  [data-theme="dark"] #ai-header-more-dropdown,
+  [data-theme="dark"] #settings-home-more-dropdown,
+  [data-theme="dark"] #contacts-fab-menu {
+    background: #212121 !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
   }
 
   /* ── Sidebar Chat Header (Progressive Blur + Aligned Search Pill) ────── */
@@ -8593,7 +8620,8 @@ input:checked + .slider:before {
     flex: 1 1 auto !important;
   }
 
-  .chat-header-avatar {
+  .chat-header-avatar,
+  #chat-header-avatar {
     width: 36px !important;
     height: 36px !important;
     min-width: 36px !important;

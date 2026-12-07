@@ -3195,7 +3195,7 @@ async function selectChat(chatId) {
     headerAvatar.textContent = conv.initials || '??';
     headerAvatar.style.backgroundColor = conv.avatar_color || '#5c6bc0';
   }
-  headerAvatar.className = `w-10 h-10 rounded-full text-white flex items-center justify-center font-bold text-sm shadow-sm overflow-hidden`;
+  headerAvatar.className = `chat-header-avatar w-10 h-10 rounded-full text-white flex items-center justify-center font-bold text-sm shadow-sm overflow-hidden`;
   const headerNameEl = document.getElementById("chat-header-name");
   headerNameEl.innerHTML = `<span>${escapeHtml(conv.name || 'Unknown')}</span>`;
   if (conv.peer_user_type === 'agent') {
@@ -3877,8 +3877,7 @@ const MOBILE_SETTINGS_SUBVIEWS = [
   'chat-folders',
   'stickers-emoji',
   'language',
-  'sessions-shortcuts',
-  'settings-birthday'
+  'sessions-shortcuts'
 ];
 
 function syncMobileDockUnread() {
@@ -3943,11 +3942,27 @@ function handleMobileNavigation() {
   const layout = document.querySelector('.chat-layout');
   const chatWin = document.getElementById("chat-window-container");
   const sidebar = document.getElementById("sidebar-container");
+  const activeChatEl = document.getElementById('active-chat-window');
+  const aiWinEl = document.getElementById('ai-assistant-window');
+
+  // Preserve server-rendered standalone panels (/contacts/, /groups/, /groups/<id>/)
+  // which render inside #chat-window-container without #active-chat-window/#ai-assistant-window.
+  const isStandalonePanel = Boolean(chatWin && !activeChatEl && !aiWinEl);
+  if (isStandalonePanel) {
+    if (layout && layout.classList.contains('chat-window-active')) {
+      if (sidebar) sidebar.classList.add('hidden');
+      chatWin.classList.remove('hidden');
+      chatWin.classList.add('w-full');
+    }
+    syncMobileDockState();
+    return;
+  }
+
   const hash = window.location.hash;
   const isChatHash = hash === '#chat-open' || hash === '#ai-assistant-open';
   const hasVisibleDetail =
-    (hash === '#chat-open' && !document.getElementById('active-chat-window')?.classList.contains('hidden')) ||
-    (hash === '#ai-assistant-open' && !document.getElementById('ai-assistant-window')?.classList.contains('hidden'));
+    (hash === '#chat-open' && activeChatEl && !activeChatEl.classList.contains('hidden')) ||
+    (hash === '#ai-assistant-open' && aiWinEl && !aiWinEl.classList.contains('hidden'));
 
   if (isChatHash && hasVisibleDetail) {
     if (layout) layout.classList.add('chat-window-active');
@@ -3968,15 +3983,14 @@ function handleMobileNavigation() {
 }
 
 function handleMobileBack() {
-  // 1. Mandatory E2EE Key Vault dialog guard (never bypass mandatory setup/unlock)
+  // 1. E2EE Key Vault dialog guard: defer strictly to key-vault-ui.js close button visibility
+  //    (never bypass locked/mandatory views via raw dialog.close(), and allow closing unlocked manage modal).
   const vault = document.getElementById('key-vault-dialog');
   if (vault && vault.open) {
-    if (vault.dataset && vault.dataset.mandatory === 'true') {
-      return 'handled';
-    }
     const vClose = vault.querySelector('[data-vault-action="close"]');
-    if (vClose) vClose.click();
-    else if (typeof vault.close === 'function') vault.close();
+    if (vClose && !vClose.hidden) {
+      vClose.click();
+    }
     return 'handled';
   }
 
@@ -4025,6 +4039,12 @@ function handleMobileBack() {
   if (chatSearch && !chatSearch.classList.contains('hidden')) {
     if (typeof closeChatSearch === 'function') closeChatSearch();
     else chatSearch.classList.add('hidden');
+    return 'handled';
+  }
+  const aiSearch = document.getElementById('ai-search-overlay');
+  if (aiSearch && !aiSearch.classList.contains('hidden')) {
+    if (typeof closeAiSearch === 'function') closeAiSearch();
+    else aiSearch.classList.add('hidden');
     return 'handled';
   }
 
@@ -4085,6 +4105,10 @@ function handleMobileBack() {
   // 9. Portrait sidebar subpages & non-chat Dock tabs
   if (window.innerWidth < 768) {
     const view = typeof lastSidebarView === 'string' ? lastSidebarView : 'chat';
+    if (view === 'settings-birthday') {
+      navigateSidebar('settings-profile');
+      return 'handled';
+    }
     if (MOBILE_SETTINGS_SUBVIEWS.includes(view)) {
       navigateSidebar('settings-home');
       return 'handled';
@@ -11510,7 +11534,7 @@ function openAiAssistant(sessionId = AI_CONVERSATION_ID) {
     document.getElementById("sidebar-container").classList.add("hidden");
     document.getElementById("chat-window-container").classList.remove("hidden");
     document.getElementById("chat-window-container").classList.add("w-full");
-    if (window.location.hash !== 'ai-assistant-open') {
+    if (window.location.hash !== '#ai-assistant-open') {
       window.location.hash = 'ai-assistant-open';
     }
     syncMobileDockState();

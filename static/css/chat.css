@@ -3122,7 +3122,8 @@ input:checked + .slider:before {
     z-index: 20;
     background-color: var(--chat-layout-bg, var(--color-bg)) !important;
     background-image: var(--chat-bg-image) !important;
-    background-size: 420px auto;
+    background-size: 120px 120px;
+    background-position: 0 0;
     background-repeat: repeat;
     transform: translate3d(100%, 0, 0);
     opacity: 0;
@@ -4985,7 +4986,7 @@ input:checked + .slider:before {
 
 
 [data-theme="dark"] #sidebar-search {
-  background: #2b2b2b !important;
+  background: #232d38 !important;
   color: #f1f5f9 !important;
 }
 
@@ -8483,33 +8484,106 @@ input:checked + .slider:before {
 
 @media (max-width: 767px) {
   :root {
-    --lg-dock-idle: #3c4a55;
-    --lg-dock-active: #007aff;
-    --lg-dock-platter-top: rgba(0, 122, 255, 0.13);
-    --lg-dock-platter-bottom: rgba(0, 122, 255, 0.08);
+    --lg-dock-idle: #526272;
+    --lg-dock-active: #3390ec;
+    --lg-dock-platter-top: rgba(51, 144, 236, 0.14);
+    --lg-dock-platter-bottom: rgba(51, 144, 236, 0.07);
     --lg-surface-glass: rgba(255, 255, 255, 0.78);
     --lg-surface-glass-strong: rgba(255, 255, 255, 0.86);
     --lg-rim-light: rgba(255, 255, 255, 0.92);
     --lg-rim-outer: rgba(0, 0, 0, 0.07);
-    --ios-grouped-bg: #f2f2f7;
+    --lg-chat-list-bg: #ffffff;
+    --lg-grouped-bg: #f1f3f5;
+    --lg-card-bg: #ffffff;
+    --lg-card-shadow: 0 0 0 1px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
+    --lg-ink-primary: #0f172a;
+    --lg-ink-secondary: #64748b;
+    --lg-ink-muted: #707579;
+    --lg-divider: rgba(15, 23, 42, 0.08);
+    --lg-accent: #3390ec;
+    --lg-chrome-bg: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.80) 0%,
+      rgba(248, 248, 250, 0.66) 100%
+    );
+    --lg-chrome-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.96),
+      inset 0 -0.5px 0 0 rgba(255, 255, 255, 0.65),
+      0 0 0 0.5px rgba(0, 0, 0, 0.08),
+      0 4px 16px -4px rgba(0, 0, 0, 0.10),
+      0 1px 3px rgba(0, 0, 0, 0.04);
+    --lg-search-bg-white: #f1f3f5;
+    --lg-search-bg-grouped: rgba(255, 255, 255, 0.86);
+    --lg-search-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.72),
+      0 0 0 0.5px rgba(15, 23, 42, 0.06);
+    --lg-topbar-fade-white: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.96) 0%,
+      rgba(255, 255, 255, 0.86) 62%,
+      rgba(255, 255, 255, 0) 100%
+    );
+    --lg-topbar-fade-grouped: linear-gradient(
+      180deg,
+      rgba(241, 243, 245, 0.96) 0%,
+      rgba(241, 243, 245, 0.86) 62%,
+      rgba(241, 243, 245, 0) 100%
+    );
+    --ios-grouped-bg: #f1f3f5;
     --ios-card-bg: #ffffff;
-    --ios-search-bg: #efeff4;
-    --ios-separator: rgba(60, 60, 67, 0.14);
+    --ios-search-bg: #f1f3f5;
+    --ios-separator: rgba(15, 23, 42, 0.08);
   }
 
   [data-theme="dark"] {
-    --lg-dock-idle: #9fb0bd;
-    --lg-dock-active: #0a84ff;
-    --lg-dock-platter-top: rgba(10, 132, 255, 0.20);
-    --lg-dock-platter-bottom: rgba(10, 132, 255, 0.11);
-    --lg-surface-glass: rgba(34, 34, 38, 0.78);
-    --lg-surface-glass-strong: rgba(28, 28, 30, 0.84);
+    --lg-dock-idle: #9aa7b8;
+    --lg-dock-active: #52a8ff;
+    --lg-dock-platter-top: rgba(82, 168, 255, 0.20);
+    --lg-dock-platter-bottom: rgba(51, 144, 236, 0.10);
+    --lg-surface-glass: rgba(23, 33, 43, 0.80);
+    --lg-surface-glass-strong: rgba(23, 33, 43, 0.88);
     --lg-rim-light: rgba(255, 255, 255, 0.16);
     --lg-rim-outer: rgba(255, 255, 255, 0.09);
-    --ios-grouped-bg: #000000;
-    --ios-card-bg: #1c1c1e;
-    --ios-search-bg: #1c1c1e;
-    --ios-separator: rgba(255, 255, 255, 0.10);
+    --lg-chat-list-bg: #17212b;
+    --lg-grouped-bg: #121b23;
+    --lg-card-bg: #17212b;
+    --lg-card-shadow: 0 0 0 1px rgba(255, 255, 255, 0.075), 0 4px 14px -6px rgba(0, 0, 0, 0.34);
+    --lg-ink-primary: #f1f5f9;
+    --lg-ink-secondary: #9aa7b8;
+    --lg-ink-muted: #7e8e9e;
+    --lg-divider: rgba(255, 255, 255, 0.075);
+    --lg-accent: #3390ec;
+    --lg-chrome-bg: linear-gradient(
+      180deg,
+      rgba(30, 43, 56, 0.78) 0%,
+      rgba(23, 33, 43, 0.66) 100%
+    );
+    --lg-chrome-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.22),
+      inset 0 -0.5px 0 0 rgba(255, 255, 255, 0.08),
+      0 0 0 0.5px rgba(255, 255, 255, 0.12),
+      0 8px 22px -6px rgba(0, 0, 0, 0.46);
+    --lg-search-bg-white: #232d38;
+    --lg-search-bg-grouped: rgba(23, 33, 43, 0.86);
+    --lg-search-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.08),
+      0 0 0 0.5px rgba(255, 255, 255, 0.08);
+    --lg-topbar-fade-white: linear-gradient(
+      180deg,
+      rgba(23, 33, 43, 0.96) 0%,
+      rgba(23, 33, 43, 0.86) 62%,
+      rgba(23, 33, 43, 0) 100%
+    );
+    --lg-topbar-fade-grouped: linear-gradient(
+      180deg,
+      rgba(18, 27, 35, 0.96) 0%,
+      rgba(18, 27, 35, 0.86) 62%,
+      rgba(18, 27, 35, 0) 100%
+    );
+    --ios-grouped-bg: #121b23;
+    --ios-card-bg: #17212b;
+    --ios-search-bg: #232d38;
+    --ios-separator: rgba(255, 255, 255, 0.075);
   }
 
   /* Hide floating yellow connection pill on mobile (status renders cleanly in top nav title) */
@@ -8541,10 +8615,10 @@ input:checked + .slider:before {
     inset: 0;
     border-radius: inherit;
     opacity: 0;
-    transition: opacity 220ms ease;
+    transition: opacity 260ms ease;
     background: radial-gradient(
-      110px circle at var(--lg-x, 50%) var(--lg-y, 50%),
-      rgba(255, 255, 255, 0.24),
+      120px circle at var(--lg-x, 50%) var(--lg-y, 50%),
+      rgba(255, 255, 255, 0.30),
       transparent 70%
     );
     z-index: 1;
@@ -8552,14 +8626,23 @@ input:checked + .slider:before {
 
   [data-theme="dark"] .lg-interactive::after {
     background: radial-gradient(
-      110px circle at var(--lg-x, 50%) var(--lg-y, 50%),
-      rgba(255, 255, 255, 0.12),
+      120px circle at var(--lg-x, 50%) var(--lg-y, 50%),
+      rgba(255, 255, 255, 0.14),
       transparent 70%
     );
   }
 
-  .lg-interactive:active::after {
+  .lg-interactive:active::after,
+  .mobile-dock-bar:active .mobile-dock-surface::after,
+  .mobile-dock-bar.is-pressed .mobile-dock-surface::after {
     opacity: 1;
+  }
+
+  @media (hover: hover) {
+    .lg-interactive:hover::after,
+    .mobile-dock-bar:hover .mobile-dock-surface::after {
+      opacity: 1;
+    }
   }
 
   /* ── Floating 4-Tab Liquid Glass Dock (Split _DockSurface + Clip.none) ─ */
@@ -8574,7 +8657,8 @@ input:checked + .slider:before {
     max-width: 388px;
     z-index: 30;
     pointer-events: none;
-    transition: opacity 200ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    visibility: visible;
+    transition: opacity 200ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0s;
   }
 
   .mobile-liquid-dock-nav.mobile-dock-hidden,
@@ -8582,12 +8666,21 @@ input:checked + .slider:before {
   body.mobile-keyboard-open .mobile-liquid-dock-nav {
     opacity: 0;
     pointer-events: none;
+    visibility: hidden;
     transform: translate3d(0, 26px, 0);
+    transition: opacity 200ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 200ms;
+  }
+
+  .mobile-liquid-dock-nav.mobile-dock-hidden .mobile-dock-bar,
+  .chat-layout.chat-window-active .mobile-liquid-dock-nav .mobile-dock-bar,
+  body.mobile-keyboard-open .mobile-liquid-dock-nav .mobile-dock-bar {
+    pointer-events: none;
   }
 
   .mobile-dock-bar {
     pointer-events: auto;
     position: relative;
+    isolation: isolate;
     height: 62px;
     padding: 4px;
     border-radius: 999px;
@@ -8603,18 +8696,19 @@ input:checked + .slider:before {
     inset: 0;
     border-radius: 999px;
     overflow: hidden;
+    pointer-events: none;
     z-index: 0;
     background: linear-gradient(
       180deg,
-      rgba(252, 253, 254, 0.56) 0%,
-      rgba(244, 246, 248, 0.44) 55%,
-      rgba(248, 250, 252, 0.52) 100%
+      rgba(252, 253, 254, 0.46) 0%,
+      rgba(244, 246, 248, 0.34) 55%,
+      rgba(248, 250, 252, 0.44) 100%
     );
     -webkit-backdrop-filter: blur(10px) saturate(210%) brightness(1.03);
     backdrop-filter: blur(10px) saturate(210%) brightness(1.03);
     box-shadow:
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.92),
-      inset 0 -1px 0 0 rgba(255, 255, 255, 0.55),
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.85),
+      inset 0 -1px 0 0 rgba(255, 255, 255, 0.48),
       0 0 0 1px rgba(15, 32, 42, 0.08),
       0 14px 34px -8px rgba(14, 38, 54, 0.18),
       0 3px 10px -2px rgba(14, 38, 54, 0.07);
@@ -8623,18 +8717,31 @@ input:checked + .slider:before {
   [data-theme="dark"] .mobile-dock-surface {
     background: linear-gradient(
       180deg,
-      rgba(30, 40, 48, 0.56) 0%,
-      rgba(20, 28, 34, 0.46) 55%,
-      rgba(24, 34, 42, 0.54) 100%
+      rgba(30, 43, 56, 0.56) 0%,
+      rgba(18, 27, 35, 0.44) 55%,
+      rgba(23, 33, 43, 0.52) 100%
     );
     -webkit-backdrop-filter: blur(10px) saturate(195%) brightness(1.06);
     backdrop-filter: blur(10px) saturate(195%) brightness(1.06);
     box-shadow:
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.30),
-      inset 0 -1px 0 0 rgba(255, 255, 255, 0.14),
-      0 0 0 1px rgba(255, 255, 255, 0.12),
-      0 16px 36px -8px rgba(0, 0, 0, 0.58),
-      0 3px 10px -2px rgba(0, 0, 0, 0.34);
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.24),
+      inset 0 -1px 0 0 rgba(255, 255, 255, 0.10),
+      0 0 0 1px rgba(255, 255, 255, 0.10),
+      0 16px 36px -8px rgba(0, 0, 0, 0.62),
+      0 3px 10px -2px rgba(0, 0, 0, 0.36);
+  }
+
+  /* When HiDPI rimImg is mounted, keep only ambient drop shadows on surfaceEl so no double ring appears */
+  .mobile-dock-surface.has-rim-optics {
+    box-shadow:
+      0 14px 34px -8px rgba(14, 38, 54, 0.18),
+      0 3px 10px -2px rgba(14, 38, 54, 0.07);
+  }
+
+  [data-theme="dark"] .mobile-dock-surface.has-rim-optics {
+    box-shadow:
+      0 16px 36px -8px rgba(0, 0, 0, 0.62),
+      0 3px 10px -2px rgba(0, 0, 0, 0.36);
   }
 
   .mobile-dock-rim {
@@ -8644,7 +8751,7 @@ input:checked + .slider:before {
     height: 100%;
     border-radius: 999px;
     pointer-events: none;
-    z-index: 3;
+    z-index: 6;
     display: none;
   }
 
@@ -8653,7 +8760,7 @@ input:checked + .slider:before {
     width: 100%;
     height: 100%;
     overflow: visible;
-    z-index: 5;
+    pointer-events: none;
   }
 
   .mobile-dock-platter {
@@ -8662,15 +8769,17 @@ input:checked + .slider:before {
     top: 0;
     border-radius: 999px;
     pointer-events: none;
-    z-index: 5;
+    z-index: 2;
     background: linear-gradient(180deg, var(--lg-dock-platter-top) 0%, var(--lg-dock-platter-bottom) 100%);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.55),
+      0 1px 3px rgba(0, 0, 0, 0.06);
   }
 
   [data-theme="dark"] .mobile-dock-platter {
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.10),
-      0 1px 4px rgba(0, 0, 0, 0.42);
+      inset 0 1px 0 rgba(255, 255, 255, 0.24),
+      0 1px 3px rgba(0, 0, 0, 0.14);
   }
 
   /* Lifted crystal water-droplet lens (expands +8px past bar rim during tap/drag) */
@@ -8681,20 +8790,21 @@ input:checked + .slider:before {
     border-radius: 999px;
     pointer-events: none;
     z-index: 8;
+    display: none;
     opacity: 0;
     background: linear-gradient(
       180deg,
-      rgba(255, 255, 255, 0.58) 0%,
-      rgba(255, 255, 255, 0.14) 46%,
+      rgba(255, 255, 255, 0.56) 0%,
+      rgba(255, 255, 255, 0.14) 44%,
       rgba(255, 255, 255, 0.34) 100%
     );
     -webkit-backdrop-filter: brightness(1.06) saturate(145%);
     backdrop-filter: brightness(1.06) saturate(145%);
     box-shadow:
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.96),
-      inset 0 -1px 0 0 rgba(255, 255, 255, 0.78),
-      0 0 0 1px rgba(15, 23, 42, 0.08),
-      0 8px 18px -4px rgba(15, 23, 42, 0.16);
+      inset 0 1.5px 0 0 rgba(255, 255, 255, 0.98),
+      inset 0 -1px 0 0 rgba(255, 255, 255, 0.82),
+      0 0 0 1px rgba(15, 32, 42, 0.10),
+      0 8px 18px -4px rgba(14, 38, 54, 0.14);
   }
 
   [data-theme="dark"] .mobile-dock-glass-lens {
@@ -8704,13 +8814,13 @@ input:checked + .slider:before {
       rgba(255, 255, 255, 0.05) 48%,
       rgba(255, 255, 255, 0.14) 100%
     );
-    -webkit-backdrop-filter: brightness(1.16) saturate(145%);
-    backdrop-filter: brightness(1.16) saturate(145%);
+    -webkit-backdrop-filter: brightness(1.18) saturate(145%);
+    backdrop-filter: brightness(1.18) saturate(145%);
     box-shadow:
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.44),
-      inset 0 -1px 0 0 rgba(255, 255, 255, 0.20),
-      0 0 0 1px rgba(255, 255, 255, 0.18),
-      0 10px 24px -4px rgba(0, 0, 0, 0.55);
+      inset 0 1.5px 0 0 rgba(255, 255, 255, 0.48),
+      inset 0 -1px 0 0 rgba(255, 255, 255, 0.24),
+      0 0 0 1px rgba(255, 255, 255, 0.20),
+      0 10px 24px -4px rgba(0, 0, 0, 0.50);
   }
 
   .mobile-dock-row-layer {
@@ -8723,12 +8833,16 @@ input:checked + .slider:before {
 
   .mobile-dock-inside-clip {
     position: absolute;
-    inset: 0;
+    left: 0;
+    top: 0;
+    border-radius: 999px;
+    overflow: hidden;
     z-index: 20;
     pointer-events: none;
   }
 
   .mobile-dock-inside-wrap {
+    position: relative;
     width: 100%;
     height: 100%;
   }
@@ -8837,29 +8951,38 @@ input:checked + .slider:before {
     background: transparent;
   }
 
-  /* ── Full-bleed Edge-to-Edge Telegram iOS 26 Surfaces ───────────────── */
-  #sidebar-chat-view,
-  #sidebar-container > .sidebar-view,
-  #sidebar-container > .sidebar-view.settings-template-view > .flex-1 {
+  /* ── Clean Neutral Telegram Surfaces Aligned to Landscape Palette ───── */
+  #sidebar-container,
+  [data-theme="dark"] #sidebar-container {
+    background: var(--lg-chat-list-bg) !important;
+  }
+
+  #sidebar-chat-view {
+    position: relative !important;
     border-radius: 0 !important;
     box-shadow: none !important;
     border: 0 !important;
     margin: 0 !important;
-    background: #ffffff !important;
+    background: var(--lg-chat-list-bg) !important;
   }
 
-  [data-theme="dark"] #sidebar-chat-view,
+  #sidebar-container > .sidebar-view,
+  #sidebar-container > .sidebar-view.settings-template-view > .flex-1 {
+    position: relative !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    border: 0 !important;
+    margin: 0 !important;
+    background: var(--lg-grouped-bg) !important;
+  }
+
+  [data-theme="dark"] #sidebar-chat-view {
+    background: var(--lg-chat-list-bg) !important;
+  }
+
   [data-theme="dark"] #sidebar-container > .sidebar-view,
   [data-theme="dark"] #sidebar-container > .sidebar-view.settings-template-view > .flex-1 {
-    background: #000000 !important;
-  }
-
-  /* iOS Grouped gray background for Settings, Contacts & Groups */
-  #sidebar-container > #sidebar-view-settings-home,
-  #sidebar-container > #sidebar-view-contacts,
-  #sidebar-container > #sidebar-view-groups,
-  #sidebar-container > .sidebar-view.settings-view {
-    background: var(--ios-grouped-bg) !important;
+    background: var(--lg-grouped-bg) !important;
   }
 
   /* Keep toast neatly inside top nav bar zone so it never covers profile avatar */
@@ -8873,7 +8996,7 @@ input:checked + .slider:before {
     display: none !important;
   }
 
-  /* ── Floating Circular Liquid Glass Header Buttons (Telegram iOS 26) ── */
+  /* ── Floating Circular Liquid Glass Header Orbs (iOS 26 Chrome) ─────── */
   .mobile-header-glass-btn,
   #sidebar-chat-header #drawer-btn,
   #sidebar-chat-header #drawer-btn.sidebar-telegram-menu,
@@ -8889,15 +9012,17 @@ input:checked + .slider:before {
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
-    color: var(--color-text-main) !important;
-    background: var(--lg-surface-glass) !important;
-    -webkit-backdrop-filter: blur(14px) saturate(180%);
-    backdrop-filter: blur(14px) saturate(180%);
-    box-shadow:
-      inset 0 1px 0 0 var(--lg-rim-light),
-      0 0 0 1px var(--lg-rim-outer),
-      0 4px 12px -4px rgba(0, 0, 0, 0.10);
-    transition: transform 140ms ease, background-color 160ms ease;
+    color: var(--lg-ink-primary) !important;
+    background: var(--lg-chrome-bg) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(195%);
+    backdrop-filter: blur(18px) saturate(195%);
+    box-shadow: var(--lg-chrome-shadow) !important;
+    transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 160ms ease;
+  }
+
+  .mobile-header-glass-btn.lg-rim-sheen::before,
+  #sidebar-chat-header #drawer-btn.lg-rim-sheen::before {
+    display: none !important;
   }
 
   [data-theme="dark"] .mobile-header-glass-btn,
@@ -8906,15 +9031,14 @@ input:checked + .slider:before {
   [data-theme="dark"] #sidebar-chat-header #drawer-btn.sidebar-telegram-menu:hover,
   [data-theme="dark"] #sidebar-chat-header #drawer-btn.sidebar-telegram-menu.active,
   [data-theme="dark"] #sidebar-view-settings-home .settings-home-icon-btn {
-    color: #ffffff !important;
-    background: rgba(38, 38, 42, 0.82) !important;
-    box-shadow:
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.14),
-      0 0 0 1px rgba(255, 255, 255, 0.08),
-      0 4px 12px -4px rgba(0, 0, 0, 0.45);
+    color: var(--lg-ink-primary) !important;
+    background: var(--lg-chrome-bg) !important;
+    box-shadow: var(--lg-chrome-shadow) !important;
   }
 
-  #sidebar-chat-header #drawer-btn svg {
+  #sidebar-chat-header #drawer-btn svg,
+  .mobile-header-glass-btn svg,
+  #sidebar-view-settings-home .settings-home-icon-btn svg {
     width: 19px !important;
     height: 19px !important;
     stroke-width: 2;
@@ -8923,26 +9047,27 @@ input:checked + .slider:before {
   .mobile-header-glass-btn:active,
   #sidebar-chat-header #drawer-btn:active,
   #sidebar-view-settings-home .settings-home-icon-btn:active {
-    transform: scale(0.93);
+    transform: scale(0.92);
   }
 
   .mobile-header-glass-btn-primary {
-    background: #007aff !important;
+    background: linear-gradient(180deg, #4ea4f5 0%, #3390ec 100%) !important;
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
     color: #ffffff !important;
     box-shadow:
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.35),
-      0 6px 16px -6px rgba(0, 122, 255, 0.48) !important;
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.40),
+      0 6px 14px -6px rgba(51, 144, 236, 0.42) !important;
   }
 
   [data-theme="dark"] .mobile-header-glass-btn-primary {
-    background: #0a84ff !important;
+    background: linear-gradient(180deg, #4ca3f6 0%, #3390ec 100%) !important;
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
+    color: #ffffff !important;
     box-shadow:
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.28),
-      0 6px 16px -6px rgba(10, 132, 255, 0.50) !important;
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.34),
+      0 6px 16px -6px rgba(51, 144, 236, 0.46) !important;
   }
 
   /* Redline 5: high-opacity (>= 0.9) text dropdown menus stay crisp opaque without backdrop-filter blur */
@@ -8951,10 +9076,14 @@ input:checked + .slider:before {
   #chat-header-more-dropdown,
   #ai-header-more-dropdown,
   #settings-home-more-dropdown,
-  #contacts-fab-menu {
+  #contacts-fab-menu,
+  #search-results-dropdown {
     background: #ffffff !important;
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
+    border-radius: 16px !important;
+    border: 1px solid rgba(15, 23, 42, 0.08) !important;
+    box-shadow: 0 14px 32px -10px rgba(15, 23, 42, 0.18), 0 4px 10px -4px rgba(15, 23, 42, 0.06) !important;
   }
 
   [data-theme="dark"] #main-menu-dropdown.main-menu-dropdown,
@@ -8962,28 +9091,91 @@ input:checked + .slider:before {
   [data-theme="dark"] #chat-header-more-dropdown,
   [data-theme="dark"] #ai-header-more-dropdown,
   [data-theme="dark"] #settings-home-more-dropdown,
-  [data-theme="dark"] #contacts-fab-menu {
-    background: #1c1c1e !important;
+  [data-theme="dark"] #contacts-fab-menu,
+  [data-theme="dark"] #search-results-dropdown {
+    background: #17212b !important;
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
+    border: 1px solid rgba(255, 255, 255, 0.08) !important;
+    box-shadow: 0 18px 38px -10px rgba(0, 0, 0, 0.60) !important;
   }
 
-  /* ── Telegram iOS 26 Two-Row Chats Header ───────────────────────────── */
+  /* ── Progressive-Blur Floating Headers ─────────────────────────────── */
+  #sidebar-chat-header,
+  #sidebar-view-contacts .mobile-contacts-header,
+  #sidebar-view-groups .mobile-groups-header,
+  #sidebar-view-settings-home .settings-home-header {
+    position: absolute !important;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 25;
+    isolation: isolate;
+    overflow: visible !important;
+    background: transparent !important;
+    border-bottom: 0 !important;
+  }
+
+  [data-theme="dark"] #sidebar-chat-header,
+  [data-theme="dark"] #sidebar-view-contacts .mobile-contacts-header,
+  [data-theme="dark"] #sidebar-view-groups .mobile-groups-header,
+  [data-theme="dark"] #sidebar-view-settings-home .settings-home-header {
+    background: transparent !important;
+  }
+
+  #sidebar-chat-header::before {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    inset: 0 0 -14px 0;
+    z-index: -1;
+    background: var(--lg-topbar-fade-white);
+    backdrop-filter: blur(16px) saturate(180%);
+    -webkit-backdrop-filter: blur(16px) saturate(180%);
+    mask-image: linear-gradient(to bottom, #000 0%, #000 68%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 68%, transparent 100%);
+  }
+
+  #sidebar-view-contacts .mobile-contacts-header::before,
+  #sidebar-view-groups .mobile-groups-header::before {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    inset: 0 0 -14px 0;
+    z-index: -1;
+    background: var(--lg-topbar-fade-grouped);
+    backdrop-filter: blur(16px) saturate(180%);
+    -webkit-backdrop-filter: blur(16px) saturate(180%);
+    mask-image: linear-gradient(to bottom, #000 0%, #000 68%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 68%, transparent 100%);
+  }
+
+  /* Tight -8px fade on Settings header so profile avatar stays 100% crisp below 70px padding */
+  #sidebar-view-settings-home .settings-home-header::before {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    inset: 0 0 -8px 0;
+    z-index: -1;
+    background: var(--lg-topbar-fade-grouped);
+    backdrop-filter: blur(14px) saturate(180%);
+    -webkit-backdrop-filter: blur(14px) saturate(180%);
+    mask-image: linear-gradient(to bottom, #000 0%, #000 60%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 60%, transparent 100%);
+  }
+
+  #sidebar-chat-header:has(#main-menu-dropdown:not(.hidden)),
+  #sidebar-view-settings-home .settings-home-header:has(#settings-home-more-dropdown:not(.hidden)) {
+    z-index: 40;
+  }
+
   #sidebar-chat-header {
     display: flex !important;
     flex-wrap: wrap !important;
     align-items: center !important;
-    padding: 10px 14px 10px 14px !important;
+    padding: 10px 14px 8px 14px !important;
     row-gap: 10px !important;
     column-gap: 8px !important;
-    background: #ffffff !important;
-    border-bottom: 1px solid var(--ios-separator) !important;
-    position: relative;
-    z-index: 15;
-  }
-
-  [data-theme="dark"] #sidebar-chat-header {
-    background: #000000 !important;
   }
 
   #sidebar-chat-header > :not([hidden]) ~ :not([hidden]) {
@@ -9005,11 +9197,11 @@ input:checked + .slider:before {
     display: flex !important;
     align-items: center;
     justify-content: center;
-    padding-left: 40px;
+    padding-left: 46px;
     font-size: 17px;
     line-height: 22px;
     font-weight: 600;
-    color: var(--color-text-main);
+    color: var(--lg-ink-primary);
     letter-spacing: -0.01em;
   }
 
@@ -9025,115 +9217,223 @@ input:checked + .slider:before {
     min-width: 100% !important;
     display: flex;
     align-items: center;
-    height: 36px !important;
+    height: 38px !important;
   }
 
-  #sidebar-chat-header .sidebar-telegram-search > span {
+  /* Reset Tailwind pl-3 / pl-3.5 on search icon spans so Contacts/Groups icons never touch placeholder text */
+  #sidebar-chat-header .sidebar-telegram-search > span,
+  #sidebar-view-contacts .mobile-search-wrap > span,
+  #sidebar-view-groups .mobile-search-wrap > span,
+  #sidebar-view-group-add-members .relative > span {
+    left: 14px !important;
+    padding-left: 0 !important;
+    width: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     z-index: 2;
-    left: 12px;
-    color: #8e8e93 !important;
+    color: var(--lg-ink-muted) !important;
   }
 
-  #sidebar-chat-header .sidebar-telegram-search svg {
+  #sidebar-chat-header .sidebar-telegram-search svg,
+  #sidebar-view-contacts .mobile-search-wrap svg,
+  #sidebar-view-groups .mobile-search-wrap svg,
+  #sidebar-view-group-add-members .relative svg {
     width: 16px !important;
     height: 16px !important;
     stroke-width: 2;
   }
 
-  #sidebar-chat-header #sidebar-search {
-    height: 36px !important;
-    padding-left: 36px !important;
+  #sidebar-chat-header #sidebar-search,
+  #contacts-header-search,
+  #groups-sidebar-search,
+  #group-add-search-input {
+    height: 38px !important;
+    padding-left: 38px !important;
     padding-right: 14px !important;
     font-size: 15px !important;
+    line-height: 20px !important;
     font-weight: 400 !important;
-    border-radius: 18px !important;
-    background: var(--ios-search-bg) !important;
+    border-radius: 999px !important;
+    color: var(--lg-ink-primary) !important;
     border: 0 !important;
+  }
+
+  #sidebar-chat-header #sidebar-search {
+    background: var(--lg-search-bg-white) !important;
     box-shadow: none !important;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
 
-  /* ── Scrollable Lists Pass Behind Floating Liquid Glass Dock ────────── */
-  #sidebar-chat-list,
-  #sidebar-contacts-content,
-  #sidebar-view-groups > .overflow-y-auto,
-  #sidebar-view-settings-home > .overflow-y-auto {
-    padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px)) !important;
+  #contacts-header-search,
+  #groups-sidebar-search,
+  #group-add-search-input {
+    background: var(--lg-search-bg-grouped) !important;
+    box-shadow: var(--lg-search-shadow) !important;
+    -webkit-backdrop-filter: blur(12px) saturate(180%);
+    backdrop-filter: blur(12px) saturate(180%);
   }
 
-  /* Full-bleed Telegram iOS 26 Chat List (NO desktop blue active strip!) */
+  #sidebar-chat-header #sidebar-search::placeholder,
+  #contacts-header-search::placeholder,
+  #groups-sidebar-search::placeholder,
+  #group-add-search-input::placeholder {
+    color: var(--lg-ink-muted) !important;
+  }
+
+  #sidebar-chat-header #sidebar-search:focus,
+  #contacts-header-search:focus,
+  #groups-sidebar-search:focus,
+  #group-add-search-input:focus {
+    outline: none !important;
+    box-shadow:
+      var(--lg-search-shadow),
+      0 0 0 2px rgba(51, 144, 236, 0.28) !important;
+  }
+
+  [data-theme="dark"] #sidebar-chat-header #sidebar-search:focus,
+  [data-theme="dark"] #contacts-header-search:focus,
+  [data-theme="dark"] #groups-sidebar-search:focus,
+  [data-theme="dark"] #group-add-search-input:focus {
+    box-shadow:
+      var(--lg-search-shadow),
+      0 0 0 2px rgba(82, 168, 255, 0.36) !important;
+  }
+
+  /* ── Scrollable Lists Pass Behind Top Blur & Bottom Floating Dock ──── */
   #sidebar-chat-list {
-    padding-left: 0 !important;
-    padding-right: 0 !important;
+    padding: 106px 0 calc(92px + env(safe-area-inset-bottom, 0px)) 0 !important;
+  }
+
+  #sidebar-contacts-content,
+  #sidebar-view-groups > .overflow-y-auto {
+    padding: 108px 0 calc(92px + env(safe-area-inset-bottom, 0px)) 0 !important;
+  }
+
+  #sidebar-view-settings-home > .overflow-y-auto {
+    padding: 70px 0 calc(92px + env(safe-area-inset-bottom, 0px)) 0 !important;
+  }
+
+  /* ── Screen 1: Chats Authentic Full-Bleed Telegram iOS 26 ──────────── */
+  #sidebar-chat-list > * {
+    border-top: 0 !important;
+    border-bottom: 0 !important;
+    margin-top: 0 !important;
   }
 
   #sidebar-chat-list .chat-item-btn.telegram-chat-item {
+    width: 100% !important;
     border-radius: 0 !important;
-    padding: 9px 14px !important;
+    padding: 10px 16px !important;
     margin: 0 !important;
-    min-height: 72px;
+    min-height: 74px;
     position: relative;
     background: transparent !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
     -webkit-touch-callout: none;
     user-select: none;
     -webkit-user-select: none;
+    transition: background-color 140ms ease;
   }
 
   #sidebar-chat-list .chat-item-btn.telegram-chat-item::after {
+    display: block !important;
     content: "";
     position: absolute;
-    left: 78px;
+    left: 80px;
     right: 0;
     bottom: 0;
     height: 1px;
-    background: var(--ios-separator);
+    background: var(--lg-divider);
     pointer-events: none;
+  }
+
+  #sidebar-chat-list > :last-child .telegram-chat-item::after {
+    display: none !important;
   }
 
   /* Strip desktop persistent blue selection bar on single-pane mobile */
   #sidebar-chat-list .chat-item-btn.telegram-chat-item.active,
   [data-theme="dark"] #sidebar-chat-list .chat-item-btn.telegram-chat-item.active {
     background: transparent !important;
-    color: var(--color-text-main) !important;
+    color: var(--lg-ink-primary) !important;
   }
 
   #sidebar-chat-list .chat-item-btn.telegram-chat-item.active .telegram-chat-title,
   #sidebar-chat-list .chat-item-btn.telegram-chat-item.active .telegram-chat-title span {
-    color: var(--color-text-main) !important;
+    color: var(--lg-ink-primary) !important;
   }
 
   #sidebar-chat-list .chat-item-btn.telegram-chat-item.active .telegram-chat-preview,
   #sidebar-chat-list .chat-item-btn.telegram-chat-item.active .telegram-chat-time {
-    color: var(--color-text-secondary) !important;
+    color: var(--lg-ink-secondary) !important;
   }
 
   #sidebar-chat-list .chat-item-btn.telegram-chat-item:active {
-    background: rgba(0, 0, 0, 0.05) !important;
+    background: rgba(0, 0, 0, 0.045) !important;
   }
 
   [data-theme="dark"] #sidebar-chat-list .chat-item-btn.telegram-chat-item:active {
-    background: rgba(255, 255, 255, 0.07) !important;
+    background: rgba(255, 255, 255, 0.08) !important;
   }
 
   #sidebar-chat-list .telegram-chat-avatar {
     width: 52px !important;
     height: 52px !important;
+    box-shadow: none !important;
   }
 
   #sidebar-chat-list .telegram-chat-title {
     font-size: 16px !important;
+    line-height: 22px !important;
     font-weight: 600 !important;
+    color: var(--lg-ink-primary) !important;
   }
 
   #sidebar-chat-list .telegram-chat-preview {
     font-size: 14px !important;
+    line-height: 19px !important;
     font-weight: 400 !important;
+    color: var(--lg-ink-secondary) !important;
   }
 
   #sidebar-chat-list .telegram-chat-time {
-    font-size: 13px !important;
+    font-size: 12px !important;
+    line-height: 16px !important;
     font-weight: 400 !important;
+    color: var(--lg-ink-muted) !important;
+    font-variant-numeric: tabular-nums;
+  }
+
+  #sidebar-chat-list .user-role-badge.badge-agent,
+  #sidebar-chat-list .user-role-badge.badge-bot {
+    border-radius: 999px !important;
+    padding: 1px 7px !important;
+    font-size: 11px !important;
+    line-height: 16px !important;
+    font-weight: 400 !important;
+    border: 0 !important;
+    background: rgba(51, 144, 236, 0.12) !important;
+    color: #3390ec !important;
+  }
+
+  [data-theme="dark"] #sidebar-chat-list .user-role-badge.badge-agent,
+  [data-theme="dark"] #sidebar-chat-list .user-role-badge.badge-bot {
+    background: rgba(82, 168, 255, 0.20) !important;
+    color: #52a8ff !important;
+  }
+
+  #sidebar-chat-list .telegram-chat-unread {
+    border-radius: 999px !important;
+    font-size: 12px !important;
+    line-height: 16px !important;
+    font-weight: 400 !important;
+    background: var(--lg-accent) !important;
+    color: #ffffff !important;
+    box-shadow: none !important;
   }
 
   /* On mobile Contacts, top-right + glass button triggers popover menu cleanly without duplicate bottom FAB */
@@ -9141,6 +9441,7 @@ input:checked + .slider:before {
     top: 56px !important;
     right: 14px !important;
     bottom: auto !important;
+    z-index: 28;
   }
 
   #contacts-fab-btn {
@@ -9153,89 +9454,204 @@ input:checked + .slider:before {
     right: 0 !important;
   }
 
-  /* ── Contacts & Groups: Two-Row Telegram iOS 26 Headers ─────────────── */
+  /* ── Screen 2 & 3: Contacts & Groups Floating Headers ──────────────── */
   #sidebar-view-contacts .mobile-contacts-header,
   #sidebar-view-groups .mobile-groups-header {
     display: flex !important;
     flex-direction: column !important;
     align-items: stretch !important;
-    padding: 10px 16px 10px 16px !important;
+    padding: 10px 14px 8px 14px !important;
     gap: 10px !important;
-    border-bottom: 0 !important;
-    background: var(--ios-grouped-bg) !important;
   }
 
-  [data-theme="dark"] #sidebar-view-contacts .mobile-contacts-header,
-  [data-theme="dark"] #sidebar-view-groups .mobile-groups-header {
-    background: #000000 !important;
-  }
-
-  /* Portrait Contacts iOS Grouped Card adaptation */
+  /* ── Screen 2: Contacts Crisp iOS 26 Inset Grouped ─────────────────── */
   .contacts-sidebar-shell {
-    padding: 4px 16px 24px 16px;
+    padding: 6px 16px 24px 16px;
     gap: 18px;
+  }
+
+  .contacts-section-block[data-contacts-add-section="1"] {
+    position: relative;
+    z-index: 8;
+  }
+
+  .contacts-alert {
+    border-radius: 14px;
+    padding: 10px 14px;
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 400;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+
+  .contacts-section-header {
+    padding: 0 12px 6px 12px;
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 400;
+    color: var(--lg-ink-secondary);
+  }
+
+  .contacts-section-count {
+    min-width: 22px;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(118, 118, 128, 0.12);
+    box-shadow: none;
+    color: var(--lg-ink-secondary);
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 400;
+  }
+
+  [data-theme="dark"] .contacts-section-count {
+    background: rgba(118, 118, 128, 0.24);
+    box-shadow: none;
+    color: var(--lg-ink-secondary);
   }
 
   .contacts-card,
   [data-theme="dark"] .contacts-card,
   .contacts-sp-card,
   [data-theme="dark"] .contacts-sp-card {
-    background: var(--ios-card-bg);
-    border: 0;
-    border-radius: 24px;
-    box-shadow: none;
+    background: var(--lg-card-bg) !important;
+    border: 0 !important;
+    border-radius: 20px !important;
+    box-shadow: var(--lg-card-shadow) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  .contacts-card-list {
+    overflow: hidden !important;
   }
 
   .contacts-add-card {
-    padding: 12px 14px;
+    overflow: visible !important;
+    padding: 12px 14px !important;
   }
 
   .contacts-add-input {
-    height: 42px;
-    background: var(--ios-search-bg);
-    border-color: transparent;
-    font-size: 15px;
+    height: 40px;
+    border-radius: 999px;
+    background: #f1f3f5;
+    border: 0;
+    box-shadow: none;
+    color: var(--lg-ink-primary);
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 400;
   }
 
   [data-theme="dark"] .contacts-add-input {
-    background: #2c2c2e;
-    border-color: transparent;
+    background: #232d38;
+    border: 0;
+    box-shadow: none;
+    color: var(--lg-ink-primary);
   }
 
   .contacts-add-btn {
-    height: 42px;
+    height: 40px;
     padding: 0 18px;
-    background: #007aff;
-    font-size: 15px;
+    border-radius: 999px;
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 600;
+    color: #ffffff;
+    background: var(--lg-accent);
+    box-shadow: none;
   }
 
   [data-theme="dark"] .contacts-add-btn {
-    background: #0a84ff;
+    background: var(--lg-accent);
+    box-shadow: none;
   }
 
   .contacts-row {
-    padding: 12px 16px;
+    padding: 11px 16px;
   }
 
   .contacts-row:not(:last-child)::after,
   [data-theme="dark"] .contacts-row:not(:last-child)::after {
     left: 72px;
-    background: var(--ios-separator);
+    right: 0;
+    background: var(--lg-divider);
   }
 
   .contacts-avatar {
     width: 44px;
     height: 44px;
+    box-shadow: none !important;
   }
 
   .contacts-row-name {
-    font-size: 16px;
-    line-height: 22px;
+    font-size: 15px;
+    line-height: 21px;
+    font-weight: 600;
+    color: var(--lg-ink-primary);
   }
 
   .contacts-row-sub {
+    font-size: 12px;
+    line-height: 17px;
+    font-weight: 400;
+    color: var(--lg-ink-muted);
+  }
+
+  .contacts-msg-btn {
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 999px;
     font-size: 13px;
     line-height: 18px;
+    font-weight: 400;
+    background: rgba(51, 144, 236, 0.12);
+    color: #3390ec;
+    box-shadow: none;
+  }
+
+  [data-theme="dark"] .contacts-msg-btn {
+    background: rgba(82, 168, 255, 0.18);
+    color: #52a8ff;
+    box-shadow: none;
+  }
+
+  .contacts-remove-icon-btn {
+    width: 32px;
+    height: 32px;
+    background: transparent;
+    color: var(--lg-ink-muted);
+  }
+
+  [data-theme="dark"] .contacts-remove-icon-btn {
+    background: transparent;
+    color: var(--lg-ink-muted);
+  }
+
+  .contacts-accept-btn {
+    background: #34c759;
+    color: #ffffff;
+    box-shadow: none;
+  }
+
+  .contacts-reject-btn,
+  .contacts-pending-pill {
+    background: rgba(118, 118, 128, 0.12);
+    color: var(--lg-ink-secondary);
+    box-shadow: none;
+  }
+
+  [data-theme="dark"] .contacts-reject-btn,
+  [data-theme="dark"] .contacts-pending-pill {
+    background: rgba(118, 118, 128, 0.24);
+    color: var(--lg-ink-secondary);
+    box-shadow: none;
   }
 
   .mobile-contacts-header > :not([hidden]) ~ :not([hidden]),
@@ -9261,38 +9677,188 @@ input:checked + .slider:before {
     font-size: 17px;
     line-height: 22px;
     font-weight: 600;
-    color: var(--color-text-main);
+    color: var(--lg-ink-primary);
+    letter-spacing: -0.01em;
   }
 
   .mobile-search-wrap {
     width: 100%;
   }
 
-  #contacts-header-search,
-  #groups-sidebar-search {
-    height: 36px !important;
-    border-radius: 18px !important;
-    font-size: 15px !important;
-    font-weight: 400 !important;
-    background: var(--ios-search-bg) !important;
+  /* ── Screen 3: Groups Crisp iOS 26 Inset Grouped (High Contrast) ───── */
+  #sidebar-view-groups .groups-sidebar-body {
+    display: flex !important;
+    flex-direction: column !important;
+    padding: 6px 16px 24px 16px !important;
+    gap: 18px !important;
+  }
+
+  #sidebar-view-groups .settings-template-card.groups-sidebar-summary {
+    width: 100% !important;
+    margin: 0 !important;
+    border-radius: 20px !important;
     border: 0 !important;
+    overflow: hidden;
+    background: var(--lg-card-bg) !important;
+    box-shadow: var(--lg-card-shadow) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  #sidebar-view-groups .settings-template-card.groups-sidebar-summary .settings-template-row {
+    min-height: 60px !important;
+    padding: 11px 16px !important;
+    gap: 14px !important;
+    background: transparent !important;
+  }
+
+  #sidebar-view-groups .settings-template-card.groups-sidebar-summary .settings-template-row-icon {
+    width: 36px !important;
+    height: 36px !important;
+    border-radius: 10px !important;
+    background: linear-gradient(180deg, #4ea4f5 0%, #3390ec 100%) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34);
+    color: #ffffff !important;
+  }
+
+  #sidebar-view-groups .settings-template-card.groups-sidebar-summary .settings-template-row-title {
+    font-size: 16px !important;
+    line-height: 22px !important;
+    font-weight: 600 !important;
+    color: var(--lg-accent) !important;
+  }
+
+  #sidebar-view-groups .settings-template-card.groups-sidebar-summary .settings-template-row-subtitle {
+    font-size: 13px !important;
+    line-height: 18px !important;
+    font-weight: 400 !important;
+    color: var(--lg-ink-muted) !important;
+    margin-top: 2px !important;
+  }
+
+  #sidebar-view-groups .settings-template-card.groups-sidebar-summary .settings-template-chevron {
+    color: var(--lg-ink-muted) !important;
+    opacity: 0.55;
+  }
+
+  #sidebar-view-groups .settings-template-card.groups-sidebar-list-card {
+    width: 100% !important;
+    margin: 0 !important;
+    background: var(--lg-card-bg) !important;
+    border-radius: 20px !important;
+    border: 0 !important;
+    overflow: hidden;
+    box-shadow: var(--lg-card-shadow) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  #sidebar-view-groups .groups-sidebar-section-head {
+    min-height: 44px;
+    padding: 0 16px;
+    border-bottom: 1px solid var(--lg-divider);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 400;
+    color: var(--lg-ink-secondary);
+  }
+
+  #sidebar-view-groups #groups-sidebar-count {
+    min-width: 22px;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 400;
+    background: rgba(118, 118, 128, 0.12);
+    color: var(--lg-ink-secondary);
+  }
+
+  [data-theme="dark"] #sidebar-view-groups #groups-sidebar-count {
+    background: rgba(118, 118, 128, 0.24);
+    color: var(--lg-ink-secondary);
+  }
+
+  #sidebar-view-groups .groups-sidebar-row {
+    position: relative;
+    min-height: 66px;
+    grid-template-columns: minmax(0, 1fr) 48px;
+  }
+
+  #sidebar-view-groups .groups-sidebar-row:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    left: 72px;
+    right: 0;
+    bottom: 0;
+    height: 1px;
+    background: var(--lg-divider);
+    pointer-events: none;
+  }
+
+  #sidebar-view-groups .groups-sidebar-avatar {
+    width: 44px;
+    height: 44px;
     box-shadow: none !important;
   }
 
-  /* ── Settings Home: 1:1 Telegram iOS 26 Grouped Layout (Light & Dark) ─ */
-  #sidebar-view-settings-home {
-    background-color: var(--ios-grouped-bg) !important;
+  #sidebar-view-groups .groups-sidebar-title {
+    font-size: 15px;
+    line-height: 21px;
+    font-weight: 600;
+    color: var(--lg-ink-primary);
   }
 
+  #sidebar-view-groups .groups-sidebar-subtitle {
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 400;
+    color: var(--lg-ink-secondary);
+  }
+
+  #sidebar-view-groups .groups-sidebar-meta:not(:empty) {
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(118, 118, 128, 0.10);
+    color: var(--lg-ink-secondary);
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 400;
+  }
+
+  [data-theme="dark"] #sidebar-view-groups .groups-sidebar-meta:not(:empty) {
+    background: rgba(118, 118, 128, 0.22);
+    color: var(--lg-ink-secondary);
+  }
+
+  #sidebar-view-groups .groups-sidebar-action {
+    width: 32px;
+    height: 32px;
+    border-radius: 999px;
+    background: rgba(51, 144, 236, 0.12);
+    color: #3390ec;
+  }
+
+  [data-theme="dark"] #sidebar-view-groups .groups-sidebar-action {
+    background: rgba(82, 168, 255, 0.18);
+    color: #52a8ff;
+  }
+
+  /* ── Screen 4: Settings Home Authentic Telegram iOS 26 ──────────────── */
   #sidebar-view-settings-home .settings-home-header {
-    padding: 12px 16px 8px 16px !important;
+    padding: 10px 14px 8px 14px !important;
     min-height: 58px !important;
-    border-bottom: 0 !important;
-    background: transparent !important;
     justify-content: space-between !important;
   }
 
-  /* Hide left-aligned desktop "Settings" title so hero avatar rises like Telegram iOS 26 */
+  /* Hide left-aligned desktop "Settings" title so hero avatar rises cleanly */
   #sidebar-view-settings-home .mobile-settings-desktop-title {
     display: none !important;
   }
@@ -9305,13 +9871,13 @@ input:checked + .slider:before {
   }
 
   #sidebar-view-settings-home .settings-home-icon-btn {
-    width: 40px !important;
-    height: 40px !important;
-    min-width: 40px !important;
-    min-height: 40px !important;
+    width: 38px !important;
+    height: 38px !important;
+    min-width: 38px !important;
+    min-height: 38px !important;
   }
 
-  /* Float QR Code glass circle button to far-left (matches Telegram iOS 26 screenshot 4) */
+  /* Float QR Code glass circle button to far-left */
   #sidebar-view-settings-home .mobile-settings-qr-btn {
     margin-right: auto !important;
   }
@@ -9319,72 +9885,132 @@ input:checked + .slider:before {
   #sidebar-view-settings-home .settings-template-body {
     display: flex !important;
     flex-direction: column !important;
-    padding: 6px 16px 24px 16px !important;
+    padding: 2px 16px 24px 16px !important;
     gap: 18px !important;
   }
 
   #sidebar-view-settings-home .settings-template-profile {
-    padding: 4px 0 4px 0 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    text-align: center !important;
+    padding: 6px 0 8px !important;
     margin: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  [data-theme="dark"] #sidebar-view-settings-home .settings-template-profile {
+    background: transparent !important;
   }
 
   #sidebar-view-settings-home .settings-template-avatar-wrap {
-    width: 96px !important;
-    height: 96px !important;
-    box-shadow: none !important;
+    width: 88px !important;
+    height: 88px !important;
+    box-shadow: 0 6px 20px -8px rgba(0, 0, 0, 0.22) !important;
+  }
+
+  [data-theme="dark"] #sidebar-view-settings-home .settings-template-avatar-wrap {
+    box-shadow: 0 8px 22px -8px rgba(0, 0, 0, 0.56) !important;
   }
 
   #sidebar-view-settings-home .settings-template-avatar-fallback {
-    font-size: 38px !important;
+    font-size: 34px !important;
     font-weight: 700 !important;
   }
 
   #sidebar-view-settings-home .settings-template-name {
-    font-size: 24px !important;
-    line-height: 30px !important;
+    font-size: 22px !important;
+    line-height: 28px !important;
     font-weight: 700 !important;
-    margin-top: 14px !important;
+    color: var(--lg-ink-primary) !important;
+    letter-spacing: -0.02em;
+    margin-top: 12px !important;
   }
 
-  #sidebar-view-settings-home .settings-template-status,
-  #sidebar-view-settings-home .settings-template-status.is-online {
-    font-size: 15px !important;
-    line-height: 20px !important;
+  #sidebar-view-settings-home .settings-template-status {
+    display: inline-flex !important;
+    align-items: center;
+    gap: 6px;
+    padding: 0 !important;
+    margin-top: 3px !important;
+    border-radius: 0;
+    font-size: 13px !important;
+    line-height: 18px !important;
     font-weight: 400 !important;
-    margin-top: 4px !important;
-    color: #8e8e93 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    color: var(--lg-ink-muted) !important;
   }
 
-  /* Full-width pure white cards on #F2F2F7 gray (light) / #1C1C1E cards on #000000 black (dark) */
+  [data-theme="dark"] #sidebar-view-settings-home .settings-template-status {
+    background: transparent !important;
+    color: var(--lg-ink-muted) !important;
+  }
+
+  #sidebar-view-settings-home .settings-template-status.is-online {
+    background: transparent !important;
+    color: #34c759 !important;
+    box-shadow: none !important;
+  }
+
+  [data-theme="dark"] #sidebar-view-settings-home .settings-template-status.is-online {
+    background: transparent !important;
+    color: #30d158 !important;
+    box-shadow: none !important;
+  }
+
+  #sidebar-view-settings-home .settings-template-status.is-online::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: #34c759;
+  }
+
+  /* Clean iOS 26 Inset Grouped Cards for Settings Home & Settings Subviews */
   #sidebar-view-settings-home .settings-template-card,
-  #sidebar-view-groups .settings-template-card {
+  #sidebar-container > .sidebar-view.settings-view .settings-template-card {
     width: 100% !important;
     margin: 0 !important;
-    background-color: var(--ios-card-bg) !important;
-    border-radius: 26px !important;
+    background: var(--lg-card-bg) !important;
+    border-radius: 20px !important;
     border: 0 !important;
     overflow: hidden;
-    box-shadow: none !important;
+    box-shadow: var(--lg-card-shadow) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
   }
 
   #sidebar-view-settings-home .settings-template-card + .settings-template-card {
     margin-top: 0 !important;
   }
 
-  #sidebar-view-settings-home .settings-template-row,
-  #sidebar-view-groups .settings-template-row {
-    min-height: 56px !important;
-    padding: 11px 16px !important;
+  #sidebar-view-settings-home .settings-template-row {
+    min-height: 50px !important;
+    padding: 10px 16px !important;
     gap: 14px !important;
     position: relative;
+    background: transparent !important;
+  }
+
+  #sidebar-view-settings-home .settings-template-row:not(.is-static):active {
+    background: rgba(0, 0, 0, 0.04) !important;
+  }
+
+  [data-theme="dark"] #sidebar-view-settings-home .settings-template-row:not(.is-static):active {
+    background: rgba(255, 255, 255, 0.06) !important;
   }
 
   #sidebar-view-settings-home .settings-template-account .settings-template-row {
-    min-height: 64px !important;
-    padding: 12px 16px !important;
+    min-height: 58px !important;
+    padding: 11px 16px !important;
   }
 
-  /* Exact pixel-aligned iOS 60px inset dividers (16px padding + 30px icon + 14px gap) */
+  /* Pixel-aligned iOS 60px inset dividers (16px padding + 30px icon + 14px gap) */
   #sidebar-view-settings-home .settings-template-card > .settings-template-row:not(:last-child)::after {
     content: "";
     position: absolute;
@@ -9392,34 +10018,35 @@ input:checked + .slider:before {
     right: 0;
     bottom: 0;
     height: 1px;
-    background: var(--ios-separator);
+    background: var(--lg-divider);
     pointer-events: none;
   }
 
   #sidebar-view-settings-home .settings-template-row-title {
-    font-size: 17px !important;
-    line-height: 22px !important;
+    font-size: 15px !important;
+    line-height: 21px !important;
     font-weight: 400 !important;
+    color: var(--lg-ink-primary) !important;
   }
 
   #sidebar-view-settings-home .settings-template-row-subtitle {
-    font-size: 13px !important;
-    line-height: 18px !important;
+    font-size: 12px !important;
+    line-height: 17px !important;
     font-weight: 400 !important;
-    color: #8e8e93 !important;
+    color: var(--lg-ink-muted) !important;
     margin-top: 2px !important;
   }
 
   #sidebar-view-settings-home .settings-template-row-value {
-    font-size: 16px !important;
-    line-height: 22px !important;
+    font-size: 14px !important;
+    line-height: 20px !important;
     font-weight: 400 !important;
-    color: #8e8e93 !important;
+    color: var(--lg-ink-muted) !important;
   }
 
   #sidebar-view-settings-home .settings-template-chevron {
-    width: 18px !important;
-    height: 18px !important;
+    width: 17px !important;
+    height: 17px !important;
     color: #c7c7cc !important;
   }
 
@@ -9427,7 +10054,7 @@ input:checked + .slider:before {
     color: #545458 !important;
   }
 
-  /* Telegram iOS 26 Vivid Squircle Icon Badges */
+  /* Glossy iOS 26 Squircle Icon Badges */
   #sidebar-view-settings-home .settings-template-menu .settings-template-row-icon,
   #sidebar-view-settings-home .settings-template-danger .settings-template-row-icon,
   #sidebar-view-settings-home .settings-template-account .settings-template-row-icon {
@@ -9439,6 +10066,7 @@ input:checked + .slider:before {
     justify-content: center !important;
     color: #ffffff !important;
     flex-shrink: 0;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34);
   }
 
   #sidebar-view-settings-home .settings-template-menu .settings-template-row-icon svg,
@@ -9450,70 +10078,326 @@ input:checked + .slider:before {
   }
 
   #sidebar-view-settings-home .settings-template-account .settings-template-row-icon {
-    background-color: #007aff;
+    background: linear-gradient(180deg, #2b94ff 0%, #007aff 100%);
   }
   #sidebar-view-settings-home .settings-template-menu .settings-template-row:nth-child(1) .settings-template-row-icon {
-    background-color: #ff3b30;
+    background: linear-gradient(180deg, #ff5b52 0%, #ff3b30 100%);
   }
   #sidebar-view-settings-home .settings-template-menu .settings-template-row:nth-child(2) .settings-template-row-icon {
-    background-color: #34c759;
+    background: linear-gradient(180deg, #4cd964 0%, #28b446 100%);
   }
   #sidebar-view-settings-home .settings-template-menu .settings-template-row:nth-child(3) .settings-template-row-icon {
-    background-color: #8e8e93;
+    background: linear-gradient(180deg, #9fa0a6 0%, #7c7c82 100%);
   }
   #sidebar-view-settings-home .settings-template-menu .settings-template-row:nth-child(4) .settings-template-row-icon {
-    background-color: #007aff;
+    background: linear-gradient(180deg, #2b94ff 0%, #007aff 100%);
   }
   #sidebar-view-settings-home .settings-template-menu .settings-template-row:nth-child(5) .settings-template-row-icon {
-    background-color: #32ade6;
+    background: linear-gradient(180deg, #52bdf0 0%, #289ad6 100%);
   }
   #sidebar-view-settings-home .settings-template-menu .settings-template-row:nth-child(6) .settings-template-row-icon {
-    background-color: #ff9500;
+    background: linear-gradient(180deg, #ffab2e 0%, #f58800 100%);
   }
   #sidebar-view-settings-home .settings-template-menu .settings-template-row:nth-child(7) .settings-template-row-icon {
-    background-color: #00c7be;
+    background: linear-gradient(180deg, #26dcd4 0%, #00b8af 100%);
   }
   #sidebar-view-settings-home .settings-template-menu .settings-template-row:nth-child(8) .settings-template-row-icon {
-    background-color: #ff9500;
+    background: linear-gradient(180deg, #ffab2e 0%, #f58800 100%);
   }
   #sidebar-view-settings-home .settings-template-menu .settings-template-row:nth-child(9) .settings-template-row-icon {
-    background-color: #af52de;
+    background: linear-gradient(180deg, #c66ef2 0%, #a542d4 100%);
   }
   #sidebar-view-settings-home .settings-template-menu .settings-template-row:nth-child(10) .settings-template-row-icon {
-    background-color: #5856d6;
+    background: linear-gradient(180deg, #7472ea 0%, #5250ce 100%);
   }
   #sidebar-view-settings-home .settings-template-danger .settings-template-row-icon {
-    background-color: #30d158;
+    background: linear-gradient(180deg, #42dc6a 0%, #24b64c 100%);
+  }
+
+  /* ── Unified Settings Subpages, Profile Edit, Group Creation & Search ─ */
+  #sidebar-container > .sidebar-view:not(#sidebar-view-settings-home):not(#sidebar-view-contacts):not(#sidebar-view-groups):not(#sidebar-view-search) > .settings-view-header,
+  #sidebar-view-settings > div:first-child,
+  #sidebar-view-settings-profile > div:first-child,
+  #sidebar-view-accounts-switcher > div:first-child {
+    position: sticky !important;
+    top: 0;
+    z-index: 22;
+    min-height: 56px !important;
+    padding: 9px 14px !important;
+    gap: 12px !important;
+    border-bottom: 0 !important;
+    background: transparent !important;
+    isolation: isolate;
+    overflow: visible;
+  }
+
+  #sidebar-container > .sidebar-view:not(#sidebar-view-settings-home):not(#sidebar-view-contacts):not(#sidebar-view-groups):not(#sidebar-view-search) > .settings-view-header::before,
+  #sidebar-view-settings > div:first-child::before,
+  #sidebar-view-settings-profile > div:first-child::before,
+  #sidebar-view-accounts-switcher > div:first-child::before {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    inset: 0 0 -10px 0;
+    z-index: -1;
+    background: var(--lg-topbar-fade-grouped);
+    backdrop-filter: blur(16px) saturate(180%);
+    -webkit-backdrop-filter: blur(16px) saturate(180%);
+    mask-image: linear-gradient(to bottom, #000 0%, #000 68%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 68%, transparent 100%);
+  }
+
+  #sidebar-container > .sidebar-view:not(#sidebar-view-settings-home):not(#sidebar-view-contacts):not(#sidebar-view-groups):not(#sidebar-view-search) > .settings-view-header > button,
+  #sidebar-view-settings > div:first-child > button,
+  #sidebar-view-settings-profile > div:first-child > button,
+  #sidebar-view-accounts-switcher > div:first-child > button:first-child {
+    width: 38px !important;
+    height: 38px !important;
+    min-width: 38px !important;
+    min-height: 38px !important;
+    padding: 0 !important;
+    border-radius: 999px !important;
+    background: var(--lg-chrome-bg) !important;
+    box-shadow: var(--lg-chrome-shadow) !important;
+    -webkit-backdrop-filter: blur(16px) saturate(195%);
+    backdrop-filter: blur(16px) saturate(195%);
+    color: var(--lg-ink-primary) !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+  }
+
+  #sidebar-container > .sidebar-view:not(#sidebar-view-settings-home):not(#sidebar-view-contacts):not(#sidebar-view-groups):not(#sidebar-view-search) > .settings-view-header > h2,
+  #sidebar-view-settings > div:first-child > h2,
+  #sidebar-view-settings-profile > div:first-child > h2,
+  #sidebar-view-accounts-switcher > div:first-child > h2 {
+    font-size: 17px !important;
+    line-height: 22px !important;
+    font-weight: 600 !important;
+    color: var(--lg-ink-primary) !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    letter-spacing: -0.01em;
+    margin: 0 !important;
+  }
+
+  #sidebar-container .telegram-general,
+  #sidebar-container .notification-settings-view,
+  #sidebar-container .telegram-privacy,
+  #sidebar-container .telegram-data-storage,
+  #sidebar-container .telegram-folders,
+  #sidebar-container .stickers-settings-view,
+  #sidebar-container .lang-settings-view,
+  #sidebar-container .sessions-settings-view,
+  #sidebar-container .profile-edit-view {
+    background: var(--lg-grouped-bg) !important;
+    padding: 10px 16px calc(32px + env(safe-area-inset-bottom, 0px)) !important;
+    font-family: var(--font-family) !important;
+    color: var(--lg-ink-primary) !important;
+    --tg-panel: var(--lg-grouped-bg);
+    --tg-card: var(--lg-card-bg);
+    --tg-blue: var(--lg-accent);
+    --tg-muted: var(--lg-ink-muted);
+    --tg-line: var(--lg-divider);
+  }
+
+  #sidebar-container .general-card,
+  #sidebar-container .notification-card,
+  #sidebar-container .privacy-card,
+  #sidebar-container .storage-card,
+  #sidebar-container .folders-card,
+  #sidebar-container .stickers-card,
+  #sidebar-container .lang-card,
+  #sidebar-container .sessions-card,
+  #sidebar-container .profile-edit-card {
+    background: var(--lg-card-bg) !important;
+    border-radius: 20px !important;
+    padding: 14px 16px !important;
+    margin: 0 0 14px 0 !important;
+    border: 0 !important;
+    box-shadow: var(--lg-card-shadow) !important;
+    color: var(--lg-ink-primary) !important;
+  }
+
+  #sidebar-container .general-section-title,
+  #sidebar-container .notification-card > h3,
+  #sidebar-container .privacy-section-title,
+  #sidebar-container .storage-section-title,
+  #sidebar-container .folders-section-title,
+  #sidebar-container .lang-section-header,
+  #sidebar-container .sessions-card > h3,
+  #sidebar-container .profile-edit-section-title {
+    font-size: 13px !important;
+    line-height: 18px !important;
+    font-weight: 400 !important;
+    color: var(--lg-accent) !important;
+    margin: 0 0 10px 0 !important;
+    letter-spacing: 0.01em;
+  }
+
+  #sidebar-container .general-row,
+  #sidebar-container .notification-row,
+  #sidebar-container .privacy-row,
+  #sidebar-container .storage-row,
+  #sidebar-container .stickers-row,
+  #sidebar-container .lang-toggle-row,
+  #sidebar-container .sessions-row,
+  #sidebar-container .birthday-settings-option {
+    font-size: 15px !important;
+    line-height: 21px !important;
+    font-weight: 400 !important;
+    min-height: 46px !important;
+    color: var(--lg-ink-primary) !important;
+  }
+
+  #sidebar-container .general-value,
+  #sidebar-container .lang-value-right {
+    font-size: 14px !important;
+    line-height: 20px !important;
+    font-weight: 400 !important;
+    color: var(--lg-ink-muted) !important;
+  }
+
+  #sidebar-container .notification-hint,
+  #sidebar-container .lang-hint {
+    font-size: 12px !important;
+    line-height: 17px !important;
+    font-weight: 400 !important;
+    color: var(--lg-ink-muted) !important;
+    padding: 0 10px 10px !important;
+  }
+
+  #sidebar-view-settings > .overflow-y-auto {
+    background: var(--lg-grouped-bg) !important;
+    padding: 8px 16px calc(32px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  #sidebar-view-search {
+    background: var(--lg-grouped-bg) !important;
+  }
+
+  #sidebar-view-search .sidebar-search-back {
+    width: 38px !important;
+    height: 38px !important;
+    min-width: 38px !important;
+    padding: 0 !important;
+    border-radius: 999px !important;
+    background: var(--lg-chrome-bg) !important;
+    box-shadow: var(--lg-chrome-shadow) !important;
+    -webkit-backdrop-filter: blur(16px) saturate(195%);
+    backdrop-filter: blur(16px) saturate(195%);
+    color: var(--lg-ink-primary) !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+  }
+
+  #sidebar-view-search .sidebar-search-results-card {
+    border-radius: 20px !important;
+    background: var(--lg-card-bg) !important;
+    box-shadow: var(--lg-card-shadow) !important;
+  }
+
+  #group-add-next-btn {
+    background: var(--lg-accent) !important;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.40),
+      0 8px 20px -4px rgba(51, 144, 236, 0.44) !important;
   }
 
   /* ── Chat Window & AI Window: Floating Liquid Glass Header & Composer ─ */
+  #chat-window-container {
+    background-color: var(--chat-layout-bg, #deecf9) !important;
+    background-image: var(--chat-bg-image) !important;
+    background-size: 120px 120px !important;
+    background-position: 0 0 !important;
+    background-repeat: repeat !important;
+  }
+
+  [data-theme="dark"] #chat-window-container {
+    background-color: var(--chat-layout-bg, #0f1218) !important;
+  }
+
+  #right-panel.chat-details-panel,
+  [data-theme="dark"] #right-panel.chat-details-panel {
+    background: var(--lg-card-bg) !important;
+  }
+
   #chat-header-normal,
   #ai-header-normal {
-    padding: 8px 10px 6px 10px !important;
+    position: absolute !important;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 22;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 10px 8px 10px !important;
+    background: transparent !important;
+    pointer-events: none;
+    isolation: isolate;
+    overflow: visible;
+  }
+
+  #chat-header-normal::before,
+  #ai-header-normal::before {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    inset: 0 0 -10px 0;
+    z-index: -1;
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.28) 0%,
+      rgba(255, 255, 255, 0) 100%
+    );
+  }
+
+  [data-theme="dark"] #chat-header-normal::before,
+  [data-theme="dark"] #ai-header-normal::before {
+    background: linear-gradient(
+      180deg,
+      rgba(15, 18, 24, 0.44) 0%,
+      rgba(15, 18, 24, 0) 100%
+    );
+  }
+
+  #chat-header-normal:has(#chat-header-more-dropdown:not(.hidden)),
+  #ai-header-normal:has(#ai-header-more-dropdown:not(.hidden)) {
+    z-index: 40;
+  }
+
+  #chat-header-select-mode {
+    position: absolute !important;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 26;
+    background: var(--lg-chrome-bg) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(195%);
+    backdrop-filter: blur(18px) saturate(195%);
+    border-bottom: 1px solid var(--lg-divider) !important;
+    padding: 0 14px !important;
   }
 
   .chat-header-bubble {
-    border-radius: 22px !important;
-    padding: 6px 8px !important;
+    pointer-events: auto;
+    border-radius: 999px !important;
+    padding: 5px 7px !important;
     gap: 6px !important;
-    min-height: 54px !important;
-    background: rgba(255, 255, 255, 0.80) !important;
-    -webkit-backdrop-filter: blur(16px) saturate(190%);
-    backdrop-filter: blur(16px) saturate(190%);
-    border: 1px solid var(--lg-rim-outer) !important;
-    box-shadow:
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.85),
-      0 8px 22px -10px rgba(15, 23, 42, 0.16) !important;
+    min-height: 50px !important;
+    background: var(--lg-chrome-bg) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(200%) brightness(1.03);
+    backdrop-filter: blur(18px) saturate(200%) brightness(1.03);
+    border: 0 !important;
+    box-shadow: var(--lg-chrome-shadow) !important;
   }
 
   [data-theme="dark"] .chat-header-bubble {
-    background: rgba(33, 33, 33, 0.78) !important;
-    -webkit-backdrop-filter: blur(16px) saturate(185%);
-    backdrop-filter: blur(16px) saturate(185%);
-    border: 1px solid rgba(255, 255, 255, 0.10) !important;
-    box-shadow:
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.16),
-      0 10px 26px -10px rgba(0, 0, 0, 0.56) !important;
+    background: var(--lg-chrome-bg) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(200%) brightness(1.04);
+    backdrop-filter: blur(18px) saturate(200%) brightness(1.04);
+    border: 0 !important;
+    box-shadow: var(--lg-chrome-shadow) !important;
   }
 
   .chat-header-main {
@@ -9541,9 +10425,12 @@ input:checked + .slider:before {
     overflow: hidden !important;
   }
 
-  #chat-header-name {
+  #chat-header-name,
+  #ai-header-title {
     font-size: 15px !important;
+    line-height: 20px !important;
     font-weight: 600 !important;
+    color: var(--lg-ink-primary) !important;
     display: flex !important;
     align-items: center;
     gap: 4px;
@@ -9557,9 +10444,12 @@ input:checked + .slider:before {
   }
 
   .chat-header-subline,
-  #chat-header-status {
+  #chat-header-status,
+  #ai-header-model-status {
     font-size: 12px !important;
+    line-height: 16px !important;
     font-weight: 400 !important;
+    color: var(--lg-ink-muted) !important;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -9572,14 +10462,18 @@ input:checked + .slider:before {
   }
 
   .chat-header-icon-btn {
-    width: 38px !important;
-    height: 38px !important;
-    min-width: 38px !important;
-    min-height: 38px !important;
+    width: 36px !important;
+    height: 36px !important;
+    min-width: 36px !important;
+    min-height: 36px !important;
+    border-radius: 999px !important;
+    color: var(--lg-ink-primary) !important;
   }
 
-  /* Fix crushed mobile in-chat search overlay */
+  /* Fix mobile in-chat search overlay & protocol notice below floating header */
   .chat-search-overlay {
+    top: 66px !important;
+    z-index: 24;
     width: calc(100% - 20px) !important;
     left: 0 !important;
     right: 0 !important;
@@ -9588,16 +10482,28 @@ input:checked + .slider:before {
     padding-right: 0 !important;
   }
 
-  /* Message timeline & bubbles tuned for 360px-400px */
+  #chat-protocol-notice:not(.hidden) {
+    margin-top: 66px;
+    z-index: 15;
+    position: relative;
+  }
+
+  /* Full-bleed message timeline glides behind floating header & composer */
   #message-history-container,
   #ai-history-container {
-    padding: 12px 12px 16px 12px !important;
+    padding: 72px 12px calc(92px + env(safe-area-inset-bottom, 0px)) 12px !important;
   }
 
   .message-bubble-custom {
-    max-width: 84% !important;
+    max-width: 82% !important;
+    border-radius: 18px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
     overflow-wrap: anywhere;
     word-break: break-word;
+  }
+
+  [data-theme="dark"] .message-bubble-custom {
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.30);
   }
 
   .message-bubble-custom pre,
@@ -9608,37 +10514,59 @@ input:checked + .slider:before {
 
   /* Floating Liquid Glass Bottom Input Capsule */
   .chat-footer {
-    padding: 4px 10px calc(10px + env(safe-area-inset-bottom, 0px)) 10px !important;
+    position: absolute !important;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 22;
+    padding: 6px 10px calc(10px + env(safe-area-inset-bottom, 0px)) 10px !important;
     background: transparent !important;
+    pointer-events: none;
   }
 
-  .chat-input-security-banner {
-    font-size: 12px !important;
+  #chat-input-normal-wrapper,
+  #chat-input-select-mode-banner,
+  #ai-input-wrapper {
+    pointer-events: auto;
+  }
+
+  .chat-input-security-banner,
+  #ai-data-note {
+    font-size: 11px !important;
+    line-height: 15px !important;
     font-weight: 400 !important;
-    margin-bottom: 4px !important;
+    margin-bottom: 5px !important;
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.62);
+    color: var(--lg-ink-secondary);
+    max-width: calc(100% - 16px);
+    text-align: center;
+  }
+
+  [data-theme="dark"] .chat-input-security-banner,
+  [data-theme="dark"] #ai-data-note {
+    background: rgba(23, 33, 43, 0.78);
+    color: var(--lg-ink-muted);
   }
 
   .chat-input-capsule.telegram-composer {
-    gap: 6px !important;
-    padding: 4px 6px !important;
+    gap: 4px !important;
+    padding: 4px 5px !important;
     border-radius: 26px !important;
-    background: rgba(255, 255, 255, 0.80) !important;
-    -webkit-backdrop-filter: blur(16px) saturate(190%);
-    backdrop-filter: blur(16px) saturate(190%);
-    border: 1px solid var(--lg-rim-outer) !important;
-    box-shadow:
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.88),
-      0 10px 26px -10px rgba(15, 23, 42, 0.18) !important;
+    background: var(--lg-chrome-bg) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(200%) brightness(1.03);
+    backdrop-filter: blur(18px) saturate(200%) brightness(1.03);
+    border: 0 !important;
+    box-shadow: var(--lg-chrome-shadow) !important;
   }
 
   [data-theme="dark"] .chat-input-capsule.telegram-composer {
-    background: rgba(33, 33, 33, 0.80) !important;
-    -webkit-backdrop-filter: blur(16px) saturate(185%);
-    backdrop-filter: blur(16px) saturate(185%);
-    border: 1px solid rgba(255, 255, 255, 0.10) !important;
-    box-shadow:
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.16),
-      0 12px 28px -10px rgba(0, 0, 0, 0.56) !important;
+    background: var(--lg-chrome-bg) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(200%) brightness(1.04);
+    backdrop-filter: blur(18px) saturate(200%) brightness(1.04);
+    border: 0 !important;
+    box-shadow: var(--lg-chrome-shadow) !important;
   }
 
   .chat-input-capsule .telegram-composer-field {
@@ -9650,23 +10578,32 @@ input:checked + .slider:before {
 
   .chat-input-capsule #chat-input-textarea,
   #ai-input-textarea {
-    font-size: 14px !important;
-    line-height: 22px !important;
+    font-size: 15px !important;
+    line-height: 21px !important;
     padding: 4px 2px !important;
     font-weight: 400 !important;
+    color: var(--lg-ink-primary) !important;
   }
 
   .chat-input-capsule .telegram-composer-action,
   .chat-input-capsule .telegram-composer-emoji,
   .chat-input-capsule .telegram-composer-send {
-    width: 40px !important;
-    height: 40px !important;
-    min-width: 40px !important;
-    min-height: 40px !important;
+    width: 38px !important;
+    height: 38px !important;
+    min-width: 38px !important;
+    min-height: 38px !important;
     padding: 0 !important;
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
+  }
+
+  .chat-input-capsule .telegram-composer-send {
+    background: linear-gradient(180deg, #4ea4f5 0%, #3390ec 100%) !important;
+    color: #ffffff !important;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.40),
+      0 4px 12px -4px rgba(51, 144, 236, 0.44) !important;
   }
 
   /* Modals & Dialogs: safe margins & vertical scroll on 360x800 / 390x844 */
@@ -9680,8 +10617,10 @@ input:checked + .slider:before {
   }
 
   #emoji-picker {
-    right: 12px !important;
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px)) !important;
+    right: 10px !important;
     left: auto !important;
+    z-index: 30;
     max-width: calc(100vw - 24px) !important;
     border-radius: 20px !important;
   }

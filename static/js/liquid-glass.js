@@ -26,6 +26,24 @@
     return t * t * (3 - 2 * t);
   }
 
+  function isDarkTheme() {
+    return Boolean(
+      typeof document !== 'undefined' &&
+      document.documentElement &&
+      typeof document.documentElement.getAttribute === 'function' &&
+      document.documentElement.getAttribute('data-theme') === 'dark'
+    );
+  }
+
+  function getRimDpr(specDpr) {
+    if (typeof specDpr === 'number' && specDpr > 0) {
+      return clamp(specDpr, 1, 3);
+    }
+    var raw = typeof window !== 'undefined' && Number(window.devicePixelRatio);
+    if (!raw || !(raw > 0)) return 1;
+    return clamp(Math.round(raw * 2) / 2, 1, 3);
+  }
+
   function roundedBoxDistance(px, py, hx, hy, radius) {
     var qx = Math.abs(px) - hx + radius;
     var qy = Math.abs(py) - hy + radius;
@@ -81,7 +99,8 @@
   }
 
   /**
-   * Generates FlClash `liquid_glass.frag` SDF displacement & specular rim maps.
+   * Generates FlClash `liquid_glass.frag` SDF displacement, RGB chromatic dispersion,
+   * and HiDPI antialiased specular rim maps.
    */
   function generateLiquidGlassMaps(spec) {
     var width = Math.max(16, Math.round(spec.width));
@@ -90,8 +109,19 @@
     var bevel = spec.bevel;
     var refraction = spec.refraction;
     var dispersion = spec.dispersion || 0;
+    var isDark = Boolean(spec.dark);
+    var rimDpr = getRimDpr(spec.dpr);
 
-    var cacheKey = [width, height, Math.round(radius), Math.round(bevel), refraction, dispersion].join(':');
+    var cacheKey = [
+      width,
+      height,
+      Math.round(radius),
+      Math.round(bevel),
+      refraction,
+      dispersion,
+      isDark ? 1 : 0,
+      rimDpr
+    ].join(':');
     if (mapCache.has(cacheKey)) {
       return mapCache.get(cacheKey);
     }
@@ -105,7 +135,11 @@
 
     var shiftsX = new Float32Array(width * height);
     var shiftsY = new Float32Array(width * height);
+    var partX = new Float32Array(width * height);
+    var partY = new Float32Array(width * height);
     var maxAbs = 1;
+    var kPartReach = 10.0;
+    var kPartHold = 7.0;
 
     for (var y = 0; y < height; y++) {
       for (var x = 0; x < width; x++) {
@@ -140,50 +174,118 @@
 
         shiftsX[i] = sx;
         shiftsY[i] = sy;
-        maxAbs = Math.max(maxAbs, Math.abs(sx), Math.abs(sy));
+
+        var px = 0;
+        var py = 0;
+        if (dispersion > 0 && inset < kPartReach) {
+          var weight = 0.5 * dispersion *
+            (0.6 + 0.4 * Math.abs(ny) * Math.max(1.0 - inset / kPartHold, 0)) *
+            (1.0 - smoothstep(kPartHold, kPartReach, inset));
+          px = ny * weight;
+          py = nx * weight;
+        }
+        partX[i] = px;
+        partY[i] = py;
+
+        maxAbs = Math.max(
+          maxAbs,
+          Math.abs(sx) + Math.abs(px),
+          Math.abs(sy) + Math.abs(py)
+        );
       }
     }
 
     var scale = Math.ceil(maxAbs * 2 * 10) / 10;
 
+    function encodeShift(dx, dy) {
+      var rVal = clamp(Math.round(128 + (dx / maxAbs) * 127), 0, 255);
+      var gVal = clamp(Math.round(128 + (dy / maxAbs) * 127), 0, 255);
+      return [rVal, gVal, 128, 255];
+    }
+
     var mapUrl = encodeMapCanvas(width, height, function (x, y) {
       var idx = Math.floor(y) * width + Math.floor(x);
-      var rVal = clamp(Math.round(128 + (shiftsX[idx] / maxAbs) * 127), 0, 255);
-      var gVal = clamp(Math.round(128 + (shiftsY[idx] / maxAbs) * 127), 0, 255);
-      return [rVal, gVal, 128, 255];
+      return encodeShift(shiftsX[idx], shiftsY[idx]);
     });
 
-    var rimUrl = encodeMapCanvas(width, height, function (x, y) {
-      var cx = x - hx;
-      var cy = y - hy;
+    var redMapUrl;
+    var blueMapUrl;
+    if (dispersion > 0) {
+      redMapUrl = encodeMapCanvas(width, height, function (x, y) {
+        var idx = Math.floor(y) * width + Math.floor(x);
+        return encodeShift(shiftsX[idx] + partX[idx], shiftsY[idx] + partY[idx]);
+      });
+      blueMapUrl = encodeMapCanvas(width, height, function (x, y) {
+        var idx = Math.floor(y) * width + Math.floor(x);
+        return encodeShift(shiftsX[idx] - partX[idx], shiftsY[idx] - partY[idx]);
+      });
+    }
+
+    var rimW = Math.max(16, Math.round(width * rimDpr));
+    var rimH = Math.max(16, Math.round(height * rimDpr));
+    var rimUrl = encodeMapCanvas(rimW, rimH, function (x, y) {
+      var cssX = x / rimDpr;
+      var cssY = y / rimDpr;
+      var cx = cssX - hx;
+      var cy = cssY - hy;
       var dist = roundedBoxDistance(cx, cy, hx, hy, r);
-      if (dist > 0.5) return [0, 0, 0, 0];
+      var edgeAlpha = 1.0 - smoothstep(-0.25, 0.35, dist);
+      if (edgeAlpha <= 0.001) return [0, 0, 0, 0];
+
       var inset = Math.max(-dist, 0);
       var normal = roundedBoxNormal(cx, cy, hx, hy, r);
       var nx = normal[0];
       var ny = normal[1];
 
-      // Subtle 0.67dp outer glass hairline
-      if (inset < 0.85) {
-        var sideFactor = Math.pow(Math.abs(nx), 3);
-        var a = clamp((0.10 + 0.12 * sideFactor) * (1 - inset / 0.85), 0, 1);
-        return [15, 28, 38, Math.round(a * 255)];
+      if (isDark) {
+        var rimLine = 1.0 - smoothstep(0.0, 1.0, inset);
+        var darkFacing = isLens
+          ? smoothstep(0.42, 0.95, Math.abs(ny))
+          : Math.pow(Math.abs(ny), 1.7) * (ny < 0 ? 1.0 : 0.52);
+        var darkBand = 1.0 - smoothstep(0.3, 1.45, inset);
+        var darkTail = 1.0 - smoothstep(0.6, 2.8, inset);
+        var darkShine = clamp(
+          rimLine * (0.14 + 0.12 * Math.abs(ny)) + darkFacing * (darkBand * 0.30 + darkTail * 0.08),
+          0,
+          isLens ? 0.58 : 0.44
+        ) * edgeAlpha;
+        if (darkShine < 0.004) return [0, 0, 0, 0];
+        return [255, 255, 255, Math.round(darkShine * 255)];
       }
 
-      // Specular rim shine along top & bottom fading gracefully around pill ends
-      var within = Math.max(inset - 0.67, 0);
-      var facing = isLens
-        ? smoothstep(0.55, 0.95, Math.abs(ny))
+      var sideFactor = Math.pow(Math.abs(nx), 3);
+      var lineA = (0.10 + 0.09 * sideFactor) * (1.0 - smoothstep(0.0, 0.85, inset));
+      var within = Math.max(inset - 0.5, 0);
+      var lightFacing = isLens
+        ? smoothstep(0.50, 0.95, Math.abs(ny))
         : ny * ny * (0.65 + 0.35 * (ny < 0 ? 1.0 : 0.72));
-      var band = clamp(1.0 - within / 1.7, 0, 1);
-      var tail = clamp(1.0 - within / 4.2, 0, 1);
-      var shine = clamp(facing * (band * 0.78 + tail * 0.20), 0, 1);
-      if (shine < 0.01) return [0, 0, 0, 0];
-      return [255, 255, 255, Math.round(shine * (isLens ? 230 : 195))];
+      var lightBand = 1.0 - smoothstep(0.0, 1.35, within);
+      var lightTail = 1.0 - smoothstep(0.0, 3.0, within);
+      var shineA = clamp(lightFacing * (lightBand * 0.72 + lightTail * 0.16), 0, 1) * (isLens ? 0.90 : 0.78);
+      var outA = shineA + lineA * (1.0 - shineA);
+      var finalA = outA * edgeAlpha;
+      if (finalA < 0.004) return [0, 0, 0, 0];
+      var invA = outA > 1e-4 ? 1.0 / outA : 0;
+      var rCol = Math.round((255 * shineA + 15 * lineA * (1.0 - shineA)) * invA);
+      var gCol = Math.round((255 * shineA + 28 * lineA * (1.0 - shineA)) * invA);
+      var bCol = Math.round((255 * shineA + 38 * lineA * (1.0 - shineA)) * invA);
+      return [rCol, gCol, bCol, Math.round(finalA * 255)];
     });
 
-    var result = { width: width, height: height, mapUrl: mapUrl, scale: scale, rimUrl: rimUrl };
-    if (mapCache.size > 16) mapCache.clear();
+    var result = {
+      width: width,
+      height: height,
+      mapUrl: mapUrl,
+      redMapUrl: redMapUrl,
+      blueMapUrl: blueMapUrl,
+      scale: scale,
+      rimUrl: rimUrl,
+      rimWidth: rimW,
+      rimHeight: rimH,
+      dpr: rimDpr,
+      dark: isDark
+    };
+    if (mapCache.size > 32) mapCache.clear();
     mapCache.set(cacheKey, result);
     return result;
   }
@@ -354,6 +456,34 @@
       height: '0'
     });
     var defs = svgEl('defs');
+    var maskEl = svgEl('mask', {
+      id: 'lg-dock-outside-mask',
+      maskUnits: 'userSpaceOnUse',
+      maskContentUnits: 'userSpaceOnUse',
+      x: '-80',
+      y: '-80',
+      width: '520',
+      height: '220'
+    });
+    var maskBgRect = svgEl('rect', {
+      x: '-80',
+      y: '-80',
+      width: '520',
+      height: '220',
+      fill: '#ffffff'
+    });
+    var maskHoleRect = svgEl('rect', {
+      x: '0',
+      y: '0',
+      width: '0',
+      height: '0',
+      rx: '0',
+      ry: '0',
+      fill: '#000000'
+    });
+    maskEl.appendChild(maskBgRect);
+    maskEl.appendChild(maskHoleRect);
+    defs.appendChild(maskEl);
     filterSvg.appendChild(defs);
     nav.appendChild(filterSvg);
 
@@ -361,17 +491,17 @@
     var barEl = document.createElement('div');
     barEl.className = 'mobile-dock-bar';
 
-    // Dedicated `_DockSurface` background layer carrying real SDF refraction & specular rim
+    // Dedicated `_DockSurface` background layer carrying real SDF refraction
     var surfaceEl = document.createElement('div');
     surfaceEl.setAttribute('aria-hidden', 'true');
-    surfaceEl.className = 'lg-surface lg-rim-sheen lg-interactive lg-dock-bar mobile-dock-surface';
+    surfaceEl.className = 'lg-surface lg-interactive lg-dock-bar mobile-dock-surface';
 
     var rimImg = document.createElement('img');
     rimImg.setAttribute('aria-hidden', 'true');
     rimImg.alt = '';
     rimImg.className = 'mobile-dock-rim';
-    surfaceEl.appendChild(rimImg);
     barEl.appendChild(surfaceEl);
+    barEl.appendChild(rimImg);
 
     var trackEl = document.createElement('div');
     trackEl.className = 'mobile-dock-track';
@@ -476,6 +606,9 @@
     var trackSize = { width: 344, height: 52 };
     var barSize = { width: 352, height: 60 };
     var opticsAppliedKey = '';
+    var currentFilterNode = null;
+    var filterSeq = 0;
+    var hasSyncedInitialView = false;
 
     var phys = {
       pos: 0,
@@ -499,7 +632,9 @@
 
     function updateOptics(w, h) {
       if (w < 120 || h < 44) return;
-      var key = w + 'x' + h;
+      var dark = isDarkTheme();
+      var dpr = getRimDpr();
+      var key = w + 'x' + h + ':' + (dark ? 'd' : 'l') + ':' + dpr;
       if (key === opticsAppliedKey) return;
       opticsAppliedKey = key;
 
@@ -511,13 +646,18 @@
         radius: h * 0.5,
         bevel: 20,
         refraction: 60,
-        dispersion: 0
+        dispersion: 0,
+        dark: dark,
+        dpr: dpr
       });
       if (!maps || !maps.mapUrl) return;
 
-      while (defs.firstChild) defs.removeChild(defs.firstChild);
+      if (currentFilterNode && currentFilterNode.parentNode === defs) {
+        defs.removeChild(currentFilterNode);
+      }
+      var filterId = 'lg-dock-refract-live-' + (++filterSeq);
       var filter = svgEl('filter', {
-        id: 'lg-dock-refract-live',
+        id: filterId,
         filterUnits: 'userSpaceOnUse',
         primitiveUnits: 'userSpaceOnUse',
         x: '0',
@@ -567,12 +707,19 @@
         k4: '0'
       }));
       defs.appendChild(filter);
+      currentFilterNode = filter;
 
       // Apply inline on `_DockSurface` so CSS minifiers never strip url(#...)
-      surfaceEl.style.backdropFilter = 'url(#lg-dock-refract-live) saturate(210%) brightness(1.04)';
+      surfaceEl.style.backdropFilter = dark
+        ? 'url(#' + filterId + ') saturate(195%) brightness(1.06)'
+        : 'url(#' + filterId + ') saturate(210%) brightness(1.04)';
       if (maps.rimUrl) {
         rimImg.src = maps.rimUrl;
         rimImg.style.display = 'block';
+        surfaceEl.classList.add('has-rim-optics');
+      } else {
+        rimImg.style.display = 'none';
+        surfaceEl.classList.remove('has-rim-optics');
       }
     }
 
@@ -583,7 +730,7 @@
       var clampedLift = clamp(phys.lift, 0, 1);
       var activeIdx = clamp(Math.round(phys.targetPos), 0, count - 1);
 
-      // Resting fast-path: zero clip-path / zero transform on text layers so
+      // Resting fast-path: zero mask / zero clip-path / zero transform on text layers so
       // Chromium renders 12px CJK Dock labels with native crisp ClearType AA.
       var isResting =
         !phys.dragging &&
@@ -596,15 +743,21 @@
 
       if (isResting) {
         barEl.style.transform = '';
-        platterEl.style.width = Math.round(cellW) + 'px';
+        var restLeft = Math.round(activeIdx * cellW);
+        var restRight = Math.round((activeIdx + 1) * cellW);
+        platterEl.style.left = restLeft + 'px';
+        platterEl.style.top = '0px';
+        platterEl.style.width = Math.max(1, restRight - restLeft) + 'px';
         platterEl.style.height = Math.round(trackH) + 'px';
-        platterEl.style.left = Math.round(activeIdx * cellW) + 'px';
         platterEl.style.transform = '';
         platterEl.style.opacity = '1';
 
         lensEl.style.opacity = '0';
+        lensEl.style.display = 'none';
         lensEl.style.transform = '';
 
+        outsideLayer.style.mask = '';
+        outsideLayer.style.webkitMask = '';
         outsideLayer.style.clipPath = '';
         insideClip.style.display = 'none';
         insideClip.style.clipPath = '';
@@ -619,21 +772,16 @@
       outsideCells.forEach(function (cell) {
         cell.classList.remove('is-resting-active');
       });
-      insideClip.style.display = '';
+      insideClip.style.display = 'block';
 
       var growth = 8 * clampedLift;
       var lensW = (cellW + growth * 2) * (1 + phys.jelly);
-      var lensH = (trackH + growth * 2) * (1 - phys.jelly * 0.42);
+      var lensH = (trackH + growth * 2) * (1 - phys.jelly * 0.45);
       var lensCenterX = (phys.pos + 0.5) * cellW;
       var lensCenterY = trackH * 0.5;
       var lensLeft = lensCenterX - lensW * 0.5;
       var lensTop = lensCenterY - lensH * 0.5;
       var lensRadius = Math.min(lensW, lensH) * 0.5;
-
-      var scaleX = lensW / Math.max(1, cellW);
-      var scaleY = lensH / Math.max(1, trackH);
-      var tx = lensCenterX - cellW * 0.5;
-      var ty = lensCenterY - trackH * 0.5;
 
       if (clampedLift > 0.005 || Math.abs(phys.barPull) > 0.05) {
         barEl.style.transform =
@@ -642,49 +790,50 @@
         barEl.style.transform = '';
       }
 
-      var pillTransform =
-        clampedLift > 0.004 || Math.abs(phys.jelly) > 0.002
-          ? 'translate3d(' + tx.toFixed(2) + 'px, ' + ty.toFixed(2) + 'px, 0) scale(' + scaleX.toFixed(4) + ', ' + scaleY.toFixed(4) + ')'
-          : 'translate3d(' + Math.round(tx) + 'px, 0, 0)';
-
-      platterEl.style.left = '0px';
-      platterEl.style.width = cellW.toFixed(2) + 'px';
-      platterEl.style.height = trackH.toFixed(2) + 'px';
-      platterEl.style.transform = pillTransform;
+      platterEl.style.left = lensLeft.toFixed(2) + 'px';
+      platterEl.style.top = lensTop.toFixed(2) + 'px';
+      platterEl.style.width = Math.max(0, lensW).toFixed(2) + 'px';
+      platterEl.style.height = Math.max(0, lensH).toFixed(2) + 'px';
+      platterEl.style.transform = '';
       platterEl.style.opacity = Math.max(0, 1 - clampedLift).toFixed(3);
 
-      lensEl.style.left = '0px';
-      lensEl.style.width = cellW.toFixed(2) + 'px';
-      lensEl.style.height = trackH.toFixed(2) + 'px';
       if (clampedLift > 0.02) {
-        lensEl.style.transform = pillTransform;
+        lensEl.style.display = 'block';
+        lensEl.style.left = lensLeft.toFixed(2) + 'px';
+        lensEl.style.top = lensTop.toFixed(2) + 'px';
+        lensEl.style.width = Math.max(0, lensW).toFixed(2) + 'px';
+        lensEl.style.height = Math.max(0, lensH).toFixed(2) + 'px';
+        lensEl.style.transform = '';
         lensEl.style.opacity = Math.min(1, clampedLift * 1.35).toFixed(3);
       } else {
+        lensEl.style.display = 'none';
         lensEl.style.opacity = '0';
+        lensEl.style.transform = '';
       }
 
-      var x1 = Math.max(0, lensLeft).toFixed(1);
-      var y1 = Math.max(0, lensTop).toFixed(1);
-      var x2 = Math.min(trackW, lensLeft + lensW).toFixed(1);
-      var y2 = Math.min(trackH, lensTop + lensH).toFixed(1);
-      outsideLayer.style.clipPath =
-        'polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ' +
-        x1 + 'px ' + y1 + 'px, ' + x2 + 'px ' + y1 + 'px, ' + x2 + 'px ' + y2 + 'px, ' + x1 + 'px ' + y2 + 'px, ' + x1 + 'px ' + y1 + 'px)';
+      maskHoleRect.setAttribute('x', lensLeft.toFixed(2));
+      maskHoleRect.setAttribute('y', lensTop.toFixed(2));
+      maskHoleRect.setAttribute('width', Math.max(0, lensW).toFixed(2));
+      maskHoleRect.setAttribute('height', Math.max(0, lensH).toFixed(2));
+      maskHoleRect.setAttribute('rx', Math.max(0, lensRadius).toFixed(2));
+      maskHoleRect.setAttribute('ry', Math.max(0, lensRadius).toFixed(2));
+      outsideLayer.style.clipPath = '';
+      outsideLayer.style.mask = 'url(#lg-dock-outside-mask)';
+      outsideLayer.style.webkitMask = 'url(#lg-dock-outside-mask)';
 
-      var topInset = Math.max(-14, lensTop);
-      var leftInset = Math.max(-14, lensLeft);
-      var rightInset = Math.max(-14, trackW - (lensLeft + lensW));
-      var bottomInset = Math.max(-14, trackH - (lensTop + lensH));
-      insideClip.style.clipPath =
-        'inset(' + topInset.toFixed(2) + 'px ' + rightInset.toFixed(2) + 'px ' + bottomInset.toFixed(2) + 'px ' + leftInset.toFixed(2) + 'px round ' + lensRadius.toFixed(1) + 'px)';
+      insideClip.style.clipPath = '';
+      insideClip.style.left = lensLeft.toFixed(2) + 'px';
+      insideClip.style.top = lensTop.toFixed(2) + 'px';
+      insideClip.style.width = Math.max(0, lensW).toFixed(2) + 'px';
+      insideClip.style.height = Math.max(0, lensH).toFixed(2) + 'px';
+      insideRowWrap.style.width = trackW + 'px';
+      insideRowWrap.style.height = trackH + 'px';
+      insideRowWrap.style.transformOrigin = lensCenterX.toFixed(2) + 'px ' + lensCenterY.toFixed(2) + 'px';
 
-      if (clampedLift > 0.005) {
-        var magnify = 1 + 0.16 * clampedLift;
-        insideRowWrap.style.transformOrigin = lensCenterX.toFixed(1) + 'px ' + lensCenterY.toFixed(1) + 'px';
-        insideRowWrap.style.transform = 'scale(' + magnify.toFixed(4) + ')';
-      } else {
-        insideRowWrap.style.transform = '';
-      }
+      var magnify = 1 + 0.15 * clampedLift;
+      insideRowWrap.style.transform = clampedLift > 0.005
+        ? 'translate3d(' + (-lensLeft).toFixed(2) + 'px, ' + (-lensTop).toFixed(2) + 'px, 0) scale(' + magnify.toFixed(4) + ')'
+        : 'translate3d(' + (-lensLeft).toFixed(2) + 'px, ' + (-lensTop).toFixed(2) + 'px, 0)';
     }
 
     function tick(ts) {
@@ -745,13 +894,21 @@
     }
 
     function measure() {
-      var tr = trackEl.getBoundingClientRect();
-      if (tr.width > 0 && tr.height > 0) {
-        trackSize = { width: tr.width, height: tr.height };
+      var tw = trackEl.clientWidth || trackEl.offsetWidth;
+      var th = trackEl.clientHeight || trackEl.offsetHeight;
+      if (tw > 0 && th > 0) {
+        trackSize = { width: tw, height: th };
+        var mw = Math.ceil(tw + 160);
+        var mh = Math.ceil(th + 160);
+        maskEl.setAttribute('width', String(mw));
+        maskEl.setAttribute('height', String(mh));
+        maskBgRect.setAttribute('width', String(mw));
+        maskBgRect.setAttribute('height', String(mh));
       }
-      var br = surfaceEl.getBoundingClientRect();
-      if (br.width > 0 && br.height > 0) {
-        barSize = { width: Math.round(br.width), height: Math.round(br.height) };
+      var bw = Math.round(surfaceEl.offsetWidth || barEl.offsetWidth);
+      var bh = Math.round(surfaceEl.offsetHeight || barEl.offsetHeight);
+      if (bw > 0 && bh > 0) {
+        barSize = { width: bw, height: bh };
         updateOptics(barSize.width, barSize.height);
       }
       applyFrame();
@@ -798,6 +955,13 @@
 
     barEl.addEventListener('pointerdown', function (e) {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
+      hasSyncedInitialView = true;
+      barEl.classList.add('is-pressed');
+      var rect = surfaceEl.getBoundingClientRect();
+      if (rect.width > 0) {
+        surfaceEl.style.setProperty('--lg-x', Math.round(e.clientX - rect.left) + 'px');
+        surfaceEl.style.setProperty('--lg-y', Math.round(e.clientY - rect.top) + 'px');
+      }
       phys.pointerDown = true;
       phys.dragging = false;
       phys.downX = e.clientX;
@@ -830,6 +994,7 @@
     });
 
     function finishPointer(e) {
+      barEl.classList.remove('is-pressed');
       if (!phys.pointerDown) return;
       var wasDragging = phys.dragging;
       phys.pointerDown = false;
@@ -868,6 +1033,7 @@
     }
 
     function cancelPointer() {
+      barEl.classList.remove('is-pressed');
       if (!phys.pointerDown) return;
       phys.pointerDown = false;
       phys.dragging = false;
@@ -884,6 +1050,16 @@
       ensureLoop();
     }
 
+    function syncHiddenAccessibility() {
+      var isHidden = nav.classList.contains('mobile-dock-hidden') || nav.getAttribute('aria-hidden') === 'true';
+      a11yButtons.forEach(function (btn) {
+        btn.tabIndex = isHidden ? -1 : 0;
+      });
+      if (isHidden) {
+        cancelPointer();
+      }
+    }
+
     barEl.addEventListener('pointerup', finishPointer);
     barEl.addEventListener('pointercancel', cancelPointer);
 
@@ -892,7 +1068,29 @@
       ro.observe(trackEl);
       ro.observe(surfaceEl);
     }
-    window.addEventListener('resize', measure);
+    if (typeof MutationObserver !== 'undefined') {
+      if (document.documentElement) {
+        var themeObserver = new MutationObserver(function () {
+          updateOptics(barSize.width, barSize.height);
+        });
+        themeObserver.observe(document.documentElement, {
+          attributes: true,
+          attributeFilter: ['data-theme']
+        });
+      }
+      var navObserver = new MutationObserver(syncHiddenAccessibility);
+      navObserver.observe(nav, {
+        attributes: true,
+        attributeFilter: ['class', 'aria-hidden']
+      });
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('themeChanged', function () {
+        updateOptics(barSize.width, barSize.height);
+      });
+      window.addEventListener('resize', measure);
+    }
+    syncHiddenAccessibility();
     requestAnimationFrame(measure);
 
     var api = {
@@ -900,11 +1098,18 @@
         var idx = items.findIndex(function (it) { return it.id === viewName; });
         if (idx < 0) return;
         activeId = viewName;
-        if (!phys.dragging && phys.targetPos !== idx) {
+        if (!hasSyncedInitialView && !phys.pointerDown && !phys.dragging) {
+          hasSyncedInitialView = true;
+          phys.pos = idx;
+          phys.targetPos = idx;
+          applyFrame();
+        } else if (!phys.dragging && phys.targetPos !== idx) {
+          hasSyncedInitialView = true;
           phys.targetPos = idx;
           phys.liftVel = Math.max(phys.liftVel, 4.2);
           ensureLoop();
         } else if (!phys.dragging && phys.rafId === 0) {
+          hasSyncedInitialView = true;
           applyFrame();
         }
         a11yButtons.forEach(function (b, i) {

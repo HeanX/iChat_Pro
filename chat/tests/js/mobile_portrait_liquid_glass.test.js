@@ -15,6 +15,8 @@ const MAIN_ACTIVITY_JAVA = fs.readFileSync(
 );
 const SIDEBAR_HTML = fs.readFileSync(path.join(ROOT, 'templates/components/sidebar.html'), 'utf8');
 const CHAT_HTML = fs.readFileSync(path.join(ROOT, 'templates/pages/chat.html'), 'utf8');
+const CHAT_CSS = fs.readFileSync(path.join(ROOT, 'static/css/chat.css'), 'utf8');
+const BASE_INIT_JS = fs.readFileSync(path.join(ROOT, 'static/js/base-init.js'), 'utf8');
 const CONV_ACTIONS_JS = fs.readFileSync(path.join(ROOT, 'static/js/chat-conversation-actions.js'), 'utf8');
 
 function extractSlice(source, startAnchor, endAnchor) {
@@ -439,4 +441,247 @@ test('Android WebView hard contracts and SVG/hash invariants remain intact', () 
       LIQUID_GLASS_JS.includes("cell.classList.toggle('is-resting-active', idx === activeIdx)"),
     'resting Dock clears clip-path/transform GPU layers so CJK labels stay razor-sharp'
   );
+});
+
+test('Liquid Glass optics engine supports RGB chromatic dispersion, dark/light cache isolation, and HiDPI rim maps', () => {
+  const canvasDims = [];
+  const fakeDoc = {
+    readyState: 'complete',
+    getElementById: () => null,
+    addEventListener: () => {},
+    createElement: (tag) => {
+      if (tag === 'canvas') {
+        const canvas = {
+          width: 0,
+          height: 0,
+          getContext: () => ({
+            createImageData: (w, h) => {
+              canvasDims.push([w, h]);
+              return { data: new Uint8ClampedArray(w * h * 4) };
+            },
+            putImageData: () => {},
+          }),
+          toDataURL: () => 'data:image/png;base64,iVBORw0KGgo=',
+        };
+        return canvas;
+      }
+      return {};
+    },
+  };
+  const sandbox = {
+    window: { devicePixelRatio: 2 },
+    document: fakeDoc,
+    Float32Array,
+    Map,
+    Math,
+  };
+  vm.runInNewContext(LIQUID_GLASS_JS, sandbox, { filename: 'liquid-glass.js:optics' });
+
+  const noDisp = sandbox.window.iChatLiquidGlass.generateLiquidGlassMaps({
+    width: 120,
+    height: 44,
+    radius: 22,
+    bevel: 12,
+    refraction: 24,
+    dispersion: 0,
+    dark: false,
+    dpr: 2,
+  });
+  assert.equal(noDisp.redMapUrl, undefined);
+  assert.equal(noDisp.blueMapUrl, undefined);
+  assert.equal(noDisp.rimWidth, 240);
+  assert.equal(noDisp.rimHeight, 88);
+  assert.deepEqual(canvasDims, [[120, 44], [240, 88]]);
+
+  const withDispLight = sandbox.window.iChatLiquidGlass.generateLiquidGlassMaps({
+    width: 120,
+    height: 44,
+    radius: 22,
+    bevel: 12,
+    refraction: -12,
+    dispersion: 6.0,
+    dark: false,
+    dpr: 2,
+  });
+  assert.ok(withDispLight.redMapUrl && withDispLight.redMapUrl.startsWith('data:image/png;base64,'));
+  assert.ok(withDispLight.blueMapUrl && withDispLight.blueMapUrl.startsWith('data:image/png;base64,'));
+
+  const withDispDark = sandbox.window.iChatLiquidGlass.generateLiquidGlassMaps({
+    width: 120,
+    height: 44,
+    radius: 22,
+    bevel: 12,
+    refraction: -12,
+    dispersion: 6.0,
+    dark: true,
+    dpr: 2,
+  });
+  assert.notStrictEqual(withDispLight, withDispDark, 'light and dark rim maps are cached separately');
+  assert.equal(withDispDark.dark, true);
+});
+
+test('Portrait Dock fixes layering, rounded mask, layout measurement, pill geometry, and hidden pointer capture', () => {
+  assert.ok(
+    LIQUID_GLASS_JS.includes('barEl.appendChild(rimImg)') &&
+      !LIQUID_GLASS_JS.includes('surfaceEl.appendChild(rimImg)'),
+    'rimImg is mounted on barEl above platterEl instead of trapped inside surfaceEl'
+  );
+  assert.ok(
+    LIQUID_GLASS_JS.includes('url(#lg-dock-outside-mask)') &&
+      !LIQUID_GLASS_JS.includes('polygon(evenodd,'),
+    'outsideLayer uses rounded SVG mask instead of rectangular evenodd polygon'
+  );
+  const measureSlice = extractSlice(LIQUID_GLASS_JS, 'function measure()', 'function computePosAndOverdrag');
+  assert.ok(
+    (measureSlice.includes('clientWidth') || measureSlice.includes('offsetWidth')) &&
+      !measureSlice.includes('getBoundingClientRect'),
+    'measure() reads layout dimensions unaffected by barEl scale transform'
+  );
+  const applySlice = extractSlice(LIQUID_GLASS_JS, 'function applyFrame()', 'function tick');
+  assert.ok(
+    !applySlice.includes('scale(scaleX'),
+    'applyFrame() does not apply non-uniform scale(scaleX, scaleY) to platterEl or lensEl'
+  );
+  assert.ok(
+    CHAT_CSS.includes('.mobile-liquid-dock-nav.mobile-dock-hidden .mobile-dock-bar') &&
+      CHAT_CSS.includes('.chat-layout.chat-window-active .mobile-liquid-dock-nav .mobile-dock-bar'),
+    'hidden Dock explicitly disables pointer-events on child .mobile-dock-bar'
+  );
+});
+
+test('Portrait Chats, Contacts, Groups, Settings, Subpages, and Chat Window follow neutral Telegram iOS 26 + Liquid Glass design', () => {
+  const portraitCss = CHAT_CSS.slice(CHAT_CSS.indexOf('@media (max-width: 767px)'));
+  assert.ok(
+    portraitCss.includes('--lg-chat-list-bg:') &&
+      portraitCss.includes('--lg-grouped-bg:') &&
+      portraitCss.includes('--lg-chrome-bg:') &&
+      portraitCss.includes('--lg-topbar-fade-grouped:') &&
+      !portraitCss.includes('--lg-canvas-bg:'),
+    'portrait CSS uses neutral Telegram iOS 26 tokens and removes pastel aurora canvas'
+  );
+  assert.ok(
+    portraitCss.includes('#sidebar-chat-header::before') &&
+      portraitCss.includes('mask-image: linear-gradient('),
+    'portrait headers apply progressive-blur mask-image fade'
+  );
+  assert.ok(
+    portraitCss.includes('#sidebar-view-contacts .mobile-search-wrap > span') &&
+      portraitCss.includes('padding-left: 0 !important;'),
+    'search icon span resets Tailwind padding so icon never overlaps placeholder text'
+  );
+  assert.ok(
+    portraitCss.includes('.telegram-general') &&
+      portraitCss.includes('.notification-settings-view') &&
+      portraitCss.includes('.telegram-privacy') &&
+      portraitCss.includes('.telegram-data-storage') &&
+      portraitCss.includes('.telegram-folders'),
+    'settings subpages are unified under portrait iOS 26 grouped cards'
+  );
+  assert.ok(
+    portraitCss.includes('#chat-header-normal') &&
+      portraitCss.includes('.chat-footer') &&
+      portraitCss.includes('#ai-input-wrapper') &&
+      portraitCss.includes('position: absolute !important;'),
+    'chat window and AI assistant use floating Liquid Glass header and composer overlays'
+  );
+  assert.ok(
+    portraitCss.includes('#main-menu-dropdown.main-menu-dropdown') &&
+      portraitCss.includes('#settings-home-more-dropdown') &&
+      portraitCss.includes('#contacts-fab-menu') &&
+      portraitCss.includes('#search-results-dropdown') &&
+      portraitCss.includes('backdrop-filter: none !important;'),
+    'high-opacity dropdown menus stay opaque without backdrop-filter blur (Redline 5)'
+  );
+  assert.ok(
+    portraitCss.includes('.contacts-section-block[data-contacts-add-section="1"]') &&
+      portraitCss.includes('z-index: 8;'),
+    'add-contact section raises z-index so search dropdown stays above contacts card'
+  );
+});
+
+test('Portrait Light & Dark surface palette and wallpaper tile match Landscape Telegram theme', () => {
+  const portraitCss = CHAT_CSS.slice(CHAT_CSS.indexOf('@media (max-width: 767px)'));
+  assert.ok(
+    portraitCss.includes('--lg-chat-list-bg: #ffffff;') &&
+      portraitCss.includes('--lg-grouped-bg: #f1f3f5;') &&
+      portraitCss.includes('--lg-ink-primary: #0f172a;'),
+    'portrait Light mode matches landscape #ffffff / #f1f3f5 / #0f172a palette'
+  );
+  assert.ok(
+    portraitCss.includes('--lg-chat-list-bg: #17212b;') &&
+      portraitCss.includes('--lg-grouped-bg: #121b23;') &&
+      portraitCss.includes('--lg-card-bg: #17212b;') &&
+      portraitCss.includes('background: #17212b !important;') &&
+      portraitCss.includes('background-color: var(--chat-layout-bg, #0f1218) !important;'),
+    'portrait Dark mode matches landscape #17212b / #121b23 / #0f1218 Telegram slate-navy palette'
+  );
+  const mobileChatContainer = extractSlice(CHAT_CSS, '  #chat-window-container {', '  /* Slide views based on container active state');
+  assert.ok(
+    mobileChatContainer.includes('background-size: 120px 120px;') &&
+      portraitCss.includes('background-size: 120px 120px !important;'),
+    'portrait chat window doodle tile size matches landscape 120px 120px'
+  );
+  assert.ok(
+    CHAT_HTML.includes("const storedTheme = localStorage.getItem('ichat-theme');"),
+    'chat.html early boot wallpaper script prioritizes ichat-theme matching base-init.js'
+  );
+});
+
+test('syncChatWallpaperWithTheme updates --chat-layout-bg and .chat-layout background on theme switch', () => {
+  const styleProps = new Map();
+  const rootAttrs = new Map();
+  const layoutEl = { style: { backgroundColor: '' } };
+  const listeners = new Map();
+  const storage = new Map([
+    ['ichat-theme', 'dark'],
+    ['ichat_general', JSON.stringify({ theme: 'light', wallpaper: 'default' })],
+  ]);
+
+  const fakeRoot = {
+    setAttribute: (k, v) => rootAttrs.set(k, v),
+    getAttribute: (k) => rootAttrs.get(k) || '',
+    style: {
+      setProperty: (k, v) => styleProps.set(k, v),
+      removeProperty: (k) => styleProps.delete(k),
+    },
+  };
+
+  const sandbox = {
+    window: {
+      addEventListener: (ev, cb) => listeners.set(ev, cb),
+    },
+    document: {
+      documentElement: fakeRoot,
+      body: { classList: new FakeClassList() },
+      querySelector: (sel) => (sel === '.chat-layout' ? layoutEl : null),
+      addEventListener: () => {},
+    },
+    localStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, v),
+    },
+    setTimeout,
+  };
+  sandbox.window.window = sandbox.window;
+
+  vm.runInNewContext(BASE_INIT_JS, sandbox, { filename: 'base-init.js' });
+  assert.equal(typeof sandbox.window.syncChatWallpaperWithTheme, 'function');
+  assert.equal(styleProps.get('--chat-layout-bg'), '#0f1218');
+  assert.equal(layoutEl.style.backgroundColor, '#0f1218');
+
+  // Switch to light mode via event listener
+  rootAttrs.set('data-theme', 'light');
+  listeners.get('themeChanged')({ detail: { theme: 'light' } });
+  assert.equal(styleProps.get('--chat-layout-bg'), '#deecf9');
+  assert.equal(layoutEl.style.backgroundColor, '#deecf9');
+
+  // Green wallpaper toggles cleanly between dark (#1b2a1c) and light (#d4e6c9)
+  rootAttrs.set('data-wallpaper', 'green');
+  sandbox.window.syncChatWallpaperWithTheme('dark');
+  assert.equal(styleProps.get('--chat-layout-bg'), '#1b2a1c');
+  assert.equal(layoutEl.style.backgroundColor, '#1b2a1c');
+
+  sandbox.window.syncChatWallpaperWithTheme('light');
+  assert.equal(styleProps.get('--chat-layout-bg'), '#d4e6c9');
+  assert.equal(layoutEl.style.backgroundColor, '#d4e6c9');
 });

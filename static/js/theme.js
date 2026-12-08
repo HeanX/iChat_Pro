@@ -45,6 +45,10 @@
             }
         });
 
+        if (typeof window.syncChatWallpaperWithTheme === 'function') {
+            window.syncChatWallpaperWithTheme(theme);
+        }
+
         // Dispatch custom event so other components (e.g. Chat app) can react if needed
         const event = new CustomEvent('themeChanged', { detail: { theme } });
         window.dispatchEvent(event);

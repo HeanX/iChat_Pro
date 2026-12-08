@@ -4,7 +4,7 @@
 {% block title %}Workspace - iChat Pro{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261207-t19-portrait-lg9">
+<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261208-t19-portrait-lg14">
 {% endblock %}
 
 {% block content %}
@@ -25,10 +25,17 @@
       };
       let color = WALLPAPER_COLORS[wallpaper] || '';
       
-      // Determine if dark theme is active
-      let isDark = saved.theme === 'dark';
-      if (saved.theme === 'system' || !saved.theme) {
-        isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      // Determine if dark theme is active (prioritize ichat-theme to match base-init.js & toggleTheme)
+      const storedTheme = localStorage.getItem('ichat-theme');
+      let isDark;
+      if (storedTheme === 'dark' || storedTheme === 'light') {
+        isDark = storedTheme === 'dark';
+      } else if (saved.theme === 'dark' || saved.theme === 'night') {
+        isDark = true;
+      } else if (saved.theme === 'light') {
+        isDark = false;
+      } else {
+        isDark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
       }
       
       if (isDark && color) {
@@ -346,8 +353,8 @@
 <script src="{% static 'js/chat-message-actions.js' %}?v=20261204-m5"></script>
 <script src="{% static 'js/chat-connection.js' %}?v=20261204-v12-review"></script>
 <script src="{% static 'js/chat-notifications.js' %}?v=20261005-t18-review1"></script>
-<script src="{% static 'js/liquid-glass.js' %}?v=20261207-portrait-lg8"></script>
-<script src="{% static 'js/chat.js' %}?v=20261207-t19-portrait-lg9"></script>
+<script src="{% static 'js/liquid-glass.js' %}?v=20261208-portrait-lg10"></script>
+<script src="{% static 'js/chat.js' %}?v=20261208-t19-portrait-lg14"></script>
 <script nonce="{{ request.csp_nonce }}">
   function exportLocalKeyBackup() {
     try {

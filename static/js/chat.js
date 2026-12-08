@@ -9423,6 +9423,10 @@ window.toggleTheme = function() {
     switchEl.checked = (nextTheme === "dark");
   }
 
+  if (typeof window.syncChatWallpaperWithTheme === "function") {
+    window.syncChatWallpaperWithTheme(nextTheme);
+  }
+
   // Dispatch custom theme event
   const event = new CustomEvent("themeChanged", { detail: { theme: nextTheme } });
   window.dispatchEvent(event);

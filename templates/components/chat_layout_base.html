@@ -4,7 +4,7 @@
 {% block title %}{% block layout_title %}iChat Pro{% endblock %}{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20260624-drawer-btn-fix">
+<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261208-t19-portrait-lg14">
 {% block extra_layout_css %}{% endblock %}
 {% endblock %}
 
@@ -26,10 +26,17 @@
       };
       let color = WALLPAPER_COLORS[wallpaper] || '';
       
-      // Determine if dark theme is active
-      let isDark = saved.theme === 'dark';
-      if (saved.theme === 'system' || !saved.theme) {
-        isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      // Determine if dark theme is active (prioritize ichat-theme to match base-init.js & toggleTheme)
+      const storedTheme = localStorage.getItem('ichat-theme');
+      let isDark;
+      if (storedTheme === 'dark' || storedTheme === 'light') {
+        isDark = storedTheme === 'dark';
+      } else if (saved.theme === 'dark' || saved.theme === 'night') {
+        isDark = true;
+      } else if (saved.theme === 'light') {
+        isDark = false;
+      } else {
+        isDark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
       }
       
       if (isDark && color) {

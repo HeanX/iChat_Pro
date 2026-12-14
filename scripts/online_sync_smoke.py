@@ -11,6 +11,54 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 
+def exercise_outbox_tabs(browser):
+    """Use real shared storage and Web Locks, with a counted transport."""
+    context = browser.new_context()
+    try:
+        context.route("https://ichat.test/**", lambda route: route.fulfill(
+            status=200, content_type="text/html", body="<title>Outbox</title>"))
+        tabs = [context.new_page() for _ in range(6)]
+        for tab in tabs:
+            tab.goto("https://ichat.test/")
+            tab.add_script_tag(path=str(Path(__file__).resolve().parents[1] / "static/js/chat-connection.js"))
+            tab.evaluate("""() => {
+                if (!navigator.locks) throw Error('Web Locks unavailable');
+                window.sent = [];
+                window.box = ChatConnection.createOutbox({
+                    scope: 'fixture', storage: localStorage, locks: navigator.locks,
+                    onDeliver: envelope => !!sent.push(envelope.request_id),
+                });
+            }""")
+        origin = tabs.pop()
+        origin.evaluate("""() => {
+            box.track('pending', {event: 'message.single.send', request_id: 'pending',
+                data: {client_message_id: 'pending', algorithm: 'AES-256-GCM', ciphertext: 'fixture'}});
+        }""")
+        origin.close()
+        # Hold the lock until all five tabs have requested a resend.
+        tabs[0].evaluate("""() => new Promise(ready => {
+            navigator.locks.request('ichat:outgoing:fixture:', () => new Promise(release => {
+                window.unlock = release;
+                ready();
+            }));
+        })""")
+        for tab in tabs:
+            tab.evaluate("() => { window.delivery = box.resendPending(); }")
+        tabs[0].evaluate("unlock()")
+        for tab in tabs:
+            tab.evaluate("delivery.then(() => true)")
+        winners = [tab for tab in tabs if tab.evaluate("sent.length")]
+        assert len(winners) == 1
+        assert winners[0].evaluate("sent") == ["pending"]
+        winners[0].evaluate("box.accepted('pending'); box.failed('pending', 'late', true)")
+        for tab in tabs:
+            assert tab.evaluate("box.resendPending().then(rows => rows.length)") == 0
+            assert tab.evaluate("localStorage.length") == 0
+        print("Five pre-opened tabs share one resend and respect late ACK OK")
+    finally:
+        context.close()
+
+
 def exercise(url, password, secondary_url):
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
@@ -272,6 +320,107 @@ def exercise(url, password, secondary_url):
         send(peer, "before-join")
         received(a, "before-join")
         print("First contact OK")
+        if "--offline-mutations" in sys.argv:
+            exercise_outbox_tabs(browser)
+            # Drop transport delivery after encryption but before the ACK.
+            a.evaluate("wsClient.sendPayload = () => true")
+            send(a, "restart-outbox")
+            a.wait_for_function("Object.keys(localStorage).some(k => k.startsWith('ichat:outgoing:'))")
+            assert not a.evaluate("""Object.keys(localStorage).some(k =>
+                k.startsWith('ichat:outgoing:') && localStorage[k].includes('restart-outbox'))""")
+            a.reload(wait_until="domcontentloaded")
+            received(peer, "restart-outbox")
+            a.wait_for_function("!Object.keys(localStorage).some(k => k.startsWith('ichat:outgoing:'))")
+            a.wait_for_function("typeof chatStartupComplete !== 'undefined' && chatStartupComplete")
+            a.evaluate("selectChat(1)")
+            received(a, "restart-outbox")
+            received(a, "before-join")
+            a.evaluate("syncCatchUp()")
+            mid = a.evaluate("messages.find(m => m.text === 'before-join').id")
+            a.evaluate("chatConn.disconnect()")
+            peer.evaluate("""id => apiFetch('/api/conversations/1/messages/' + id + '/recall/',
+                { method: 'POST' })""", mid)
+            assert not a.evaluate("id => !!messages.find(m => m.id === id)?.isRecalled", mid)
+            a.evaluate("chatConn.networkUp()")
+            a.wait_for_function("id => messages.some(m => m.id === id && m.isRecalled)", arg=mid)
+            a.reload(wait_until="domcontentloaded")
+            a.wait_for_function("typeof chatStartupComplete !== 'undefined' && chatStartupComplete")
+            a.evaluate("selectChat(1)")
+            a.wait_for_function("id => messages.some(m => m.id === id && m.isRecalled)", arg=mid)
+            assert not a.evaluate("messages.some(m => m.text === 'before-join')")
+            assert peer.evaluate("messages.filter(m => m.text === 'restart-outbox').length") == 1
+            print("Reloaded encrypted outbox, single delivery and offline recall OK")
+            # Hold the actual ACK until the sender has read its committed echo.
+            a.wait_for_function("vaultSocket.canChat() && !chatSyncInFlight[1]")
+            a.evaluate("""() => {
+                const original = handleMessageAccepted;
+                window.releaseAck = () => { handleMessageAccepted = original; original(window.heldAck); };
+                handleMessageAccepted = data => {
+                    if (!window.heldAck) { window.heldAck = data; handleMessageAccepted = original; }
+                    else original(data);
+                };
+            }""")
+            send(a, "sync-before-ack")
+            a.wait_for_function("!!window.heldAck")
+            received(peer, "sync-before-ack")
+            a.evaluate("syncCatchUp()")
+            a.wait_for_function("messages.some(m => m.text === 'sync-before-ack' && typeof m.id === 'number')")
+            a.evaluate("releaseAck()")
+            assert a.evaluate("messages.filter(m => m.text === 'sync-before-ack').length") == 1
+            print("Committed sender echo before delayed ACK OK")
+            a.evaluate("""() => {
+                window.heldAck = null;
+                const original = handleMessageAccepted;
+                handleMessageAccepted = data => {
+                    window.heldAck = data;
+                    handleMessageAccepted = original;
+                };
+            }""")
+            send(a, "history-before-ack")
+            a.wait_for_function("!!window.heldAck")
+            assert a.evaluate("fetchMessages(1)")
+            assert a.evaluate("messages.filter(m => m.text === 'history-before-ack').map(m => typeof m.id)") == ["number"]
+            a.evaluate("releaseAck()")
+            assert a.evaluate("messages.filter(m => m.text === 'history-before-ack').length") == 1
+            print("History before delayed ACK OK")
+            a.evaluate("""() => {
+                window.heldAck = null;
+                const original = handleMessageAccepted;
+                handleMessageAccepted = data => {
+                    window.heldAck = data;
+                    handleMessageAccepted = original;
+                };
+            }""")
+            send(a, "recall-before-ack")
+            a.wait_for_function("!!window.heldAck")
+            recalled_id = a.evaluate("(heldAck.data || heldAck).message_id")
+            a.evaluate("""id => apiFetch('/api/conversations/1/messages/' + id + '/recall/',
+                { method: 'POST' })""", recalled_id)
+            assert a.evaluate("fetchMessages(1)")
+            assert a.evaluate("id => messages.filter(m => m.id === id && m.isRecalled).length", recalled_id) == 1
+            assert not a.evaluate("messages.some(m => m.text === 'recall-before-ack')")
+            assert not a.evaluate("document.querySelector('#message-history-container').innerText.includes('recall-before-ack')")
+            assert a.evaluate("conversationsById[1].last_message_preview !== 'recall-before-ack'")
+            a.evaluate("releaseAck()")
+            assert a.evaluate("id => messages.filter(m => m.id === id).length", recalled_id) == 1
+            print("Recalled history retires optimistic text before delayed ACK OK")
+            # Stay in another conversation while the private preview changes offline.
+            send(peer, "remove-preview")
+            a.wait_for_function("conversationsById[1].last_message_preview === 'remove-preview'")
+            peer.wait_for_function("messages.some(m => m.text === 'remove-preview' && typeof m.id === 'number')")
+            latest = peer.evaluate("messages.find(m => m.text === 'remove-preview').id")
+            a.evaluate("selectChat(2)")
+            a.wait_for_function("Number(activeChatId) === 2")
+            a.evaluate("chatConn.disconnect()")
+            peer.evaluate("""id => apiFetch('/api/conversations/1/messages/' + id + '/recall/',
+                { method: 'POST' })""", latest)
+            a.evaluate("chatConn.networkUp()")
+            a.wait_for_function("conversationsById[1].last_message_data?.recalled_at && "
+                                "conversationsById[1].last_message_preview !== 'remove-preview'")
+            assert a.evaluate("Number(activeChatId)") == 2
+            print("Offline recall refreshes inactive sidebar without switching chats OK")
+            browser.close()
+            return
         if "--scan-races" in sys.argv:
             for case in ("mouse", "escape", "camera", "reload", "lost-accept"):
                 login("syncAlice", manual=a, scan_case=case)

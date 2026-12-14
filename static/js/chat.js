@@ -299,8 +299,10 @@ function backgroundMarkUnread(convId, messageId) {
 }
 
 function applyDecryptedPlaceholder(existing, payload, plaintext) {
+  if (existing.isDeleted || existing.isRecalled) return true;
   const conversationId = Number(payload.group_id ?? payload.conversation_id);
   if (conversationId !== Number(activeChatId) || !messages.includes(existing)) return false;
+  if (readExpired(conversationId, existing.id, payload.read_expires_at)) return true;
 
   const auth = window.iChatAuthenticatedE2EE;
   existing.text = plaintext;
@@ -1008,7 +1010,8 @@ async function verifyAndRetryPeerKeyMessages(msg) {
     const preview = lastRecovered.senderAuthWarning
       ? senderAuthWarningLabel(lastRecovered.senderAuthWarning)
       : (lastRecovered.isFile ? ('[' + (lastRecovered.message_type || 'file') + ']') : lastRecovered.text);
-    updateSidebarPreview(conv, preview, lastRecovered.time, lastRecovered.sender);
+    updateSidebarPreview(conversationsById[conv.id], preview, lastRecovered.time, lastRecovered.sender,
+      lastRecovered.id, lastRecovered.created_at);
   }
   return recoveredCount > 0;
 }
@@ -1518,8 +1521,19 @@ function renderSidebarPreview(conv, text, senderId) {
   return escapeHtml(`${prefix}: `) + previewHtml;
 }
 
-function updateSidebarPreview(conv, text, time, senderId, previewId = null) {
+// Server messages follow the same (created_at, id) order as history.
+function olderPreview(id, at, currentId, currentAt) {
+  if (!Number.isInteger(id) || !Number.isInteger(currentId) || id === currentId) return false;
+  const delta = Date.parse(at) - Date.parse(currentAt);
+  return delta ? delta < 0 : id < currentId;
+}
+
+function updateSidebarPreview(conv, text, time, senderId, previewId = null, createdAt = null) {
   if (!conv) return;
+  const currentId = conv.previewId === undefined ? conv.last_message_id : conv.previewId;
+  if (olderPreview(previewId, createdAt, currentId, conv.last_message_at)) return;
+  conv.previewRevision = Symbol();
+  conv.last_message_at = createdAt;
   conv.previewId = previewId;
   conv.last_message_preview = text || "";
   conv.last_message_sender_id = senderId;
@@ -1533,12 +1547,28 @@ function updateSidebarPreview(conv, text, time, senderId, previewId = null) {
 // 3. API Data Loading
 // ============================================================================
 
-async function fetchConversations() {
+async function fetchConversations(autoSelect = true) {
   try {
+    const request = Symbol();
+    fetchConversations.latest = request;
     const preview = keyPreview;
+    const revisions = new Map(Object.values(conversationsById).map(c => [c.id, c.previewRevision]));
     const data = await apiFetch(preview ? '/api/chat-preview/' : '/api/conversations/');
-    if (preview !== keyPreview) return;
+    if (preview !== keyPreview || fetchConversations.latest !== request) return;
     conversations = data.conversations || [];
+    // Keep live changes made during this request, including an optimistic
+    // send. A subsequent fresh snapshot may legitimately move back on delete.
+    if (!preview) for (const next of conversations) {
+      const live = conversationsById[next.id];
+      if (!live?.previewRevision || live.previewId == null) continue;
+      const pending = typeof live.previewId === 'string' && pendingOutgoingMessages[live.previewId];
+      if (!pending && live.previewRevision === revisions.get(next.id)) continue;
+      const id = next.last_message_id ?? next.last_message_data?.id;
+      if (id === live.previewId || olderPreview(live.previewId, live.last_message_at, id, next.last_message_at)) continue;
+      for (const field of ['previewId', 'previewRevision', 'last_message_at', 'last_message_preview', 'last_message_sender_id']) {
+        next[field] = live[field];
+      }
+    }
     if (preview) {
       for (const conv of conversations) conv.last_message_preview = vaultText('waiting_message', 'Waiting for keys');
     }
@@ -1546,11 +1576,21 @@ async function fetchConversations() {
     conversations.forEach(c => { conversationsById[c.id] = c; });
     // Decrypt last message preview for each conversation client-side
     for (const conv of conversations) {
-      if (conv.last_message_data) {
+      if (conv.last_message_data && conv.previewId === undefined) {
         try {
           let plaintext = '';
           const msg = conv.last_message_data;
-          if (msg.read_expires_at) trackReadExpiry(conv.id, msg.id, msg.read_expires_at);
+          if (messageMutations.has(conv.id + ':' + msg.id)) {
+            conv.last_message_preview = msg.recalled_at ? recallLabel(msg.sender_id) : '';
+            conv.last_message_sender_id = null;
+            continue;
+          }
+          if (msg.recalled_at || msg.status === 'recalled') {
+            conv.last_message_preview = recallLabel(msg.sender_id);
+            conv.last_message_sender_id = null;
+            continue;
+          }
+          if (readExpired(conv.id, msg.id, msg.read_expires_at)) continue;
           const isFileMsg = msg.file_id || (msg.file && msg.file.file_id);
           if (isPlainSystemMessage(msg)) {
             plaintext = msg.ciphertext || '';
@@ -1562,10 +1602,13 @@ async function fetchConversations() {
           } else {
             plaintext = await decryptConversationPayload(msg, conv);
           }
+          if (readExpired(conv.id, msg.id) || conv.previewId !== undefined || messageMutations.has(conv.id + ':' + msg.id)) continue;
           const warning = messageSenderAuthWarning(msg);
           conv.last_message_preview = warning ? senderAuthWarningLabel(warning) : plaintext;
           conv.last_message_sender_id = isPlainSystemMessage(msg) ? null : msg.sender_id;
         } catch (decryptErr) {
+          if (conv.previewId !== undefined || !conv.last_message_data || readExpired(conv.id, conv.last_message_data.id) ||
+              messageMutations.has(conv.id + ':' + conv.last_message_data.id)) continue;
           console.warn(`Failed to decrypt last message preview for conversation ${conv.id}:`, decryptErr);
           conv.last_message_preview = decryptFailureLabel(decryptErr);
           conv.last_message_sender_id = null;
@@ -1573,9 +1616,10 @@ async function fetchConversations() {
       }
     }
 
+    if (fetchConversations.latest !== request) return;
     renderChatList();
     // Auto-select first conversation if none active
-    if (!activeChatId && conversations.length > 0) {
+    if (autoSelect && !activeChatId && conversations.length > 0) {
       const requestedConversation = new URLSearchParams(window.location.search).get("conversation");
       if (requestedConversation && conversationsById[parseInt(requestedConversation)]) {
         selectChat(requestedConversation);
@@ -1611,6 +1655,14 @@ async function fetchMessages(conversationId, page = 1) {
     // Decrypt each message client-side
     const decrypted = [];
     for (const msg of data.messages) {
+      if (msg.recalled_at || msg.status === 'recalled') {
+        decrypted.push({
+          id: msg.id, text: recallLabel(msg.sender_id), created_at: msg.created_at,
+          time: formatClockTime(new Date(msg.created_at)), isSelf: msg.sender_id === myUserId,
+          status: 'recalled', isSystem: true, isRecalled: true,
+        });
+        continue;
+      }
       try {
         let plaintext;
         const isFileMsg = msg.file_id || (msg.file && msg.file.file_id);
@@ -1689,19 +1741,39 @@ async function fetchMessages(conversationId, page = 1) {
     if (selectionVersion !== chatSelectionVersion || Number(activeChatId) !== Number(conversationId)) return false;
     hasMoreMessages = data.has_next;
     messagePage = data.page;
+    // A history refresh can observe the commit before the transport ACK.
+    // Recalled rows still carry the sender correlation ID. Retire the optimistic row too.
+    for (let i = 0; i < decrypted.length; i++) {
+      const msg = data.messages[i];
+      if (readExpired(conversationId, msg.id, msg.read_expires_at)) continue;
+      if (decrypted[i].isRecalled) {
+        handleMessageRecalled({ ...msg, conversation_id: Number(conversationId), message_id: msg.id });
+      }
+      if (!decrypted[i].decryptError && msg.client_message_id) {
+        mergeOutgoingEcho({ ...msg, conversation_id: Number(conversationId), message_id: msg.id }, Number(conversationId));
+      }
+    }
     const applied = new Map(messages.map(message => [message.id, message]));
-    const timeline = decrypted.reverse().map(message => {
+    const timeline = decrypted.reverse().filter(message => {
+      const mutation = messageMutations.get(conversationId + ':' + message.id);
+      if (!mutation) return true;
+      if (mutation.deleted) {
+        applied.delete(message.id);
+        return false;
+      }
+      applyMessageMutation(message, mutation);
+      return true;
+    }).map(message => {
       const existing = applied.get(message.id);
       applied.delete(message.id);
+      if (existing?.isDeleted || existing?.isRecalled) return existing;
+      if (message.isRecalled) return message;
       return existing && !existing.decryptError ? existing : message;
     });
     for (const message of applied.values()) {
       timeline.splice(ChatConnection.timelineInsertIndex(timeline, message), 0, message);
     }
     messages = timeline;
-    for (const msg of data.messages) {
-      if (msg.read_expires_at) trackReadExpiry(conversationId, msg.id, msg.read_expires_at);
-    }
     return { newestId: data.messages[0]?.id };
   } catch (err) {
     console.error('Failed to fetch messages:', err);
@@ -2021,9 +2093,10 @@ function createVaultSocketState(send, onAccess) {
   };
 }
 
-function resumeVaultChat() {
+function resumeVaultChat(refreshList = true) {
   if (!chatStartupComplete || !vaultSocket?.canChat()) return;
-  chatOutbox?.resendPending();
+  void chatOutbox?.resendPending();
+  if (refreshList) void fetchConversations(false);
   sendReadReceipts(conversationsById[activeChatId]);
   void syncCatchUp();
 }
@@ -2035,6 +2108,15 @@ function connectWebSocket() {
   // T33: message outbox — ACK timeout, late-ACK revival, same-ID resend.
   msgApplyQueue = ChatConnection.createApplyQueue();
   chatOutbox = ChatConnection.createOutbox({
+    storage: (() => { try { return window.localStorage; } catch (_) { return null; } })(),
+    scope: (() => {
+      const digest = document.getElementById('key-vault-dialog')?.dataset.sessionDigest;
+      return digest && typeof myUserId === 'number' && myUserId > 0 ? myUserId + ':' + digest : null;
+    })(),
+    locks: window.navigator?.locks,
+    onWake: () => {
+      if (vaultSocket?.canChat()) void chatOutbox?.resendPending();
+    },
     ackTimeout: 10000,
     maxAttempts: 5,
     onDeliver(envelope) {
@@ -2149,7 +2231,10 @@ function connectWebSocket() {
     if (document.visibilityState === "visible") {
       reconnect();
       sendReadReceipts(conversationsById[activeChatId]);
-      if (chatStartupComplete && vaultSocket.canChat()) void syncCatchUp();
+      if (chatStartupComplete && vaultSocket.canChat()) {
+        void fetchConversations(false);
+        void syncCatchUp();
+      }
     }
   });
 
@@ -2170,17 +2255,23 @@ function connectWebSocket() {
 // handlers (which decrypt and render), deduped by message id.
 async function syncCatchUp() {
   const convId = Number(activeChatId);
-  if (keyPreview || !convId || !myUserId || chatSyncInFlight[convId]) return;
+  if (keyPreview || !convId || !myUserId) return;
+  if (chatSyncInFlight[convId]) {
+    chatSyncInFlight[convId] = 'again';
+    return;
+  }
   const storageKey = `ichat:syncCursor:${myUserId}:${convId}`;
   chatSyncInFlight[convId] = true;
   try {
     const walker = ChatConnection.createSyncWalker({
       maxPages: 100,
+      resumeAfterGap: syncCatchUp.gaps?.get(convId),
       applyQueue: msgApplyQueue,
       storage: {
-        get: () => localStorage.getItem(storageKey) || "",
-        set: (v) => localStorage.setItem(storageKey, v || ""),
-        remove: () => localStorage.removeItem(storageKey),
+        // Each tab owns its rendered timeline. Another tab cannot acknowledge its deltas.
+        get: () => sessionStorage.getItem(storageKey) || "",
+        set: (v) => sessionStorage.setItem(storageKey, v || ""),
+        remove: () => sessionStorage.removeItem(storageKey),
       },
       fetchPage: async (cursor) => {
         try {
@@ -2196,8 +2287,15 @@ async function syncCatchUp() {
       // record yet (sent from another device), and skipping them would
       // advance the cursor past real content.
       applyItem: async (item) => {
+        if (item?.mutation && (item.kind === 'recalled' || item.kind === 'deleted')) {
+          if (Number(item.mutation.conversation_id) !== Number(activeChatId)) return false;
+          if (item.kind === 'recalled') handleMessageRecalled(item.mutation);
+          else handleMessageDeleted(item.mutation);
+          return true;
+        }
         const payload = item && item.message;
         if (!payload || payload.message_id == null) return true;
+        if (consumeTerminalMessage(payload, convId)) return true;
         const itemConvId = payload.group_id ?? payload.conversation_id;
         // Non-active conversations share the background registry with the
         // realtime handlers, so a message delivered on BOTH channels is
@@ -2208,14 +2306,13 @@ async function syncCatchUp() {
         // Dedupe within the ITEM's own conversation: `messages` holds the
         // ACTIVE conversation only, so a cross-conversation id collision
         // must not hide a real message (review round 2).
-        if (payload.read_expires_at) trackReadExpiry(itemConvId, payload.message_id, payload.read_expires_at);
         if (itemConvId === Number(activeChatId)) {
           const existing = messages.find((m) => m.id === payload.message_id);
           if (existing) {
             if (!existing.decryptError) return true; // genuinely applied
             // Placeholder from an earlier failed decrypt: retry directly;
-            // failure keeps the placeholder AND stops the cursor.
-            return !!(await retryFailedDecrypt(existing, payload));
+            // Keep the retry cursor but continue applying subsequent events.
+            return (await retryFailedDecrypt(existing, payload)) || 'deferred';
           }
         }
         const synthetic = {
@@ -2224,21 +2321,26 @@ async function syncCatchUp() {
         };
         // Called INSIDE the walker's page task, which already runs on the
         // shared apply queue (realtime pushes cannot interleave mid-page).
-        return synthetic.event === "message.group.new"
+        const applied = synthetic.event === "message.group.new"
           ? !!(await handleGroupMessageReceived(synthetic, { source: "sync" }))
           : !!(await handlePrivateMessageReceived(synthetic, { source: "sync" }));
+        return applied || 'deferred';
       },
     });
     const result = await walker.run();
+    syncCatchUp.gaps ??= new Map();
+    if (result.resumeAfterGap) syncCatchUp.gaps.set(convId, result.resumeAfterGap);
+    else syncCatchUp.gaps.delete(convId);
     if (result.status === "paused") {
-      // Safety cap reached mid-walk: applied pages already advanced the
-      // stored cursor; resume shortly.
+      // Resume from the in-memory position when a failed decrypt pins the stored cursor.
       setTimeout(() => {
         if (chatConn && chatConn.isOnline()) syncCatchUp();
       }, 2000);
     }
   } finally {
+    const again = chatSyncInFlight[convId] === 'again';
     delete chatSyncInFlight[convId];
+    if (again && Number(activeChatId) === convId) void syncCatchUp();
   }
 }
 
@@ -2368,6 +2470,13 @@ async function handleWebSocketError(data) {
     return;
   }
 
+  const outgoing = requestId && chatOutbox?.get?.(requestId);
+  if (['sent', 'delivered', 'read'].includes(outgoing?.status)) return;
+  if (outgoing?.restored) {
+    chatOutbox.failed(requestId, message, code === 'storage_unavailable');
+    window.showToast?.(message);
+    return;
+  }
   if (requestId && pendingOutgoingMessages[requestId]) {
     const pending = pendingOutgoingMessages[requestId];
     const auth = window.iChatAuthenticatedE2EE;
@@ -2394,8 +2503,8 @@ async function handleWebSocketError(data) {
     const msg = messages.find(m => m.id === requestId);
     const staleKey = code === 'recipient_key_changed' || code === 'v3_send_paused';
     if (staleKey) restoreRejectedDraft(pending.conversationId, pending.text);
-    if (msg) {
-      if (chatOutbox && chatOutbox.failed(requestId, message, !staleKey)) {
+    if (chatOutbox && chatOutbox.failed(requestId, message, code === 'storage_unavailable')) {
+      if (msg) {
         msg.status = 'failed';
         msg.error = message;
         patchMessageStatusInPlace(msg);
@@ -2424,10 +2533,29 @@ function tagLastMessageRow(messageId) {
   }
 }
 
+function consumeTerminalMessage(payload, convId) {
+  if (readExpired(convId, payload.message_id, payload.read_expires_at)) return true;
+  if (payload.recalled_at || payload.status === 'recalled') {
+    handleMessageRecalled({ ...payload, conversation_id: convId });
+    mergeOutgoingEcho({ ...payload, conversation_id: convId }, convId);
+    return true;
+  }
+  return messageMutations.has(convId + ':' + payload.message_id);
+}
+
+function mergeOutgoingEcho(payload, convId) {
+  if (Number(payload.sender_id) !== Number(myUserId) || !payload.client_message_id) return false;
+  const pending = pendingOutgoingMessages[payload.client_message_id];
+  if (!pending || Number(pending.conversationId) !== convId) return false;
+  const hasRow = Number(activeChatId) === convId && messages.some(m => m.id === payload.client_message_id);
+  handleMessageAccepted({ data: { ...payload, status: 'sent' } });
+  return hasRow;
+}
+
 async function handlePrivateMessageReceived(data, meta) {
   const payload = data.data || data;
   const convId = Number(payload.conversation_id);
-  const conv = conversationsById[convId];
+  if (consumeTerminalMessage(payload, convId)) return true;
   const isFileMsg = payload.file_id || (payload.file && payload.file.file_id);
   const fileData = payload.file || null;
   const isSystem = isPlainSystemMessage(payload);
@@ -2455,6 +2583,9 @@ async function handlePrivateMessageReceived(data, meta) {
     }
   }
 
+  if (consumeTerminalMessage(payload, convId)) return true;
+  if (!decryptError && mergeOutgoingEcho(payload, convId)) return true;
+  const conv = conversationsById[convId];
   const isActive = convId === Number(activeChatId);
   if (isActive) {
     const existing = messages.find(msg => msg.id === payload.message_id);
@@ -2502,7 +2633,7 @@ async function handlePrivateMessageReceived(data, meta) {
         ? senderAuthWarningLabel(newMsg.senderAuthWarning)
         : (isFileMsg ? ('[' + (payload.message_type || 'file') + ']') : plaintext),
       newMsg.time,
-      decryptError || isSystem ? null : payload.sender_id, newMsg.id
+      decryptError || isSystem ? null : payload.sender_id, newMsg.id, payload.created_at
     );
   } else {
     ensureNotificationConversation(convId).catch(() => {});
@@ -2568,12 +2699,8 @@ async function handleGroupMessageReceived(data, meta) {
   const payload = data.data || data;
   const convId = Number(payload.group_id ?? payload.conversation_id);
   const v3 = payload.algorithm && payload.algorithm === window.iChatAuthenticatedE2EE?.v3Algorithm;
-  if (!v3 && Number(payload.sender_id) === Number(myUserId) && payload.client_message_id &&
-      pendingOutgoingMessages[payload.client_message_id]) {
-    handleMessageAccepted({ data: { ...payload, status: 'sent' } });
-    return true;
-  }
-  const conv = conversationsById[convId];
+  if (consumeTerminalMessage(payload, convId)) return true;
+  if (!v3 && mergeOutgoingEcho(payload, convId)) return true;
   const isFileMsg = payload.file_id || (payload.file && payload.file.file_id);
   const fileData = payload.file || null;
   const isSystem = isPlainSystemMessage(payload);
@@ -2603,11 +2730,9 @@ async function handleGroupMessageReceived(data, meta) {
     }
   }
 
-  if (v3 && !decryptError && Number(payload.sender_id) === Number(myUserId) &&
-      pendingOutgoingMessages[payload.client_message_id]) {
-    handleMessageAccepted({ data: { ...payload, status: 'sent' } });
-    return true;
-  }
+  if (consumeTerminalMessage(payload, convId)) return true;
+  if (v3 && !decryptError && mergeOutgoingEcho(payload, convId)) return true;
+  const conv = conversationsById[convId];
 
   const isActive = convId === Number(activeChatId);
   if (isActive) {
@@ -2657,7 +2782,7 @@ async function handleGroupMessageReceived(data, meta) {
       : newMsg.senderAuthWarning
         ? senderAuthWarningLabel(newMsg.senderAuthWarning)
         : (isFileMsg ? ('[' + (payload.message_type || 'file') + ']') : plaintext);
-    updateSidebarPreview(conv, preview, newMsg.time, decryptError || isSystem ? null : payload.sender_id, newMsg.id);
+    updateSidebarPreview(conv, preview, newMsg.time, decryptError || isSystem ? null : payload.sender_id, newMsg.id, payload.created_at);
   }
 
   if (isActive) {
@@ -2710,13 +2835,29 @@ async function handleGroupMessageReceived(data, meta) {
 
 // A deadline is scoped to one conversation and one incoming message.
 // Keep it across chat switches so an expired preview is refreshed too.
+// Timers may be throttled in background tabs. Check the absolute deadline
+// again at every asynchronous boundary before publishing content.
+function readExpired(conversationId, messageId, deadline) {
+  const key = conversationId + ':' + messageId;
+  if (messageMutations.get(key)?.expired) return true;
+  const pending = readTimers.get(key);
+  if (!pending && deadline) trackReadExpiry(conversationId, messageId, deadline);
+  const timer = pending || readTimers.get(key);
+  if (!timer || timer.expires > Date.now()) return false;
+  clearTimeout(timer.id);
+  timer.expire();
+  return true;
+}
+
 function trackReadExpiry(conversationId, messageId, deadline) {
   const expires = Date.parse(deadline);
   if (!Number.isFinite(expires)) return;
   const key = conversationId + ':' + messageId;
   if (readTimers.has(key)) return;
-  const timer = setTimeout(() => {
+  const expire = () => {
     readTimers.delete(key);
+    // Keep expiry terminal even if an older history request or decrypt resolves later.
+    messageMutations.set(key, { deleted: true, expired: true });
     if (Number(activeChatId) === Number(conversationId)) {
       const index = messages.findIndex(m => !m.isSelf && m.id === messageId);
       if (index !== -1) {
@@ -2732,9 +2873,9 @@ function trackReadExpiry(conversationId, messageId, deadline) {
     }
     // Refresh once for a batch of messages read together.
     clearTimeout(readPreviewRefresh);
-    readPreviewRefresh = setTimeout(fetchConversations, 250);
-  }, Math.max(0, expires - Date.now()));
-  readTimers.set(key, timer);
+    readPreviewRefresh = setTimeout(() => void fetchConversations(false), 250);
+  };
+  readTimers.set(key, { expires, expire, id: setTimeout(expire, Math.max(0, expires - Date.now())) });
 }
 
 function handleMessageStatusUpdate(data) {
@@ -2756,27 +2897,56 @@ function handleMessageStatusUpdate(data) {
   }
 }
 
+function recallLabel(senderId) {
+  return window.t?.(senderId === myUserId ? 'msgYouRecalled' : 'msgRecalled') ||
+    (currentLanguage === 'zh' ? '消息已被撤回' : 'message recalled');
+}
+
+// Retain only terminal state, never the content. An older history response,
+// sidebar request or in-flight decrypt may finish after a realtime mutation.
+const messageMutations = new Map();
+let mutationRefresh;
+function refreshAfterMutation(payload, deleted = false) {
+  const key = payload.conversation_id + ':' + payload.message_id;
+  if (!messageMutations.get(key)?.deleted) {
+    messageMutations.set(key, { deleted, sender_id: payload.sender_id });
+  }
+  const conv = conversationsById[payload.conversation_id];
+  const latest = conv?.previewId === undefined ? conv?.last_message_id : conv.previewId;
+  if (conv && Number(latest) === Number(payload.message_id)) {
+    updateSidebarPreview(conv, '', '', null);
+    clearTimeout(mutationRefresh);
+    mutationRefresh = setTimeout(() => void fetchConversations(false), 100);
+  }
+}
+
+function applyMessageMutation(msg, { deleted = false, sender_id }) {
+  Object.assign(msg, {
+    isSystem: true, isDeleted: deleted, isRecalled: !deleted,
+    isFile: false, file: null, file_id: null, rawPayload: null, decryptError: false,
+    text: deleted ? (currentLanguage === 'zh' ? '消息已删除' : 'message deleted') : recallLabel(sender_id),
+  });
+}
+
 function handleMessageRecalled(data) {
   const payload = data.data || data;
+  refreshAfterMutation(payload);
+  if (payload.conversation_id != null && Number(payload.conversation_id) !== Number(activeChatId)) return;
   const msg = messages.find(m => m.id === payload.message_id);
-  if (msg) {
-    msg.isRecalled = true;
-    msg.isSystem = true;
-    msg.text = payload.sender_id === myUserId
-      ? (currentLanguage === 'zh' ? '你撤回了一条消息' : 'You recalled a message')
-      : (currentLanguage === 'zh' ? '消息已被撤回' : 'message recalled');
+  if (msg && !msg.isDeleted) {
+    applyMessageMutation(msg, payload);
     patchMessageRowInPlace(msg);
   }
 }
 
 function handleMessageDeleted(data) {
   const payload = data.data || data;
+  refreshAfterMutation(payload, true);
+  if (payload.conversation_id != null && Number(payload.conversation_id) !== Number(activeChatId)) return;
   // Per-user deletion notification — remove from local view if active
   const msg = messages.find(m => m.id === payload.message_id);
   if (msg) {
-    msg.isDeleted = true;
-    msg.isSystem = true;
-    msg.text = currentLanguage === 'zh' ? '消息已删除' : 'message deleted';
+    applyMessageMutation(msg, { deleted: true });
     patchMessageRowInPlace(msg);
   }
 }
@@ -2785,12 +2955,37 @@ function handleMessageAccepted(data) {
   const payload = data.data || data;
   const tempId = payload.client_message_id;
   if (!tempId) return;
+  const pending = pendingOutgoingMessages[tempId];
+  const conversationId = payload.group_id ?? payload.conversation_id ?? pending?.conversationId;
+  if (pending && Number(pending.conversationId) !== Number(conversationId)) return;
+  const restored = chatOutbox?.get?.(tempId)?.restored;
   delete pendingOutgoingMessages[tempId];
   if (chatOutbox) chatOutbox.accepted(tempId); // T33: revive timed-out entries
+  if (restored) {
+    void fetchConversations(false);
+    void syncCatchUp();
+  }
+  const conv = conversationsById[conversationId ?? activeChatId];
+  const mutation = messageMutations.get((conversationId ?? activeChatId) + ':' + payload.message_id);
+  if (conv?.previewId === tempId) {
+    conv.previewId = payload.message_id;
+    conv.previewRevision = Symbol();
+    if (payload.created_at) conv.last_message_at = payload.created_at;
+    if (mutation) refreshAfterMutation({ conversation_id: conv.id, message_id: payload.message_id,
+      sender_id: mutation.sender_id }, mutation.deleted);
+  }
+  if (conversationId != null && Number(conversationId) !== Number(activeChatId)) return;
   const msg = messages.find(m => m.id === tempId);
   if (msg) {
     const oldId = msg.id;
     const oldIndex = messages.indexOf(msg);
+    const existing = messages.find(m => m !== msg && m.id === payload.message_id);
+    if (existing) {
+      messages.splice(oldIndex, 1);
+      selectedMessageIds = [...new Set(selectedMessageIds.map(id => id === oldId ? existing.id : id))];
+      renderMessages();
+      return;
+    }
     const container = document.getElementById('message-history-container');
     let row = container && container.querySelector(':scope > .message-row[data-row-message-id="' + oldId + '"]');
     if (!row && container) {
@@ -2802,6 +2997,7 @@ function handleMessageAccepted(data) {
     }
     msg.id = payload.message_id;
     msg.status = payload.status || 'sent';
+    if (mutation) applyMessageMutation(msg, mutation);
 
     // Update the ORIGINAL row's identity before looking it up by server ID.
     // The positional neighbour patcher must never locate a temporary row.
@@ -2836,7 +3032,7 @@ function handleMessageAccepted(data) {
         // without applying new array indexes to unrelated existing rows.
         renderMessages();
       }
-    } else if (!row && container) {
+    } else if (mutation || (!row && container)) {
       renderMessages();
     }
     patchMessageStatusInPlace(msg);
@@ -4987,7 +5183,7 @@ async function sendMessage() {
   appendMessageElement(tempMsg);
   scrollToBottom();
   clearConversationDraft(conv.id);
-  updateSidebarPreview(conv, text, time);
+  updateSidebarPreview(conv, text, time, myUserId, clientMsgId, tempMsg.created_at);
 
   textarea.value = "";
   adjustTextareaHeight(textarea);
@@ -5055,6 +5251,8 @@ async function sendMessage() {
       const accepted = await auth.retrySend(async options => {
         const envelope = await buildEnvelope(options);
         entry.envelope = envelope;
+        entry.retryable = true;
+        chatOutbox.track(clientMsgId, envelope);
         try {
           return await sendHttp(envelope);
         } catch (cause) {
@@ -5096,7 +5294,10 @@ async function sendMessage() {
     try {
       accepted = await sendHttp(envelope);
     } catch (cause) {
-      if (!auth?.canRetrySend?.(cause)) throw cause;
+      if (!auth?.canRetrySend?.(cause)) {
+        chatOutbox.failed(clientMsgId, cause.message, !cause.status || cause.status >= 500);
+        throw cause;
+      }
       chatOutbox.failed(clientMsgId, cause.message, false);
       await retrySend(cause);
       return;
@@ -5104,13 +5305,14 @@ async function sendMessage() {
     chatOutbox.accepted(clientMsgId);
     handleMessageAccepted({ data: accepted });
   } catch (err) {
+    if (['sent', 'delivered', 'read'].includes(chatOutbox?.get(clientMsgId)?.status)) return;
     if (err.code === 'recipient_key_changed' || err.code === 'v3_send_paused' ||
         err.code === 'unverified_upgrade' || window.iChatAuthenticatedE2EE?.canRetrySend?.(err)) {
       delete pendingOutgoingMessages[clientMsgId];
       chatOutbox.failed(clientMsgId, err.message, false);
       restoreRejectedDraft(conv.id, text);
     }
-    if (err.code === 'peer_key_changed') restoreRejectedDraft(conv.id, text);
+    if (err.code === 'peer_key_changed' || !chatOutbox.get(clientMsgId)) restoreRejectedDraft(conv.id, text);
     console.error("Send failed:", err);
     logToCryptoConsole("[Send Error] " + err.message);
     if (err.code === 'v3_send_paused') showV3SendPausedNotice();
@@ -9645,7 +9847,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   setupDesktopNotificationBridge();
 
   chatStartupComplete = true;
-  resumeVaultChat();
+  resumeVaultChat(false);
   setupInfiniteScroll();
 
   applyLanguage();

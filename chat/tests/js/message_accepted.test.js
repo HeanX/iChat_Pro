@@ -105,6 +105,7 @@ function fixture(initial, options = {}) {
   const state = {
     document, module: { exports: {} }, console,
     messages: initial.map(msg => ({ isSelf: false, sender: 'peer', ...msg })),
+    messageMutations: new Map(), currentLanguage: 'en', recallLabel: () => 'recalled',
     activeChatId: 6, conversationsById: { 6: { type: 'private' } },
     selectedMessageIds: options.selected ? ['client-offline'] : [],
     pendingOutgoingMessages: { 'client-offline': { conversationId: 6 } },
@@ -136,7 +137,7 @@ function fixture(initial, options = {}) {
   const context = vm.createContext(state);
   vm.runInContext(connectionSource, context, { filename: 'chat-connection.js' });
   state.ChatConnection = context.module.exports;
-  for (const name of ['handleMessageAccepted', 'patchMessageRowInPlace', 'getMessageGroupMetaNew', 'renderMessages']) {
+  for (const name of ['applyMessageMutation', 'handleMessageAccepted', 'patchMessageRowInPlace', 'getMessageGroupMetaNew', 'renderMessages']) {
     vm.runInContext(functionSource(name), context, { filename: 'chat.js:' + name });
   }
   let fullRenders = 0;
@@ -171,6 +172,14 @@ function assertTimeline(h, ids) {
     if (checkbox) assert.equal(checkbox.id, 'msg-select-check-' + msg.id);
   });
 }
+
+test('sync before ACK retains only the canonical row and transfers selection', () => {
+  const h = fixture([message('client-offline', 1, { isSelf: true }), message(45, 2, { isSelf: true })], { selected: true });
+  h.ack({ message_id: 45, conversation_id: 6 });
+  assertTimeline(h, [45]);
+  assert.equal(h.context.messages[0].text, 'message 45');
+  assert.deepEqual(Array.from(h.context.selectedMessageIds), [45]);
+});
 
 test('late ACK moves the original row to the tail without missing/duplicate content', () => {
   const h = fixture([message('client-offline', 1, { isSelf: true }), message(43, 2), message(44, 3)], { selected: true });
@@ -256,4 +265,15 @@ test('a missing successor row restores DOM order without overwriting another mes
   h.ack({ message_id: 3, created_at: '2026-10-03T12:00:02Z' });
   assertTimeline(h, [1, 3, 2]);
   assert.equal(h.fullRenders(), 1);
+});
+
+test('a late ACK cannot expose a recalled or deleted optimistic attachment', () => {
+  for (const deleted of [true, false]) {
+    const h = fixture([message('client-offline', 1, { isSelf: true, isFile: true, file_id: 5 })]);
+    h.context.messageMutations.set('6:45', { deleted, sender_id: 1 });
+    h.ack({ message_id: 45, conversation_id: 6 });
+    assertTimeline(h, [45]);
+    assert.equal(h.context.messages[0].file_id, null);
+    assert.equal(h.context.messages[0].text, deleted ? 'message deleted' : 'recalled');
+  }
 });

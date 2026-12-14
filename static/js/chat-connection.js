@@ -227,8 +227,104 @@
       opts || {}
     );
 
-    var entries = {}; // client_message_id -> entry
+    var entries = Object.create(null); // client_message_id -> entry
 
+    // Persist only already-encrypted transport envelopes. Never persist the
+    // optimistic message, plaintext draft, or retry closure. One key per ID
+    // avoids replacing other tabs' queues with a stale snapshot.
+    var prefix = o.scope && "ichat:outgoing:" + o.scope + ":";
+    var nextOrder = 0;
+    var lifetime = 24 * 60 * 60 * 1000;
+    function valid(id, packet) {
+      return packet && (packet.event === "message.single.send" || packet.event === "message.group.send") &&
+        packet.request_id === id && packet.data && packet.data.client_message_id === id &&
+        packet.data.algorithm && !packet.data.text && !packet.data.plaintext;
+    }
+    // A different tab may have acknowledged, rejected or replaced this exact
+    // transport attempt. Never recreate a removed record on reconnect.
+    function stillPending(entry, adoptRetry = false) {
+      if (!entry.stored) return true;
+      try {
+        const snapshot = o.storage.getItem(prefix + entry.id);
+        if (snapshot === entry.stored) return true;
+        if (!snapshot || !adoptRetry) return false;
+        // A tab may close after sending but before its ACK. Adopt only the
+        // newer retry count of this same packet, never a replacement packet.
+        const saved = JSON.parse(snapshot);
+        if (saved.createdAt !== entry.createdAt || (saved.order ?? 0) !== entry.order ||
+            !Number.isInteger(saved.attempts) || saved.attempts < 0 ||
+            (saved.attempts <= entry.attempts && !(saved.retryAt > (entry.retryAt || 0))) ||
+            saved.attempts > o.maxAttempts ||
+            JSON.stringify(saved.envelope) !== JSON.stringify(entry.envelope)) return false;
+        entry.stored = snapshot;
+        entry.attempts = saved.attempts;
+        entry.retryAt = saved.retryAt || 0;
+        return true;
+      } catch (_) { return false; }
+    }
+    function save(entry, remove, confirmed = false) {
+      if (!prefix || !o.storage) return;
+      try {
+        const key = prefix + entry.id;
+        if (remove) {
+          // Rejection relates only to the attempted envelope. An ACK settles
+          // the idempotency ID even if a replacement was prepared meanwhile.
+          if (!confirmed) {
+            const current = o.storage.getItem(key);
+            if (current && current !== entry.stored &&
+                JSON.stringify(JSON.parse(current).envelope) !== JSON.stringify(entry.envelope)) return;
+          }
+          o.storage.removeItem(key);
+          entry.stored = null;
+        } else if (valid(entry.id, entry.envelope) && stillPending(entry)) {
+          const snapshot = JSON.stringify({
+            envelope: entry.envelope, createdAt: entry.createdAt, order: entry.order, attempts: entry.attempts, retryAt: entry.retryAt || 0
+          });
+          o.storage.setItem(key, snapshot);
+          entry.stored = snapshot;
+        }
+      } catch (_) { /* Storage unavailable: in-memory delivery remains active. */ }
+    }
+    function refreshPending() {
+      if (!prefix || !o.storage) return;
+      try {
+        for (var i = o.storage.length - 1; i >= 0; i--) {
+          var key = o.storage.key(i);
+          if (!key || !key.startsWith("ichat:outgoing:")) continue;
+          var saved;
+          const snapshot = o.storage.getItem(key);
+          try { saved = JSON.parse(snapshot); } catch (_) { saved = null; }
+          if (!saved || !Number.isFinite(saved.createdAt) || o.now() - saved.createdAt >= lifetime) {
+            o.storage.removeItem(key);
+            continue;
+          }
+          if (!key.startsWith(prefix)) continue;
+          var id = key.slice(prefix.length);
+          if (!id || entries[id] || !valid(id, saved.envelope) || !Number.isInteger(saved.attempts) ||
+              saved.attempts < 0 || saved.attempts > o.maxAttempts) continue;
+          const order = Number.isSafeInteger(saved.order) ? saved.order : 0;
+          nextOrder = Math.max(nextOrder, order);
+          entries[id] = { id: id, envelope: saved.envelope, meta: {}, restored: true, stored: snapshot, order, retryAt: saved.retryAt || 0,
+            status: MESSAGE_STATES.FAILED, attempts: saved.attempts, createdAt: saved.createdAt };
+        }
+      } catch (_) { /* No persistent storage. */ }
+    }
+
+    refreshPending();
+
+    // Serialize the read/claim/send step across browser tabs. The persisted
+    // deadline also covers tabs queued behind the lock and WebViews without it.
+    let wakeTimer, wakeAt = Infinity;
+    function scheduleWake(at) {
+      if (!o.onWake || at >= wakeAt) return;
+      if (wakeTimer) o.timers.clear(wakeTimer);
+      wakeAt = at;
+      wakeTimer = o.timers.set(() => {
+        wakeAt = Infinity;
+        wakeTimer = null;
+        o.onWake();
+      }, Math.max(1, at - o.now()));
+    }
     function setStatus(entry, next) {
       if (!canTransitionMessage(entry.status, next)) return false;
       entry.status = next;
@@ -264,22 +360,27 @@
             status: MESSAGE_STATES.SENDING,
             attempts: 0,
             createdAt: o.now(),
+            order: ++nextOrder,
           };
           entries[clientMessageId] = entry;
         }
         setStatus(entry, MESSAGE_STATES.SENDING);
+        save(entry);
         return entry;
       },
       armAck: function (clientMessageId) {
         var entry = entries[clientMessageId];
         if (entry) {
           entry.attempts += 1; // the initial transport attempt
+          entry.retryAt = o.now() + o.ackTimeout;
+          save(entry);
           armAckTimer(entry);
         }
       },
       accepted: function (clientMessageId, payload) {
         var entry = entries[clientMessageId];
         if (!entry) return false;
+        save(entry, true, true);
         if (entry.ackTimer) { o.timers.clear(entry.ackTimer); entry.ackTimer = null; }
         entry.ackTimedOut = false;
         setStatus(entry, MESSAGE_STATES.SENT);
@@ -287,10 +388,11 @@
       },
       failed: function (clientMessageId, error, retryable = true) {
         var entry = entries[clientMessageId];
-        if (!entry) return false;
+        if (!entry || !canTransitionMessage(entry.status, MESSAGE_STATES.FAILED) || entry.retryable === false) return false;
         if (entry.ackTimer) { o.timers.clear(entry.ackTimer); entry.ackTimer = null; }
         entry.error = error || entry.error;
         entry.retryable = retryable;
+        save(entry, !retryable);
         return setStatus(entry, MESSAGE_STATES.FAILED);
       },
       receipt: function (clientMessageId, status) {
@@ -301,25 +403,44 @@
       // Re-deliver every entry that has not been confirmed, with the SAME
       // client_message_id (server-side idempotency makes this safe).
       resendPending: function () {
-        var resent = [];
-        Object.keys(entries).forEach(function (id) {
-          var entry = entries[id];
-          if (entry.status === MESSAGE_STATES.SENT ||
-              entry.status === MESSAGE_STATES.DELIVERED ||
-              entry.status === MESSAGE_STATES.READ) return;
-          if (entry.retryable === false || entry.attempts >= o.maxAttempts) return;
-          if (o.onDeliver && o.onDeliver(entry.envelope, entry)) {
-            entry.attempts += 1;
-            setStatus(entry, MESSAGE_STATES.SENDING);
-            armAckTimer(entry);
-            resent.push(entry);
-          }
-        });
-        return resent;
+        if (prefix && o.locks) return o.locks.request(prefix, resend);
+        return resend();
       },
       get: function (id) { return entries[id]; },
       all: function () { return Object.keys(entries).map(function (k) { return entries[k]; }); },
     };
+
+    function resend() {
+      refreshPending();
+      var resent = [];
+      Object.values(entries).sort((a, b) =>
+        a.createdAt - b.createdAt || a.order - b.order || a.id.localeCompare(b.id)
+      ).forEach(function (entry) {
+        if (entry.status === MESSAGE_STATES.SENT ||
+            entry.status === MESSAGE_STATES.DELIVERED ||
+            entry.status === MESSAGE_STATES.READ) return;
+        if (entry.retryable === false || !stillPending(entry, true)) return;
+        if (o.now() - entry.createdAt >= lifetime) { save(entry, true); return; }
+        if (entry.stored && entry.retryAt > o.now()) {
+          scheduleWake(entry.retryAt);
+          return;
+        }
+        if (entry.attempts >= o.maxAttempts) {
+          if (!entry.stored) return;
+          // Give an unconfirmed durable packet another budget after cooldown.
+          entry.attempts = 0;
+        }
+        if (o.onDeliver && o.onDeliver(entry.envelope, entry)) {
+          entry.attempts += 1;
+          entry.retryAt = o.now() + (entry.attempts >= o.maxAttempts ? 60000 : o.ackTimeout);
+          save(entry);
+          setStatus(entry, MESSAGE_STATES.SENDING);
+          armAckTimer(entry);
+          resent.push(entry);
+        }
+      });
+      return resent;
+    }
   }
 
   // Serialized message-application queue: realtime pushes and sync items
@@ -435,13 +556,16 @@
     }
 
     function walkFrom(initialCursor) {
-      var cursor = initialCursor;
+      // A deferred decrypt must not hide later recalls. Keep the durable
+      // cursor before the gap, but continue the current walk across pages.
+      var cursor = o.resumeAfterGap || initialCursor;
+      var gap = !!o.resumeAfterGap;
       var pages = 0;
       var expiredRetry = false;
 
       function step() {
         if (pages >= o.maxPages) {
-          return Promise.resolve({ status: "paused", pages: pages });
+          return Promise.resolve({ status: "paused", pages: pages, resumeAfterGap: gap ? cursor : null });
         }
         pages += 1;
         return Promise.resolve()
@@ -451,6 +575,7 @@
               // Snapshot lost: clear the stored token and re-snapshot once.
               o.storage.remove();
               cursor = "";
+              gap = false;
               expiredRetry = true;
               pages -= 1;
               return step();
@@ -466,6 +591,7 @@
               return Promise.resolve()
                 .then(function () { return o.applyItem(item); })
                 .then(function (ok) {
+                  if (ok === "deferred") gap = true;
                   if (ok === false) return false;
                   return applyNext();
                 });
@@ -481,9 +607,9 @@
                 // and re-applied on the next run (at-least-once).
                 return { status: "stopped", pages: pages };
               }
-              o.storage.set(page.nextCursor);
+              if (!gap) o.storage.set(page.nextCursor);
               cursor = page.nextCursor;
-              if (!page.hasMore) return { status: "caught-up", pages: pages };
+              if (!page.hasMore) return { status: gap ? "deferred" : "caught-up", pages: pages };
               return step();
             });
           });

@@ -463,7 +463,7 @@ test('realtime, history and the sync walker apply the same authenticated v3 mess
     let syncMessage;
     Object.assign(web, {
         keyPreview: false, activeChatId: group.id, conversationsById: { [group.id]: group }, messages: [], chatSelectionVersion: 1,
-        chatSyncInFlight: {}, msgApplyQueue: null, currentLanguage: 'en', pendingOutgoingMessages: {},
+        chatSyncInFlight: {}, msgApplyQueue: null, currentLanguage: 'en', pendingOutgoingMessages: {}, readTimers: new Map(), messageMutations: new Map(),
         formatClockTime: () => '12:00', wsClient: null,
         tagLastMessageRow() {}, patchMessageRowInPlace() {}, appendMessageElement() {}, scrollToBottom() {},
         notifyIncomingChatMessage() {}, getGroupMemberInfo() {}, updateSidebarPreview() {},
@@ -477,7 +477,7 @@ test('realtime, history and the sync walker apply the same authenticated v3 mess
     loadChatFunctions(web, [
         'fetchMessages', 'decryptConversationPayload', 'decryptFailureLabel', 'isPlainSystemMessage',
         'isLegacyMessageEnvelope', 'isPositiveIntegerValue', 'canDecryptMessagePayload', 'messageSenderAuthWarning',
-        'handleGroupMessageReceived', 'retryFailedDecrypt', 'applyDecryptedPlaceholder', 'syncCatchUp', 'sendReadReceipts',
+        'readExpired', 'consumeTerminalMessage', 'mergeOutgoingEcho', 'handleGroupMessageReceived', 'retryFailedDecrypt', 'applyDecryptedPlaceholder', 'syncCatchUp', 'sendReadReceipts',
     ]);
     assert.equal(await web.handleGroupMessageReceived(project(original, f.bob)), true);
     assert.equal(web.messages[0].text, plain);
@@ -488,6 +488,7 @@ test('realtime, history and the sync walker apply the same authenticated v3 mess
     assert.equal(web.messages[0].senderAuthWarning, 'revoked_device_history');
     web.messages = [];
     syncMessage = project(original, f.bob);
+    web.sessionStorage = web.localStorage;
     await web.syncCatchUp();
     assert.equal(web.messages[0].text, plain);
     assert.equal(web.messages[0].senderAuthWarning, 'revoked_device_history');

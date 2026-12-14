@@ -41,6 +41,7 @@ function fixture(options = {}) {
   const state = {
     console: { error: (...args) => errors.push(args), warn() {}, log() {} },
     Promise, Date, Number, ChatNotifications, ChatConnection,
+    readTimers: new Map(), readPreviewRefresh: null, messageMutations: new Map(), mutationRefresh: null, pendingOutgoingMessages: {},
     currentLanguage: 'en', myUserId: 1, conversations: [],
     conversationsById: options.conversations || { 7: { id: 7, name: 'Peer', type: 'private', unread: 0 } },
     keyPreview: false, activeChatId: options.activeChatId || 99, chatSelectionVersion: 0, messages: [], wsClient: null,
@@ -82,6 +83,7 @@ function fixture(options = {}) {
     'isLegacyMessageEnvelope', 'isPlainSystemMessage', 'messageSenderAuthWarning',
     'isPositiveIntegerValue', 'isVisibleChatSelection',
     'sendReadReceipts', 'applyDecryptedPlaceholder', 'handlePrivateMessageReceived', 'handleGroupMessageReceived',
+    'readExpired', 'trackReadExpiry', 'consumeTerminalMessage', 'applyMessageMutation', 'olderPreview', 'mergeOutgoingEcho', 'refreshAfterMutation', 'handleMessageDeleted', 'handleMessageRecalled', 'recallLabel',
   ]) {
     vm.runInContext(functionSource(name), context, { filename: 'chat.js:' + name });
   }
@@ -94,6 +96,32 @@ function fixture(options = {}) {
     group: (meta) => context.handleGroupMessageReceived({ group_id: 7, message_id: 102, sender_id: 2, sender_name: 'Alice' }, meta),
   };
 }
+
+test('a late decrypt cannot revive recalled or personally deleted messages in either timeline', async () => {
+  for (const group of [false, true]) for (const action of ['handleMessageDeleted', 'handleMessageRecalled']) {
+    const gate = deferred();
+    const h = fixture({ activeChatId: 7, decrypt: () => gate.promise });
+    h.state.iChatGroupE2EE.decryptGroupMessage = () => gate.promise;
+    const incoming = group ? h.group() : h.private();
+    h.context[action]({ conversation_id: 7, message_id: group ? 102 : 101, sender_id: 2 });
+    gate.resolve('must stay hidden');
+    await incoming;
+    assert.equal(h.context.messages.length, 0);
+    assert.equal(h.shown.length, 0);
+  }
+});
+
+test('personal deletion clears the realtime preview even with an older list snapshot', () => {
+  const h = fixture();
+  const conv = h.state.conversationsById[7];
+  Object.assign(conv, { previewId: 102, last_message_id: 101, last_message_preview: 'private' });
+  vm.runInContext(functionSource('updateSidebarPreview'), h.context);
+  h.context.handleMessageDeleted({ conversation_id: 7, message_id: 101 });
+  assert.equal(conv.last_message_preview, 'private');
+  h.context.handleMessageDeleted({ conversation_id: 7, message_id: 102 });
+  assert.equal(conv.last_message_preview, '');
+  clearTimeout(h.context.mutationRefresh);
+});
 
 test('Android routes clicks and applies foreground, muted and catch-up suppression', async () => {
   const h = fixture();
@@ -119,25 +147,6 @@ test('Android routes clicks and applies foreground, muted and catch-up suppressi
   h.state.conversationsById[7].muted_until = new Date(Date.now() + 60000).toISOString();
   await h.private();
   assert.deepEqual(notices, [7]);
-});
-
-test('Android settings use native permission even without the Web Notification API', async () => {
-  for (const granted of [true, false]) {
-    let change;
-    const input = { id: 'notif-display', checked: true, addEventListener: (_, fn) => { change = fn; } };
-    const h = fixture({ permission: 'denied', checkboxes: [input] });
-    const calls = [];
-    h.state.iChatDesktop = null;
-    h.state.iChatAndroid = { permission: async manual => { calls.push(manual); return { ok: true, value: granted }; } };
-    h.elements.get('notif-display').checked = true;
-    h.context.syncBrowserNotificationState();
-    assert.equal(h.elements.get('notif-display').checked, true);
-    delete h.state.Notification;
-    h.state.queueNotificationSave = () => {};
-    await change();
-    assert.equal(input.checked, granted);
-    assert.equal(calls.filter(Boolean).length, 1);
-  }
 });
 
 test('pending or failed settings requests cannot enable notifications or previews', async () => {
@@ -539,3 +548,232 @@ for (const channel of ['private', 'group']) {
     }
   });
 }
+
+test('history requested before a recall and deletion cannot restore the old text', async () => {
+  const response = deferred();
+  const h = fixture({ activeChatId: 7, apiFetch: () => response.promise });
+  vm.runInContext(functionSource('fetchMessages'), h.context);
+  const loading = h.context.fetchMessages(7);
+  h.context.handleMessageRecalled({ conversation_id: 7, message_id: 105, sender_id: 2 });
+  h.context.handleMessageDeleted({ conversation_id: 7, message_id: 106 });
+  response.resolve({ messages: [106, 105].map(id => ({ id, sender_id: 2, ciphertext: 'opaque' })),
+    has_next: false, page: 1 });
+  assert.equal((await loading).newestId, 106);
+  assert.deepEqual(Array.from(h.state.messages, m => m.id), [105]);
+  assert.equal(h.state.messages[0].text, h.context.recallLabel(2));
+  assert.equal(h.state.messages[0].isRecalled, true);
+});
+
+function previewFixture(opts = {}) {
+  const h = fixture({ activeChatId: 7, decrypt: async p => p.ciphertext, ...opts });
+  Object.assign(h.state, { renderChatList() {}, decryptConversationPayload: async p => p.ciphertext });
+  for (const name of ['updateSidebarPreview', 'fetchConversations']) vm.runInContext(functionSource(name), h.context);
+  return h;
+}
+
+test('recovered preview is cleared on recall and personal deletion', async () => {
+  for (const action of ['handleMessageDeleted', 'handleMessageRecalled']) {
+    const h = previewFixture();
+    const msg = { id: 105, sender: 2, decryptError: true, decryptErrorKey: { user_id: 2 },
+      decryptErrorCode: 'peer_key_changed', rawPayload: {} };
+    Object.assign(h.state, { messages: [msg], confirmRotatedPeerFingerprint: async () => true,
+      retryFailedDecrypt: async item => { item.text = 'recovered'; return true; } });
+    vm.runInContext(functionSource('verifyAndRetryPeerKeyMessages'), h.context);
+    await h.context.verifyAndRetryPeerKeyMessages(msg);
+    const conv = h.state.conversationsById[7];
+    assert.equal(conv.last_message_preview, 'recovered');
+    h.context[action]({ conversation_id: 7, message_id: 105, sender_id: 2 });
+    assert.equal(conv.last_message_preview, '');
+    clearTimeout(h.context.mutationRefresh);
+  }
+});
+
+test('older private and group catch-up cannot replace a later preview', async () => {
+  for (const group of [false, true]) {
+    const h = previewFixture();
+    const receive = group ? h.context.handleGroupMessageReceived : h.context.handlePrivateMessageReceived;
+    for (const id of [103, 101]) await receive({ conversation_id: 7, group_id: group ? 7 : undefined,
+      message_id: id, sender_id: 2, created_at: '2026-12-01T00:00:00Z', ciphertext: 'm' + id }, { source: 'sync' });
+    assert.deepEqual(Array.from(h.state.messages, m => m.id), [101, 103]);
+    assert.equal(h.state.conversationsById[7].previewId, 103);
+  }
+});
+
+test('a list response arriving after live delivery keeps the newest preview and fresh metadata', async () => {
+  for (const id of [103, 105]) {
+    const gate = deferred();
+    const h = previewFixture({ apiFetch: () => gate.promise });
+    const loading = h.context.fetchConversations(false);
+    await h.context.handlePrivateMessageReceived({ conversation_id: 7, message_id: 104, sender_id: 2,
+      created_at: '2026-12-01T00:00:04Z', ciphertext: 'live' });
+    gate.resolve({ conversations: [{ id: 7, type: 'single', name: 'updated', last_message_id: id,
+      last_message_data: { id, sender_id: 2, ciphertext: 'snapshot' } }] });
+    await loading;
+    const conv = h.state.conversationsById[7];
+    assert.equal(conv.name, 'updated');
+    assert.equal(conv.last_message_preview, id === 103 ? 'live' : 'snapshot');
+  }
+});
+
+test('history merges a committed own message before its ACK and keeps peer messages distinct', async () => {
+  const h = previewFixture({ apiFetch: async () => ({ page: 1, messages: [2, 1].map(sender_id => ({
+    id: 104 + sender_id, sender_id, client_message_id: 'tmp', ciphertext: 'same',
+    created_at: '2026-12-01T00:00:02Z' })) }) });
+  Object.assign(h.state, { messages: [{ id: 'tmp', isSelf: true, text: 'same', created_at: '2026-12-01T00:00:01Z' }],
+    chatOutbox: null, selectedMessageIds: [], patchMessageStatusInPlace() {} });
+  h.state.pendingOutgoingMessages.tmp = { conversationId: 7 };
+  for (const name of ['handleMessageAccepted', 'fetchMessages']) vm.runInContext(functionSource(name), h.context);
+  assert.equal((await h.context.fetchMessages(7)).newestId, 106);
+  assert.deepEqual(Array.from(h.state.messages, m => m.id), [105, 106]);
+  assert.equal(h.state.pendingOutgoingMessages.tmp, undefined);
+});
+
+test('a late preview decryption failure cannot overwrite live delivery', async () => {
+  const gate = deferred(), started = deferred();
+  const h = previewFixture({ apiFetch: async () => ({ conversations: [
+    { id: 7, type: 'single', last_message_id: 103, last_message_data: { id: 103, sender_id: 2 } }
+  ] }) });
+  h.state.decryptConversationPayload = () => { started.resolve(); return gate.promise; };
+  const loading = h.context.fetchConversations(false);
+  await started.promise;
+  await h.context.handlePrivateMessageReceived({ conversation_id: 7, message_id: 104,
+    sender_id: 2, ciphertext: 'new' });
+  gate.reject(new Error('old preview failed'));
+  await loading;
+  assert.equal(h.state.conversationsById[7].last_message_preview, 'new');
+});
+
+test('a live decryption finishing after list replacement updates the current object', async () => {
+  const gate = deferred();
+  const h = previewFixture({ decrypt: () => gate.promise, apiFetch: async () => ({
+    conversations: [{ id: 7, type: 'single', last_message_id: 103, last_message_preview: 'old' }]
+  }) });
+  const delivery = h.context.handlePrivateMessageReceived({ conversation_id: 7, message_id: 104, sender_id: 2 });
+  await h.context.fetchConversations(false);
+  gate.resolve('new');
+  await delivery;
+  assert.equal(h.state.conversationsById[7].last_message_preview, 'new');
+});
+
+test('a missing key holds the durable cursor but later deletes, recalls and messages still apply', async () => {
+  const h = previewFixture();
+  let cursor = 'start', recover = false;
+  Object.assign(h.state, {
+    messages: [{ id: 98 }, { id: 99 }, { id: 100, decryptError: true }],
+    msgApplyQueue: ChatConnection.createApplyQueue(), chatSyncInFlight: {},
+    sessionStorage: { getItem: () => cursor, setItem: (_, v) => { cursor = v; } },
+    retryFailedDecrypt: async msg => { if (recover) msg.decryptError = false; return recover; },
+    apiFetch: async url => url.endsWith('cursor=start') ? {
+      items: [{ message: { conversation_id: 7, message_id: 100, sender_id: 2 } },
+        { kind: 'deleted', mutation: { conversation_id: 7, message_id: 99 } }],
+      next_cursor: 'middle', has_more: true,
+    } : {
+      items: [{ kind: 'recalled', mutation: { conversation_id: 7, message_id: 98, sender_id: 2 } },
+        { message: { conversation_id: 7, message_id: 101, sender_id: 2, ciphertext: 'new' } }],
+      next_cursor: 'end', has_more: false,
+    },
+  });
+  vm.runInContext(functionSource('syncCatchUp'), h.context);
+  await h.context.syncCatchUp();
+  assert.equal(cursor, 'start');
+  assert.ok(h.state.messages.find(m => m.id === 99).isDeleted);
+  assert.ok(h.state.messages.find(m => m.id === 98).isRecalled);
+  assert.equal(h.state.messages.find(m => m.id === 101).text, 'new');
+  recover = true;
+  await h.context.syncCatchUp();
+  assert.equal(cursor, 'end');
+  assert.equal(h.state.messages.filter(m => m.id === 101).length, 1);
+});
+
+test('recalled history removes the optimistic original even when the ACK never arrives', async () => {
+  const h = previewFixture({ apiFetch: async () => ({ page: 1, messages: [
+    { id: 105, sender_id: 1, client_message_id: 'tmp', status: 'recalled', created_at: '2026-12-01T00:00:02Z' }
+  ] }) });
+  Object.assign(h.state, { messages: [{ id: 'tmp', isSelf: true, text: 'optimistic' }],
+    chatOutbox: null, selectedMessageIds: [], patchMessageStatusInPlace() {} });
+  h.state.pendingOutgoingMessages.tmp = { conversationId: 7 };
+  for (const name of ['handleMessageAccepted', 'fetchMessages']) vm.runInContext(functionSource(name), h.context);
+  assert.equal((await h.context.fetchMessages(7)).newestId, 105);
+  assert.deepEqual(Array.from(h.state.messages, m => [m.id, m.text]), [[105, h.context.recallLabel(1)]]);
+  assert.equal(h.state.pendingOutgoingMessages.tmp, undefined);
+});
+
+test('read expiry while decrypting suppresses late body and preview in both chat types', async () => {
+  for (const group of [false, true]) {
+    const gate = deferred();
+    const h = previewFixture({ decrypt: () => gate.promise });
+    h.state.iChatGroupE2EE.decryptGroupMessage = () => gate.promise;
+    const tasks = [];
+    Object.assign(h.state, { readTimers: new Map(), readPreviewRefresh: null, renderMessages() {},
+      setTimeout: fn => tasks.push(fn), clearTimeout() {} });
+    vm.runInContext(functionSource('trackReadExpiry'), h.context);
+    const incoming = group ? h.group() : h.private();
+    h.context.trackReadExpiry(7, group ? 102 : 101, new Date().toISOString());
+    tasks.shift()();
+    gate.resolve('expired');
+    await incoming;
+    assert.equal(h.state.messages.length, 0);
+    assert.equal(h.shown.length, 0);
+    assert.notEqual(h.state.conversationsById[7].last_message_preview, 'expired');
+  }
+});
+
+test('Android settings use native permission even without the Web Notification API', async () => {
+  for (const granted of [true, false]) {
+    let change;
+    const input = { id: 'notif-display', checked: true, addEventListener: (_, fn) => { change = fn; } };
+    const h = fixture({ permission: 'denied', checkboxes: [input] });
+    const calls = [];
+    h.state.iChatDesktop = null;
+    h.state.iChatAndroid = { permission: async manual => { calls.push(manual); return { ok: true, value: granted }; } };
+    h.elements.get('notif-display').checked = true;
+    h.context.syncBrowserNotificationState();
+    assert.equal(h.elements.get('notif-display').checked, true);
+    delete h.state.Notification;
+    h.state.queueNotificationSave = () => {};
+    await change();
+    assert.equal(input.checked, granted);
+    assert.equal(calls.filter(Boolean).length, 1);
+  }
+});
+
+test('already recalled realtime messages never decrypt, preview or notify', async () => {
+  for (const group of [false, true]) {
+    const h = previewFixture();
+    let decrypts = 0;
+    h.state.iChatPrivateE2EE.decryptPrivateMessage = h.state.iChatGroupE2EE.decryptGroupMessage =
+      async () => { decrypts++; return 'old'; };
+    const deliver = group ? h.context.handleGroupMessageReceived : h.context.handlePrivateMessageReceived;
+    const fields = group ? { group_id: 7, status: 'recalled' } : { conversation_id: 7, recalled_at: '2026-12-14' };
+    assert.equal(await deliver({ ...fields, message_id: 105, sender_id: 2 }), true);
+    assert.equal(decrypts, 0);
+    assert.equal(h.state.messages.length, 0);
+    assert.equal(h.shown.length, 0);
+    assert.ok(vm.runInContext("messageMutations.has('7:105')", h.context));
+  }
+});
+
+test('absolute read deadline wins even when the timer is throttled during decrypt', async () => {
+  for (const path of ['history', 'preview', 'live', 'sync']) {
+    const start = Date.now();
+    const msg = { id: 105, message_id: 105, conversation_id: 7, sender_id: 2,
+      ciphertext: 'old', read_expires_at: new Date(start + 10).toISOString() };
+    let now = start;
+    const decrypt = async () => { now += 30; return 'expired'; };
+    const h = previewFixture({ decrypt, apiFetch: async () => ({ messages: [msg], page: 1,
+      items: [{message: msg}], next_cursor: 'end', has_more: false,
+      conversations: [{ id: 7, type: 'single', last_message_id: 105, last_message_data: msg }] }) });
+    Object.assign(h.state, { Date: class extends Date { static now() { return now; } },
+      setTimeout: () => 1, clearTimeout() {}, decryptConversationPayload: decrypt, renderMessages() {},
+      sessionStorage: {getItem() {}, setItem() {}}, msgApplyQueue: null, chatSyncInFlight: {} });
+    for (const name of ['fetchMessages', 'syncCatchUp']) vm.runInContext(functionSource(name), h.context);
+    if (path === 'history') assert.ok(await h.context.fetchMessages(7));
+    if (path === 'preview') await h.context.fetchConversations(false);
+    if (path === 'live') await h.context.handlePrivateMessageReceived(msg);
+    if (path === 'sync') await h.context.syncCatchUp();
+    assert.equal(h.state.messages.length, 0, path);
+    assert.notEqual(h.state.conversationsById[7].last_message_preview, 'expired', path);
+    assert.equal(h.shown.length, 0);
+    assert.ok(vm.runInContext("messageMutations.get('7:105')?.expired", h.context), path);
+  }
+});

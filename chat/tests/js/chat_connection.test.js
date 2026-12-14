@@ -5,6 +5,89 @@
  */
 const ChatConnection = require("../../../static/js/chat-connection.js");
 
+{
+  const rows = new Map();
+  const storage = {
+    get length() { return rows.size; }, key: i => [...rows.keys()][i],
+    getItem: k => rows.get(k), setItem: (k,v) => rows.set(k,v), removeItem: k => rows.delete(k)
+  };
+  const sent = [];
+  let clock = 1;
+  const opts = { storage, scope: '1:loginA', now: () => clock, timers: { set() {}, clear() {} }, onDeliver: packet => !!sent.push(packet) };
+  const packet = { request_id: 'msg1', event: 'message.single.send',
+    data: { client_message_id: 'msg1', algorithm: 'AES-256-GCM', ciphertext: 'opaque' } };
+  ChatConnection.createOutbox(opts).track('msg1', packet, { text: 'do-not-store' });
+  assert(![...rows.values()].join('').includes('do-not-store'), 'optimistic text stays in memory');
+  for (const scope of ['1:loginB', '2:loginA']) {
+    assert(!ChatConnection.createOutbox({ ...opts, scope }).all().length, 'other sessions cannot resume');
+  }
+  const restored = ChatConnection.createOutbox(opts);
+  restored.resendPending();
+  assert(JSON.stringify(sent) === JSON.stringify([packet]), 'restart preserves encrypted envelope and ID');
+  restored.accepted('msg1');
+  assert(rows.size === 0, 'ACK removes durable copy');
+  assert(!restored.failed('msg1', 'late timeout', true) && !rows.size, 'late failure cannot resurrect ACK');
+  ChatConnection.createOutbox(opts).track('msg1', packet);
+  const rejected = ChatConnection.createOutbox(opts);
+  rejected.failed('msg1', 'membership_conflict', false);
+  assert(rows.size === 0, 'definitive rejection stops replay');
+  ChatConnection.createOutbox(opts).track('msg1', packet);
+  assert(!ChatConnection.createOutbox({ ...opts, now: () => 86400001 }).all().length, 'expired messages do not replay');
+  for (const terminal of ['accepted', 'failed']) {
+    const first = ChatConnection.createOutbox(opts);
+    first.track('msg1', packet);
+    const stale = ChatConnection.createOutbox(opts);
+    first[terminal]('msg1', 'membership_conflict', false);
+    assert(!stale.resendPending().length && !rows.size, 'a second tab must respect ' + terminal);
+  }
+  const owner = ChatConnection.createOutbox(opts);
+  owner.track('msg1', packet);
+  const lagging = ChatConnection.createOutbox(opts);
+  lagging.resendPending();
+  owner.failed('msg1', 'membership_conflict', false);
+  assert(!rows.size, 'rejection applies to the same packet with a different attempt count');
+  const newer = { ...packet, data: { ...packet.data, ciphertext: 'new' } };
+  Object.assign(owner.get('msg1'), { envelope: newer, retryable: true });
+  owner.track('msg1', newer);
+  lagging.failed('msg1', 'membership_conflict', false);
+  assert(rows.size === 1 && owner.resendPending()[0]?.envelope === newer, 'late rejection preserves replacement');
+  owner.accepted('msg1');
+  const tabs = Array.from({ length: 5 }, () => ChatConnection.createOutbox(opts));
+  const first = ChatConnection.createOutbox(opts);
+  first.track('msg1', packet);
+  assert(tabs.flatMap(t => t.resendPending()).length === 1, 'pre-opened tabs adopt once on reconnect');
+  assert(rows.size === 1, 'wait for confirmation before removal');
+  for (let i = 2; i <= 5; i++) {
+    clock += 10001;
+    assert(tabs.flatMap(t => t.resendPending()).length === 1, 'one retry per ACK window');
+  }
+  assert(rows.size === 1, 'exhaustion preserves durable packet');
+  clock += 60001;
+  assert(ChatConnection.createOutbox(opts).resendPending().length === 1, 'unconfirmed packet recovers after cooldown');
+  first.accepted('msg1');
+  const sender = ChatConnection.createOutbox(opts);
+  sender.track('msg1', packet);
+  const takeover = ChatConnection.createOutbox(opts);
+  sender.resendPending();
+  assert(!takeover.resendPending().length, 'respect in-flight ACK');
+  clock += 10001;
+  assert(takeover.resendPending()[0]?.attempts === 2, 'surviving tab adopts prior attempt after lost ACK');
+  assert(JSON.parse([...rows.values()][0]).attempts === 2, 'attempt budget is shared');
+  const replaced = ChatConnection.createOutbox(opts);
+  const replacement = JSON.parse([...rows.values()][0]);
+  replacement.envelope.data.ciphertext = 'replacement';
+  replacement.attempts++;
+  rows.set([...rows.keys()][0], JSON.stringify(replacement));
+  clock += 10001;
+  assert(!replaced.resendPending().length, 'never replay a superseded envelope');
+  rows.clear();
+  const ids = ['z', 'a', 'm'];
+  for (const id of ids) first.track(id, { ...packet, request_id: id, data: { ...packet.data, client_message_id: id } });
+  const restarted = ChatConnection.createOutbox(opts);
+  assert(restarted.resendPending().map(e => e.id).join() === ids.join(), 'same millisecond FIFO after reload');
+  ids.forEach(id => restarted.accepted(id));
+}
+
 function assert(cond, message) {
   if (!cond) throw new Error("assert failed: " + message);
 }
@@ -423,7 +506,26 @@ function test_backoff_cap_after_jitter() {
   console.log("✓ backoff capped after jitter");
 }
 
+async function test_deferred_page_resume() {
+  let cursor = 'start';
+  const seen = [];
+  const options = {
+    maxPages: 1,
+    storage: { get: () => cursor, set: v => { cursor = v; } },
+    fetchPage: async c => c === 'start'
+      ? { items: ['no-key'], nextCursor: 'second', hasMore: true }
+      : { items: ['recalled'], nextCursor: 'end', hasMore: false },
+    applyItem: item => { seen.push(item); return item === 'no-key' ? 'deferred' : true; },
+  };
+  const paused = await ChatConnection.createSyncWalker(options).run();
+  assert(paused.status === 'paused' && paused.resumeAfterGap === 'second', 'keep transient resume point');
+  const result = await ChatConnection.createSyncWalker({ ...options, resumeAfterGap: paused.resumeAfterGap }).run();
+  assert(result.status === 'deferred' && cursor === 'start', 'do not skip the decrypt gap on restart');
+  assert(seen.join() === 'no-key,recalled', 'page cap does not starve later recalls');
+}
+
 const walkerTests = [
+  test_deferred_page_resume,
   test_sync_walker_advances_cursor_only_after_apply,
   test_sync_walker_applies_own_messages_and_skips_nothing,
   test_sync_walker_walks_past_empty_pages_until_done,

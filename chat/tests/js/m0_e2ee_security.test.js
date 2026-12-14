@@ -389,6 +389,10 @@ test('M0-4: live group decrypt failure renders placeholder, supports in-place re
     extractFunction(chatSource, 'applyDecryptedPlaceholder'),
     extractFunction(chatSource, 'retryFailedDecrypt'),
     extractFunction(chatSource, 'verifyAndRetryPeerKeyMessages'),
+    'const messageMutations = new Map(), readTimers = new Map();',
+    extractFunction(chatSource, 'readExpired'),
+    extractFunction(chatSource, 'consumeTerminalMessage'),
+    extractFunction(chatSource, 'mergeOutgoingEcho'),
     extractFunction(chatSource, 'handleGroupMessageReceived'),
   ].join('\n');
 

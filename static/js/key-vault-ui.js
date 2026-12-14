@@ -27,6 +27,11 @@
   let since = 0;
   let retries = 0;
   let transientFailures = 0;
+  let retryStartup = false;
+  let resumeConnect = false;
+  function retryDelay(error) {
+    return error.status === 429 ? 30000 : Math.min(15000, 1000 * 2 ** Math.min(transientFailures++, 4));
+  }
   function transientSyncError(error) {
     return ['TypeError', 'AbortError', 'TimeoutError', 'NetworkError'].includes(error.name) ||
       error.status === 408 || error.status === 429 || error.status >= 500;
@@ -274,9 +279,16 @@
   }
 
   async function syncStep() {
-    if (signingOut || !connected || syncing) return;
+    if (signingOut || syncing) return;
     if (busy || compatSyncInFlight || showing === 'pair') return wake(1000);
-    const receive = canPreview() && client.onlineEligible && !manual && (!showing || showing === 'online');
+    if (!connected) {
+      if (retryStartup && !connection) await action(clicks.retry);
+      return;
+    }
+    // A committed registration disables new offers, even if its local
+    // recovery was interrupted between status() and opening the vault.
+    const receive = canPreview() && (client.onlineEligible || resumeConnect) &&
+      !manual && (!showing || showing === 'online');
     if (!receive && client.state !== 'unlocked') return;
     syncing = true;
     let delay = 20000;
@@ -285,7 +297,9 @@
         if (receive) {
           if (!await claimEnrollment()) { delay = 1200; return; }
           // A sibling tab might already have finished enrollment.
+          resumeConnect = true;
           await client.connect();
+          resumeConnect = false;
           if (client.state === 'unlocked') return finish();
           if (!client.onlineEligible) {
             manual = true;
@@ -339,7 +353,7 @@
       // Re-enter through connect() to check for a committed registration
       // or expired approval. Network outages never opt a user into manual mode.
       if (transientSyncError(error)) {
-        delay = error.status === 429 ? 30000 : Math.min(15000, 1000 * 2 ** Math.min(transientFailures++, 4));
+        delay = retryDelay(error);
         if (receive) releaseEnrollment?.();
         return;
       }
@@ -550,7 +564,12 @@
   }
 
   function startConnection() {
-    if (!connection) connection = client.connect().then(async state => {
+    if (!connection) connection = client.connect().catch(error => {
+      retryStartup = online && transientSyncError(error);
+      if (retryStartup) wake(retryDelay(error));
+      throw error;
+    }).then(async state => {
+      retryStartup = false;
       if (online && state === 'legacy_v2') {
         const recovery = vault.generateRecovery();
         try {
@@ -565,6 +584,12 @@
         state = client.state;
       }
       connected = true;
+      // beforeChat may reconnect after the eager startup failed, before
+      // the retry timer fires. A leftover retry dialog blocks syncStep.
+      if (showing === 'retry' && !busy) {
+        showing = null;
+        panel.close();
+      }
       wake();
       return state;
     }).catch(error => {
@@ -632,6 +657,7 @@
     manual: async () => {
       manual = true;
       while (syncing) await new Promise(resolve => setTimeout(resolve, 50));
+      resumeConnect = false;
       if (client.state === 'unlocked') return finish();
       if (client.onlinePairing) await client.cancelPairing();
       releaseEnrollment?.();

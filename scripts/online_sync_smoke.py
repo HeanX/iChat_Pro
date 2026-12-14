@@ -183,30 +183,59 @@ def exercise(url, password, secondary_url):
             # Fail three starts, then let the provider accept but lose its
             # ephemeral key. The receiver must recover without a user action.
             failures = []
+            startup = []
+            stalled = []
 
-            def unavailable(route):
+            def offline_at_start(route):
+                startup.append(1)
+                print("Interrupting initial vault status")
+                route.abort("internetdisconnected")
+
+            def hang_then_fail(route):
+                if not stalled:
+                    # Never answer this request. The browser must abort it.
+                    stalled.append((route, time.monotonic()))
+                    print("Holding first pairing request open")
+                    return
+                if not failures:
+                    elapsed = time.monotonic() - stalled[0][1]
+                    print(f"Hung request retried after {elapsed:.1f}s")
+                    assert 12 <= elapsed < 25
                 failures.append(1)
                 route.abort("internetdisconnected")
 
-            qr.route("**/api/keys/pairing/start/", unavailable, times=3)
+            qr.route("**/api/keys/vault/status/", offline_at_start, times=1)
+            qr.route("**/api/keys/pairing/start/", hang_then_fail, times=4)
             registrations = []
+            recovery = []
 
             def lose_registration_reply(route):
                 registrations.append(route.fetch().status)
                 route.abort("connectionclosed")
 
+            def interrupt_recovery(route):
+                if registrations and not recovery:
+                    recovery.append(1)
+                    route.abort("internetdisconnected")
+                else:
+                    route.continue_()
+
             qr.route("**/api/keys/devices/", lose_registration_reply, times=1)
-            with fallback.expect_response("**/api/keys/pairing/*/key/", timeout=45000) as accepted:
+            qr.route("**/api/keys/vault/?*", interrupt_recovery)
+            with fallback.expect_response("**/api/keys/pairing/*/key/", timeout=85000) as accepted:
                 fallback.click("#qr-confirm-submit")
+            assert startup == [1] and stalled
+            stalled[0][0].abort()  # release the unused Playwright route
+            print("Automatic startup retry and hung pairing request recovery OK")
             assert accepted.value.ok and len(failures) == 3
             print("Automatic retry after three network errors OK")
             fallback.goto("about:blank")
             fallback.goto(url, wait_until="domcontentloaded")
             fallback.wait_for_function("!!window.iChatKeyVault?.current()")
             started = time.monotonic()
-            qr.wait_for_function("!!window.iChatKeyVault?.current() && !!conversationsById[1]", timeout=28000)
-            assert registrations == [201]
-            print(f"Automatic recovery after provider reload and lost registration reply OK ({time.monotonic() - started:.1f}s)")
+            qr.wait_for_function("!!window.iChatKeyVault?.current() && !!conversationsById[1]", timeout=35000)
+            assert registrations == [201] and recovery == [1]
+            print(f"Automatic recovery after provider reload, lost registration reply and second outage OK ({time.monotonic() - started:.1f}s)")
         else:
             fallback.click("#qr-confirm-submit")
             fallback.wait_for_url(url + "/", wait_until="domcontentloaded")

@@ -301,6 +301,22 @@
       options.method = 'POST';
       options.body = JSON.stringify(data);
     }
+    // Bound both headers and body reads. Leave unrelated writes such as
+    // vault reset and rotation on their existing completion path.
+    const bounded = data === undefined || path.startsWith('pairing/') || path === 'devices/' ||
+      path.endsWith('/attach-session/') || path.endsWith('/confirm-unlock/') ||
+      path === 'vault/challenge/' || path === 'vault/ack-vmk-epoch/';
+    if (!bounded) return fetchKeys(path, options);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
+    try {
+      return await fetchKeys(path, { ...options, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function fetchKeys(path, options) {
     const response = await fetch('/api/keys/' + path, options);
     let body;
     try {

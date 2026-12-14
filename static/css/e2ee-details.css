@@ -1,0 +1,335 @@
+/* Encryption-details sheet + composer banner entry.
+ * Standalone stylesheet: only touches #chat-input-security-banner.e2ee-entry
+ * and the .e2ee-sheet tree created by static/js/e2ee-details.js.
+ */
+
+/* ── entry: the end-to-end encryption hint above the composer ─────────── */
+#chat-input-security-banner.e2ee-entry {
+  cursor: pointer;
+  transition: color 0.15s ease, opacity 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+#chat-input-security-banner.e2ee-entry:hover {
+  color: var(--color-text-main, #1f2937);
+}
+#chat-input-security-banner.e2ee-entry:active {
+  opacity: 0.75;
+}
+#chat-input-security-banner.e2ee-entry:focus-visible {
+  outline: 2px solid #10b981;
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+
+/* ── sheet overlay + panel ─────────────────────────────────────────────── */
+.e2ee-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.5);
+  backdrop-filter: blur(2px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.18s ease, visibility 0s linear 0.18s;
+}
+.e2ee-sheet.is-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 0.18s ease;
+}
+.e2ee-sheet-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(460px, 100%);
+  max-height: min(640px, 100%);
+  background: var(--color-sidebar-bg, #ffffff);
+  color: var(--color-text-main, #1f2937);
+  border: 1px solid var(--color-border, #e5e7eb);
+  border-radius: 16px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+  transform: translateY(16px);
+  transition: transform 0.18s ease;
+}
+.e2ee-sheet.is-open .e2ee-sheet-panel {
+  transform: none;
+}
+
+.e2ee-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid var(--color-border, #e5e7eb);
+}
+.e2ee-sheet-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+.e2ee-sheet-close {
+  border: 0;
+  background: transparent;
+  color: var(--color-text-secondary, #6b7280);
+  font-size: 14px;
+  line-height: 1;
+  padding: 6px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.e2ee-sheet-close:hover {
+  background: var(--color-bg-search, #f3f4f6);
+  color: var(--color-text-main, #1f2937);
+}
+.e2ee-sheet-close:focus-visible {
+  outline: 2px solid #10b981;
+  outline-offset: 2px;
+}
+
+.e2ee-sheet-body {
+  overflow-y: auto;
+  padding: 12px 16px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.e2ee-sheet-foot {
+  padding: 8px 16px 12px;
+  font-size: 11px;
+  color: var(--color-text-secondary, #6b7280);
+  border-top: 1px solid var(--color-border, #e5e7eb);
+}
+
+/* ── detail cards ──────────────────────────────────────────────────────── */
+.e2ee-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.e2ee-detail-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.e2ee-detail-card {
+  border: 1px solid var(--color-border, #e5e7eb);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.e2ee-detail-wide {
+  grid-column: 1 / -1;
+}
+.e2ee-detail-label {
+  font-size: 11px;
+  color: var(--color-text-secondary, #6b7280);
+}
+.e2ee-detail-value {
+  font-size: 13px;
+  word-break: break-all;
+}
+.e2ee-detail-mono,
+.e2ee-detail-fragment {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.e2ee-detail-fragment {
+  font-size: 13px;
+  word-break: break-all;
+  background: var(--color-bg-search, #f3f4f6);
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+.e2ee-detail-ellipsis {
+  color: var(--color-text-secondary, #6b7280);
+}
+.e2ee-detail-hint {
+  font-size: 11px;
+  color: var(--color-text-secondary, #6b7280);
+}
+.e2ee-detail-empty {
+  text-align: center;
+  padding: 18px 8px;
+  color: var(--color-text-secondary, #6b7280);
+  font-size: 13px;
+}
+.e2ee-detail-empty-title {
+  font-weight: 600;
+  margin-bottom: 6px;
+  color: var(--color-text-main, #1f2937);
+}
+
+/* ── verdict ───────────────────────────────────────────────────────────── */
+.e2ee-verdict-chip {
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 999px;
+  padding: 3px 10px;
+}
+.e2ee-verdict-ok .e2ee-verdict-chip {
+  color: #059669;
+  background: rgba(16, 185, 129, 0.12);
+}
+.e2ee-verdict-warn .e2ee-verdict-chip {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.14);
+}
+.e2ee-verdict-desc {
+  font-size: 12px;
+  color: var(--color-text-secondary, #6b7280);
+  margin: 0;
+}
+
+/* ── flow ──────────────────────────────────────────────────────────────── */
+.e2ee-flow {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.e2ee-flow-step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  background: var(--color-bg-search, #f3f4f6);
+  border-radius: 999px;
+  padding: 4px 10px 4px 6px;
+  min-width: 0;
+}
+.e2ee-flow-index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #10b981;
+  color: #fff;
+  font-size: 10px;
+  flex-shrink: 0;
+}
+.e2ee-flow-text {
+  white-space: nowrap;
+}
+.e2ee-flow-arrow {
+  color: var(--color-text-secondary, #6b7280);
+  font-size: 12px;
+}
+
+/* ── message picker: one compact, horizontally scrollable row of "#id" buttons ── */
+.e2ee-pick-hint {
+  font-size: 11px;
+  color: var(--color-text-secondary, #6b7280);
+}
+.e2ee-pick-list {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  padding-bottom: 2px;
+}
+.e2ee-pick-row {
+  flex: 0 0 auto;
+  border: 1px solid var(--color-border, #e5e7eb);
+  background: transparent;
+  color: var(--color-text-main, #1f2937);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.e2ee-pick-row.is-active {
+  border-color: #10b981;
+  background: rgba(16, 185, 129, 0.1);
+}
+
+/* ── dark theme ────────────────────────────────────────────────────────── */
+[data-theme="dark"] .e2ee-sheet {
+  background: rgba(0, 0, 0, 0.55);
+}
+[data-theme="dark"] .e2ee-sheet-panel {
+  background: #1e2530;
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #e5e7eb;
+}
+[data-theme="dark"] .e2ee-sheet-head,
+[data-theme="dark"] .e2ee-sheet-foot {
+  border-color: rgba(255, 255, 255, 0.1);
+}
+[data-theme="dark"] .e2ee-detail-card {
+  border-color: rgba(255, 255, 255, 0.1);
+}
+[data-theme="dark"] .e2ee-detail-fragment,
+[data-theme="dark"] .e2ee-flow-step {
+  background: rgba(255, 255, 255, 0.06);
+}
+[data-theme="dark"] .e2ee-sheet-close:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #e5e7eb;
+}
+[data-theme="dark"] .e2ee-pick-row {
+  color: #e5e7eb;
+  border-color: rgba(255, 255, 255, 0.14);
+}
+[data-theme="dark"] .e2ee-pick-row.is-active {
+  border-color: #10b981;
+  background: rgba(16, 185, 129, 0.16);
+}
+[data-theme="dark"] #chat-input-security-banner.e2ee-entry:hover {
+  color: #e5e7eb;
+}
+
+/* ── mobile: bottom sheet, respects the visual viewport (keyboard) ─────── */
+@media (max-width: 640px) {
+  .e2ee-sheet {
+    align-items: flex-end;
+    padding: 0;
+  }
+  .e2ee-sheet-panel {
+    width: 100%;
+    max-height: 100%;
+    border-radius: 16px 16px 0 0;
+    transform: translateY(24px);
+  }
+  .e2ee-sheet.is-open .e2ee-sheet-panel {
+    transform: none;
+  }
+  .e2ee-detail-grid {
+    grid-template-columns: 1fr;
+  }
+  .e2ee-flow {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .e2ee-flow-arrow {
+    transform: rotate(90deg);
+    align-self: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .e2ee-sheet,
+  .e2ee-sheet-panel {
+    transition: none;
+  }
+}

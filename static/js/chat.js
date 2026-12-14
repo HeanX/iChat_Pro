@@ -312,7 +312,11 @@ function applyDecryptedPlaceholder(existing, payload, plaintext) {
   existing.legacy_key_context = null;
   existing.upgradeTrust = null;
   existing.decryptErrorKey = null;
-  existing.rawPayload = null;
+  // R4: a successful decrypt/retry keeps the ORIGINAL envelope object as
+  // rawPayload — the v3 messageAuthority WeakMap is keyed by that object, so
+  // clearing or copying it would drop the authentication verdict.
+  existing.algorithm = payload.algorithm || null;
+  existing.rawPayload = payload;
   existing.senderAuthWarning = messageSenderAuthWarning(payload);
   const fileId = payload.file_id || payload.file?.file_id;
   existing.fileKeyAlgorithm = fileId && payload.algorithm &&
@@ -747,6 +751,72 @@ function canDecryptMessagePayload(payload, conversationType) {
     required.push(payload.membership_version);
   }
   return required.every(isPositiveIntegerValue);
+}
+
+// A payload can serve as durable per-message metadata only when it actually
+// carries the server envelope: a real algorithm plus the ciphertext belonging
+// to it. Client code never fabricates these fields (R2).
+function isEncryptedEnvelopePayload(payload) {
+  if (!payload || typeof payload !== 'object' || isPlainSystemMessage(payload)) return false;
+  const v3Algorithm = window.iChatAuthenticatedE2EE?.v3Algorithm;
+  if (payload.algorithm && payload.algorithm === v3Algorithm) {
+    return typeof payload.body_ciphertext === 'string' && payload.body_ciphertext.length > 0;
+  }
+  return typeof payload.ciphertext === 'string' && payload.ciphertext.length > 0 &&
+    typeof payload.nonce === 'string' && typeof payload.auth_tag === 'string';
+}
+
+// Attach REAL server envelope metadata (msg.algorithm + the original payload
+// object as msg.rawPayload) to an existing row. The payload object identity is
+// preserved on purpose: the v3 messageAuthority WeakMap is keyed by that
+// object, so spreading it into a copy would permanently detach the
+// authentication verdict (R4). Only fills a row that has no envelope yet, only
+// when the envelope carries the same server message id, and never backfills
+// recalled or deleted rows. Call sites are guarded so regression harnesses
+// that extract a single function keep working without the helper.
+function rawPayloadHasAuthority(payload) {
+  const auth = window.iChatAuthenticatedE2EE;
+  return Boolean(auth?.messageAuthority && auth.messageAuthority(payload));
+}
+
+// R4 upgrade path: an undecrypted backfill may have stored a raw server
+// envelope first; afterwards the same message can arrive already decrypted as
+// the ORIGINAL v3 object the messageAuthority WeakMap is keyed by. Replace the
+// raw envelope only for that exact message — same server id, conversation,
+// sender, algorithm and the same body_ciphertext — and only when the stored
+// envelope carries no authority record while the new object carries a real
+// one. Already-authenticated, failed (retryable) and recalled/deleted rows are
+// never overwritten.
+function canUpgradeRawPayload(msg, payload) {
+  const current = msg.rawPayload;
+  if (!current || typeof current !== 'object') return false;
+  if (msg.decryptError || rawPayloadHasAuthority(current)) return false;
+  const v3Algorithm = window.iChatAuthenticatedE2EE?.v3Algorithm;
+  if (!v3Algorithm || payload.algorithm !== v3Algorithm) return false;
+  if (!rawPayloadHasAuthority(payload)) return false;
+  if ((current.algorithm || null) !== (payload.algorithm || null)) return false;
+  if ((current.sender_id ?? null) !== (payload.sender_id ?? null)) return false;
+  const conversationOf = p => p.conversation_id ?? p.group_id ?? null;
+  if (conversationOf(current) !== conversationOf(payload)) return false;
+  if (current.body_ciphertext !== payload.body_ciphertext) return false;
+  const currentId = current.message_id ?? current.id;
+  const newId = payload.message_id ?? payload.id;
+  if (currentId != null && newId != null && Number(currentId) !== Number(newId)) return false;
+  return true;
+}
+
+function attachMessageEncryptionMetadata(msg, payload) {
+  if (!msg || msg.isDeleted || msg.isRecalled) return false;
+  if (!isEncryptedEnvelopePayload(payload)) return false;
+  const serverId = payload.message_id ?? payload.id;
+  if (serverId != null && msg.id != null && Number(msg.id) !== Number(serverId)) return false;
+  if (msg.rawPayload && !canUpgradeRawPayload(msg, payload)) return false;
+  msg.algorithm = payload.algorithm || null;
+  msg.rawPayload = payload;
+  if (!msg.decryptError) msg.senderAuthWarning = messageSenderAuthWarning(payload);
+  const fileId = payload.file_id || payload.file?.file_id;
+  msg.fileKeyAlgorithm = fileId && !isLegacyMessageEnvelope(payload) ? payload.algorithm : null;
+  return true;
 }
 
 function decryptConversationPayload(payload, conv, lookupMeta) {
@@ -1655,6 +1725,15 @@ async function fetchMessages(conversationId, page = 1) {
     // Decrypt each message client-side
     const decrypted = [];
     for (const msg of data.messages) {
+      // R4: rawPayload must keep the ORIGINAL server object. Normalize the
+      // conversation identity in place instead of spreading a copy, so the
+      // v3 messageAuthority record keyed by this object stays reachable.
+      if (conv.type === 'group') {
+        if (msg.group_id === undefined) msg.group_id = conv.id;
+      } else if (msg.conversation_id === undefined) {
+        msg.conversation_id = Number(conversationId);
+      }
+      if (msg.message_id === undefined) msg.message_id = msg.id;
       if (msg.recalled_at || msg.status === 'recalled') {
         decrypted.push({
           id: msg.id, text: recallLabel(msg.sender_id), created_at: msg.created_at,
@@ -1689,6 +1768,8 @@ async function fetchMessages(conversationId, page = 1) {
           sender_avatar_url: msg.sender_avatar_url,
           status: msg.status,
           senderAuthWarning: messageSenderAuthWarning(msg),
+          algorithm: msg.algorithm || null,
+          rawPayload: isPlainSystemMessage(msg) ? null : msg,
           fileKeyAlgorithm: isFileMsg && !isLegacyMessageEnvelope(msg) ? msg.algorithm : null,
           isSystem: isPlainSystemMessage(msg),
           isFile: isFileMsg,
@@ -1723,11 +1804,7 @@ async function fetchMessages(conversationId, page = 1) {
           missing_legacy_key_version: decryptErr.missing_legacy_key_version,
           legacy_key_context: decryptErr.legacy_key_context,
           upgradeTrust: decryptErr.code === 'unverified_upgrade' ? { peerId: decryptErr.peerId, master: decryptErr.master } : null,
-          rawPayload: isDecryptErr
-            ? (conv.type === 'group'
-                ? { ...msg, group_id: conv.id }
-                : { ...msg, conversation_id: data.conversation_id || conv.id })
-            : null,
+          rawPayload: isDecryptErr ? msg : null,
           senderAuthWarning: isLegacyMessageEnvelope(msg) ? messageSenderAuthWarning(msg) : null,
           isFile: isFileMsg,
           file: msg.file || null,
@@ -1750,7 +1827,9 @@ async function fetchMessages(conversationId, page = 1) {
         handleMessageRecalled({ ...msg, conversation_id: Number(conversationId), message_id: msg.id });
       }
       if (!decrypted[i].decryptError && msg.client_message_id) {
-        mergeOutgoingEcho({ ...msg, conversation_id: Number(conversationId), message_id: msg.id }, Number(conversationId));
+        // The id/conversation fields were normalized on the original object;
+        // passing it directly keeps the messageAuthority WeakMap attached.
+        mergeOutgoingEcho(msg, Number(conversationId));
       }
     }
     const applied = new Map(messages.map(message => [message.id, message]));
@@ -1768,7 +1847,15 @@ async function fetchMessages(conversationId, page = 1) {
       applied.delete(message.id);
       if (existing?.isDeleted || existing?.isRecalled) return existing;
       if (message.isRecalled) return message;
-      return existing && !existing.decryptError ? existing : message;
+      if (existing && !existing.decryptError) {
+        // History dedupe keeps the live row (e.g. the optimistic self send
+        // after its ACK): backfill the REAL envelope matched by server id.
+        if (typeof attachMessageEncryptionMetadata === 'function') {
+          attachMessageEncryptionMetadata(existing, message.rawPayload);
+        }
+        return existing;
+      }
+      return message;
     });
     for (const message of applied.values()) {
       timeline.splice(ChatConnection.timelineInsertIndex(timeline, message), 0, message);
@@ -2309,6 +2396,9 @@ async function syncCatchUp() {
         if (itemConvId === Number(activeChatId)) {
           const existing = messages.find((m) => m.id === payload.message_id);
           if (existing) {
+            if (typeof attachMessageEncryptionMetadata === 'function') {
+              attachMessageEncryptionMetadata(existing, payload);
+            }
             if (!existing.decryptError) return true; // genuinely applied
             // Placeholder from an earlier failed decrypt: retry directly;
             // Keep the retry cursor but continue applying subsequent events.
@@ -2548,7 +2638,13 @@ function mergeOutgoingEcho(payload, convId) {
   const pending = pendingOutgoingMessages[payload.client_message_id];
   if (!pending || Number(pending.conversationId) !== convId) return false;
   const hasRow = Number(activeChatId) === convId && messages.some(m => m.id === payload.client_message_id);
-  handleMessageAccepted({ data: { ...payload, status: 'sent' } });
+  // R4: hand the ORIGINAL payload to the ACK handler (no spread copy) so the
+  // v3 messageAuthority record keyed by this envelope stays attached to the
+  // row. Force the sent status without duplicating the object.
+  const echoStatus = payload.status;
+  payload.status = 'sent';
+  handleMessageAccepted({ data: payload });
+  payload.status = echoStatus;
   return hasRow;
 }
 
@@ -2590,6 +2686,12 @@ async function handlePrivateMessageReceived(data, meta) {
   if (isActive) {
     const existing = messages.find(msg => msg.id === payload.message_id);
     if (existing) {
+      // ACKed self rows have no envelope yet: this echo (or replay) IS the
+      // real server envelope for that id — backfill it without touching the
+      // text or the retry path.
+      if (typeof attachMessageEncryptionMetadata === 'function') {
+        attachMessageEncryptionMetadata(existing, payload);
+      }
       if (!existing.decryptError) return true;
       return !decryptError && applyDecryptedPlaceholder(existing, payload, plaintext);
     }
@@ -2608,6 +2710,7 @@ async function handlePrivateMessageReceived(data, meta) {
     sender_avatar_url: payload.sender_avatar_url || '',
     status: payload.status === 'read' ? 'read' : 'received',
     senderAuthWarning: !decryptError && messageSenderAuthWarning(payload),
+    algorithm: payload.algorithm || null,
     isSystem,
     decryptError: !!decryptError,
     decryptErrorCode: decryptError ? (decryptError.code || null) : null,
@@ -2617,7 +2720,7 @@ async function handlePrivateMessageReceived(data, meta) {
     decryptErrorKey: decryptError && decryptError.code === 'peer_key_changed'
       ? (groupKeyFromPeerKeyError(decryptError) || null)
       : null,
-    rawPayload: decryptError ? { ...payload, conversation_id: convId } : null,
+    rawPayload: isSystem ? null : payload,
     reply_to_message_id: payload.reply_to_message_id,
     isFile: isFileMsg,
     file: fileData,
@@ -2699,6 +2802,9 @@ async function handleGroupMessageReceived(data, meta) {
   const payload = data.data || data;
   const convId = Number(payload.group_id ?? payload.conversation_id);
   const v3 = payload.algorithm && payload.algorithm === window.iChatAuthenticatedE2EE?.v3Algorithm;
+  // R4: keep the ORIGINAL envelope object; only normalize a missing group id
+  // in place so retry/detail checks see the matching conversation.
+  if (payload.group_id === undefined && Number.isSafeInteger(convId)) payload.group_id = convId;
   if (consumeTerminalMessage(payload, convId)) return true;
   if (!v3 && mergeOutgoingEcho(payload, convId)) return true;
   const isFileMsg = payload.file_id || (payload.file && payload.file.file_id);
@@ -2738,6 +2844,12 @@ async function handleGroupMessageReceived(data, meta) {
   if (isActive) {
     const existing = messages.find(msg => msg.id === payload.message_id);
     if (existing) {
+      // ACKed self rows have no envelope yet: this echo (or replay) IS the
+      // real server envelope for that id — backfill it without touching the
+      // text or the retry path.
+      if (typeof attachMessageEncryptionMetadata === 'function') {
+        attachMessageEncryptionMetadata(existing, payload);
+      }
       if (!existing.decryptError) return true;
       return !decryptError && applyDecryptedPlaceholder(existing, payload, plaintext);
     }
@@ -2760,6 +2872,7 @@ async function handleGroupMessageReceived(data, meta) {
     sender_avatar_url: payload.sender_avatar_url || '',
     status: payload.status === 'read' ? 'read' : 'received',
     senderAuthWarning: !decryptError && messageSenderAuthWarning(payload),
+    algorithm: payload.algorithm || null,
     isSystem,
     decryptError: !!decryptError,
     decryptErrorCode: decryptError ? (decryptError.code || null) : null,
@@ -2767,7 +2880,7 @@ async function handleGroupMessageReceived(data, meta) {
     legacy_key_context: decryptError?.legacy_key_context,
     upgradeTrust: decryptError?.code === 'unverified_upgrade' ? { peerId: decryptError.peerId, master: decryptError.master } : null,
     decryptErrorKey: decryptErrKey,
-    rawPayload: decryptError ? { ...payload, group_id: convId } : null,
+    rawPayload: isSystem ? null : payload,
     reply_to_message_id: payload.reply_to_message_id,
     isFile: isFileMsg,
     file: fileData,
@@ -2951,6 +3064,78 @@ function handleMessageDeleted(data) {
   }
 }
 
+// ============================================================================
+// Lean-ACK envelope backfill (T34): an accepted payload without ciphertext
+// cannot fill the row via attachMessageEncryptionMetadata. Collect such rows
+// per conversation and, after a short delay, fetch the history once and
+// backfill each envelope from the server echo.
+// ============================================================================
+const outgoingEnvelopeFetches = {};
+
+function isLocalTempTextRow(msg) {
+  return msg && msg.isSelf && !msg.isFile && !msg.isSystem && !msg.decryptError &&
+    !msg.isDeleted && !msg.isRecalled && !msg.rawPayload &&
+    (msg.message_type === undefined || msg.message_type === 'text');
+}
+
+function scheduleOutgoingEnvelopeFetch(convId, serverMessageId, tempId) {
+  const key = Number(convId);
+  if (!Number.isFinite(key) || serverMessageId == null) return;
+  let bucket = outgoingEnvelopeFetches[key];
+  if (!bucket) bucket = outgoingEnvelopeFetches[key] = { timer: null, items: [] };
+  if (bucket.items.some(item => Number(item.messageId) === Number(serverMessageId))) return;
+  // Hold IDs only (never the message object): rows are re-resolved by ID at
+  // hydrate time, so stale entries can never be mutated.
+  bucket.items.push({ messageId: serverMessageId, tempId: tempId || null });
+  if (bucket.timer) return; // 同会话批量：已有待发的合并请求
+  bucket.timer = setTimeout(() => {
+    bucket.timer = null;
+    const items = bucket.items;
+    bucket.items = [];
+    delete outgoingEnvelopeFetches[key]; // 计时器已触发，删除空桶；新请求会重建
+    if (Number(activeChatId) !== key) return; // 已切走，不发请求
+    // 仅当仍有待补齐的 self 消息行时才发请求
+    const pending = items.filter(item => {
+      if (item.messageId == null) return false;
+      const row = messages.find(m => Number(m.id) === Number(item.messageId) ||
+        (item.tempId && m.id === item.tempId));
+      return row && isLocalTempTextRow(row); // 撤回/删除/已补齐则不再请求
+    });
+    if (!pending.length) return;
+    void hydrateOutgoingEnvelopes(key, pending);
+  }, 350);
+}
+
+async function hydrateOutgoingEnvelopes(convId, items) {
+  const conv = conversationsById[convId];
+  if (!conv || !items.length) return;
+  const url = '/api/' + (conv.type === 'group' ? 'groups' : 'conversations') + '/' +
+    convId + '/messages/?page=1&per_page=30';
+  let history;
+  try {
+    history = await apiFetch(url);
+  } catch (err) {
+    return; // 回填失败不打扰正常收发，等待回声/下次同步
+  }
+  const envelopes = Array.isArray(history?.messages) ? history.messages : [];
+  for (const { messageId, tempId } of items) {
+    if (messageId == null) continue;
+    if (Number(activeChatId) !== Number(convId)) continue; // 会话已切换，不回填
+    // 唯一按服务端消息号匹配，不允许按 tempId 退回
+    const msg = messages.find(m => Number(m.id) === Number(messageId));
+    if (!msg || !messages.includes(msg)) continue;
+    if (!isLocalTempTextRow(msg)) continue;               // 已回声补齐/已撤回/已删除则跳过
+    const env = envelopes.find(e => Number(e.id) === Number(messageId));
+    if (!env) continue;                                   // 服务端消息号必须匹配
+    if (env.recalled_at || env.status === 'recalled' || env.is_deleted) continue;
+    if (env.conversation_id != null && Number(env.conversation_id) !== Number(convId)) continue;
+    if (env.group_id != null && Number(env.group_id) !== Number(convId)) continue;
+    if (Number(env.sender_id) !== Number(myUserId)) continue;               // 本人消息
+    if (env.client_message_id && tempId && env.client_message_id !== tempId) continue;
+    attachMessageEncryptionMetadata(msg, env); // 仅附元数据，不落明文、不刷新整行
+  }
+}
+
 function handleMessageAccepted(data) {
   const payload = data.data || data;
   const tempId = payload.client_message_id;
@@ -2981,6 +3166,9 @@ function handleMessageAccepted(data) {
     const oldIndex = messages.indexOf(msg);
     const existing = messages.find(m => m !== msg && m.id === payload.message_id);
     if (existing) {
+      if (typeof attachMessageEncryptionMetadata === 'function') {
+        attachMessageEncryptionMetadata(existing, payload);
+      }
       messages.splice(oldIndex, 1);
       selectedMessageIds = [...new Set(selectedMessageIds.map(id => id === oldId ? existing.id : id))];
       renderMessages();
@@ -2997,7 +3185,22 @@ function handleMessageAccepted(data) {
     }
     msg.id = payload.message_id;
     msg.status = payload.status || 'sent';
+    // R2: the accepted payload can be the full server envelope (self echo,
+    // WS accepted projection or HTTP response). Attach the REAL metadata now
+    // so a just-sent message never waits for a conversation switch; a
+    // recalled/deleted mutation below still clears it.
+    if (typeof attachMessageEncryptionMetadata === 'function') {
+      attachMessageEncryptionMetadata(msg, payload);
+    }
     if (mutation) applyMessageMutation(msg, mutation);
+    // T34: a lean ACK carries no ciphertext. When the payload above could not
+    // serve as an envelope (and the row was not recalled/deleted), schedule a
+    // delayed batched backfill from the conversation history.
+    if (typeof scheduleOutgoingEnvelopeFetch === 'function' && !mutation &&
+        payload.message_id != null && !msg.rawPayload &&
+        !msg.isDeleted && !msg.isRecalled) {
+      scheduleOutgoingEnvelopeFetch(conversationId ?? activeChatId, payload.message_id, tempId);
+    }
 
     // Update the ORIGINAL row's identity before looking it up by server ID.
     // The positional neighbour patcher must never locate a temporary row.
@@ -3473,6 +3676,7 @@ async function selectChat(chatId) {
   const conv = conversationsById[conversationId];
   if (!conv) return;
   messages = [];
+  window.iChatE2EEDetails?.reset?.();
   messagePage = 1;
   hasMoreMessages = false;
   document.getElementById('message-history-container')?.replaceChildren();

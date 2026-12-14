@@ -58,7 +58,7 @@
 | NEW-XP-005 | 文件互通 | P1 | P4 T31、T37 | P4 Test T05、T17 | 部分：Web/Windows 复用云端协议；Android 跨端 #164/#186 未验收 |
 | NEW-XP-006 | 时间与顺序 | P0 | P4 T35 | P4 Test T13 | 服务端/Web/Windows 排序已回归 [#162](https://github.com/HeanX/iChat_Pro/issues/162)；Android 跨端待 #164 |
 | NEW-XP-007 | 版本兼容 | P1 | P4 T31、T33～T36 | P4 Test T13 | 部分：协议 1.0 门禁与客户端终态已回归；Android 兼容验收待做 |
-| NEW-XP-008 | 状态同步 | P1 | P4 T31、T33～T36 | P4 Test T13 | 部分：消息状态/补取已回归；撤回/删除事件同步未实现 |
+| NEW-XP-008 | 状态同步 | P1 | P4 T31、T33～T36 | P4 Test T13 | 私聊和群聊已支持撤回和个人删除补取，见[本地复测](../testing/sync-client-20261214.md)。跨原生客户端待测 |
 
 ## CLD — 云端与运维（18 条）
 
@@ -96,7 +96,7 @@
 | NEW-REL-007 | 遗漏消息补取 | P0 | P4 T20、T26、T34 | P4 Test T19、T13 | 部分。新增消息补取已有实现，Android 实测待补 |
 | NEW-REL-008 | 消息排序 | P0 | P4 T35 | P4 Test T13 | 历史/实时/晚 ACK 排序已回归 #162/#147；Android 专项待做 |
 | NEW-REL-009 | 状态最终一致 | P1 | P4 T31、T33～T36 | P4 Test T13 | 部分：ACK/回执单调与新增消息补取；变更事件同步未实现 |
-| NEW-REL-010 | 重启恢复 | P0 | P4 T13、T34 | P4 Test T23 | 部分：服务持久消息/增量可恢复；内存待发箱不保证进程重启恢复 |
+| NEW-REL-010 | 重启恢复 | P0 | P4 T13、T34 | P4 Test T23 | 已验证同一登录会话内页面重载后密文补发。进程强杀及设备重启待测 |
 | NEW-REL-011 | 明确故障反馈 | P0 | P4 T33（另涉 T20、T26、T34） | P4 Test T13、T19 | Web/Windows 已有故障徽标/横幅/失败反馈；Android 待验收 |
 
 ## DEV — 设备与 E2EE 边界（9 条）

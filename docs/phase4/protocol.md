@@ -129,13 +129,13 @@ HTTP 普通群消息和群转发为认证信封回推发件人副本。群附件
 ### 6.1 持久事件模型
 
 - `Conversation.sync_sequence`：会话内单调致密序号，在发送事务内（持会话行锁时）分配——并发不会产生重复或空洞。
-- `ConversationEvent(conversation, sequence, kind, message_type, message_id, created_at)`：唯一约束 `(conversation, sequence)`，只存引用与元数据。**P0 范围**：仅 message 创建事件（文本/文件/转发，全部经统一服务层埋点）；撤回/删除/成员变更事件属 P1，实现前不得宣传。
+- `ConversationEvent` 以 `(conversation, sequence)` 唯一标识一次变更。事件记录类型、消息编号和时间。迁移 `chat.0025` 后，除新增消息外，还记录撤回和个人删除。个人删除通过 `target_user` 指向操作账号。成员变更仍未纳入。
 
 ### 6.2 补取接口
 
 ```
 GET /api/conversations/{id}/sync/?cursor=&limit=100
-→ 200 {items: [{sequence, kind, created_at, message: <viewer投影>}],
+→ 200 {items: [<event>],
        next_cursor, has_more, high_water}
 ```
 
@@ -143,9 +143,19 @@ GET /api/conversations/{id}/sync/?cursor=&limit=100
 - **空 cursor**：快照新 high_water，从 sequence 0 起全量补取（首次进入会话用）。
 - **游标语义**：`next_cursor` **恒返回**——walk 未完成时指向下一页（快照冻结，范围不含 high_water 之后的新事件）；walk 完成时绑定 high_water 并**释放快照**（`hw=null`），客户端下一次携带该游标即只取增量。客户端必须持久化 `next_cursor`（按服务 Origin + user + conversation 隔离），分页失败从上一游标重试，不得先存 high_water。
 - 游标为 HMAC-SHA256 签名（绑定会话+用户，T34 P0；设备绑定 P1），TTL 7 天——过期返回 **410 `sync_cursor_expired`**（客户端重新快照），篡改/跨会话复用返回 **400 `sync_cursor_invalid`**。
-- 读取时重做当前权限投影，与历史端点**完全同源**（复用同一批可见性 helper）：成员资格、群聊 pre-join 过滤（新成员拿不到加入前事件——与 E2EE 密钥边界一致）、逐 viewer 密文投影（sender_copy 语义与实时推送一致）、**cleared_at / 自动删除截断 / 个人删除排除 / 私聊拉黑 403**（复验整改：游标不能扩大任何可见性）。撤回/删除的状态变更**事件**仍属 P1。
+- 读取时重做当前权限投影，与历史端点**完全同源**（复用同一批可见性 helper）：成员资格、群聊 pre-join 过滤（新成员拿不到加入前事件——与 E2EE 密钥边界一致）、逐 viewer 密文投影（sender_copy 语义与实时推送一致）、**cleared_at / 自动删除截断 / 个人删除排除 / 私聊拉黑 403**（复验整改：游标不能扩大任何可见性）。
 
-### 6.3 边界（P0 如实声明）
+每个事件包含 `sequence`、`kind` 和 `created_at`，附加字段如下。
+
+| kind | 附加字段 | 接收范围 |
+| --- | --- | --- |
+| message | `message` 为当前用户可见的消息 | 按历史接口的可见性过滤 |
+| recalled | `mutation` 含 conversation_id、message_id、sender_id、recalled_at | 仍能看到该消息的用户 |
+| deleted | `mutation` 含 conversation_id、message_id | 仅操作账号 |
+
+过滤后即使本页为空，也要按 `has_more` 继续。浏览器每个标签页分别在 sessionStorage 保存游标。若某条消息无法解密，继续处理后续变更，保留失败页之前的游标以便重试。
+
+### 6.3 边界
 
 - **不回填历史**：事件日志自部署起累积；部署前的旧历史仍走分页接口（其排序已加 `(created_at, id)` 稳定 tiebreaker，T35）。
 - 客户端仍以实时推送为主通道，sync 用于断线补取与对账；`group_send` 成功不代表持久送达（见 technical-design §1）。
@@ -162,6 +172,7 @@ GET /api/conversations/{id}/sync/?cursor=&limit=100
 | 创建/导入/迁移后的待导出 JWK | 账户键控 sessionStorage；桌面经 safeStorage/DPAPI 加密 | 桌面桥不可用不写新明文并失效旧 pending；Web 回退明文、tab 作用域警告 |
 | 公开密钥记录与对端公钥缓存 | localStorage，仅公开材料/版本 | 不得把缓存命中当身份验证或绕过密钥变化信任规则 |
 | 聊天草稿、全部 Assistant 历史 | 桌面：内存缓存 + safeStorage 密文 localStorage | Web 回退明文；桌面无桥新写入仅内存；迁移失败保留旧记录 |
+| 待确认文本 | localStorage 保存加密传输包和重试信息，按账号和登录会话隔离 | 确认或明确拒绝后清理。24 小时后停止重发，重新扫描时清理过期记录。存储不可用时仅保留内存副本 |
 | 登录会话 | HttpOnly Session Cookie，生产 Secure/SameSite | Cookie/会话不是 E2EE 私钥；不得输出到日志 |
 | 服务器日志 | journald/Nginx，按 Runbook 脱敏约束 | 不记录 Cookie、请求正文、密文载荷和完整凭据；专项审计仍需证据 |
 

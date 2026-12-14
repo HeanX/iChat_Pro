@@ -38,6 +38,7 @@
   let setupBackups = [];
   let pendingVaultUpdate;
   let vaultUpdatePaused = false;
+  let compatSyncInFlight;
 
   const localizedErrors = new Set([
     'invalid_pin_format', 'weak_pin', 'invalid_recovery_key', 'invalid_vault_proof', 'pin_locked', 'pin_frozen',
@@ -110,6 +111,40 @@
     return device.device_name || t('device_fallback', device.device_id.slice(-8));
   }
 
+  function updateCompatStatus() {
+    const el = find('[data-vault-compat-status]');
+    if (!el || typeof client.compatSyncStatus !== 'function') return;
+    const info = client.compatSyncStatus();
+    if (!info.activeKeyVersion) {
+      el.textContent = '';
+      return;
+    }
+    el.textContent = info.hasActiveRoamingKey
+      ? t('compat_synced', info.activeKeyVersion)
+      : t('compat_unsynced', info.activeKeyVersion);
+  }
+
+  function syncRoamingCompat() {
+    if (signingOut || client.state !== 'unlocked' || typeof client.ensureRoamingCompatKey !== 'function') {
+      return Promise.resolve(null);
+    }
+    if (client.compatSyncStatus?.().hasActiveRoamingKey) return Promise.resolve(null);
+    if (compatSyncInFlight) return compatSyncInFlight;
+    compatSyncInFlight = client.ensureRoamingCompatKey().then(result => {
+      updateCompatStatus();
+      if (result?.rotated) {
+        window.dispatchEvent(new CustomEvent('ichat:vault-compat-synced', { detail: result }));
+      }
+      return result;
+    }).catch(error => {
+      console.warn('[KeyVaultUI] Auto-sync roaming compatibility key failed:', error);
+      return null;
+    }).finally(() => {
+      compatSyncInFlight = undefined;
+    });
+    return compatSyncInFlight;
+  }
+
   async function manage(message) {
     await client.status();
     const devices = await client.listDevices();
@@ -137,6 +172,7 @@
     const hasPin = client.enabledSlots.includes(vault.PIN);
     button('pin-change').hidden = button('pin-disable').hidden = !hasPin;
     button('pin-enable').hidden = hasPin;
+    updateCompatStatus();
     view('manage', message);
   }
 
@@ -175,6 +211,7 @@
       ready = undefined;
       waitForUnlock = undefined;
       window.dispatchEvent(new Event(client.state === 'unlocked' ? 'ichat:vault-unlocked' : 'ichat:vault-ready'));
+      if (client.state === 'unlocked') void syncRoamingCompat();
     }
   }
 
@@ -362,6 +399,14 @@
     'pin-change': () => pinSettings(false),
     'pin-enable': () => pinSettings(false),
     'pin-disable': () => pinSettings(true),
+    'rotate-compat': async () => {
+      if (!window.confirm(t('rotate_compat_confirm'))) return;
+      const rotated = await client.rotateCompatKey();
+      window.dispatchEvent(new CustomEvent('ichat:vault-compat-synced', {
+        detail: { rotated: true, activeKeyVersion: rotated?.key_version }
+      }));
+      await manage(t('rotate_done'));
+    },
     tier1: async () => {
       if (!window.confirm(t('tier1_confirm', deviceLabel(selectedDevice)))) return;
       await client.revokeDevice(selectedDevice.device_id);
@@ -641,6 +686,7 @@
 
   startConnection().then(() => {
     if (blocked() && !panel.open) void action(openState);
+    if (client.state === 'unlocked') void syncRoamingCompat();
     window.dispatchEvent(new Event('ichat:vault-ready'));
   }).catch(error => {
     if (error.code === 'device_revoked') void vault.onDeviceRevoked();

@@ -472,6 +472,8 @@
     #device = null;
     #operation = null;
     #pairing = null;
+    #activeCompatVersion = null;
+    #hasActiveRoamingCompat = false;
 
     constructor(uid, store = root.iChatKeyManager, transport = request) {
       this.uid = String(uid);
@@ -556,6 +558,8 @@
     #clearMemory() {
       if (this.#vmk) this.#vmk.fill(0);
       this.#vmk = this.#vault = this.#epoch = this.#version = null;
+      this.#activeCompatVersion = null;
+      this.#hasActiveRoamingCompat = false;
     }
 
     async #setOpen(vmk, envelope, vault) {
@@ -567,15 +571,28 @@
           entry.key_fingerprint === key.key_fingerprint);
         if (match) roaming[key.key_version] = { ...match, key_version: key.key_version };
       }
-      await this.store.installCompatibility(this.uid, history.find(key => key.is_active), roaming);
+      const active = history.find(key => key.is_active) || null;
+      await this.store.installCompatibility(this.uid, active, roaming);
       this.#clearMemory();
       requireValue(!this.#revoked, 'device_revoked');
       this.#vmk = vmk.slice();
       this.#vault = { ...vault, legacy_identity_keys: roaming };
       this.#epoch = envelope.vmk_epoch;
       this.#version = envelope.vault_version;
+      this.#activeCompatVersion = active?.key_version ?? null;
+      this.#hasActiveRoamingCompat = !!(active && roaming[active.key_version]?.private_key);
       this.state = 'unlocked';
       return this.state;
+    }
+
+    compatSyncStatus() {
+      return {
+        activeKeyVersion: this.#activeCompatVersion,
+        hasActiveRoamingKey: this.#hasActiveRoamingCompat,
+        roamingVersions: this.#vault
+          ? Object.keys(this.#vault.legacy_identity_keys || {}).map(Number).filter(Boolean).sort((a, b) => a - b)
+          : []
+      };
     }
 
     async #attach(device, forceLocked = false) {
@@ -942,7 +959,7 @@
       });
     }
 
-    initialize(recovery, pin = null, backups = []) {
+    initialize(recovery, pin = null, backups = [], { keepLocalOnlyCompat = false } = {}) {
       return this.run(async () => {
         decodeRecovery(recovery).fill(0);
         if (pin !== null) validatePin(pin);
@@ -951,7 +968,7 @@
         const history = await this.history();
         const migration = await this.store.migrateCompatibility(this.uid, history);
         Object.assign(migration.roaming, this.#matchBackups(backups, history));
-        return this.#installRoot(status, history, recovery, pin, migration);
+        return this.#installRoot(status, history, recovery, pin, migration, null, { keepLocalOnlyCompat });
       });
     }
 
@@ -988,7 +1005,7 @@
         key_version: Math.max(0, ...history.map(key => key.key_version)) + 1 };
     }
 
-    async #installRoot(status, history, recovery, pin, migration, password = null) {
+    async #installRoot(status, history, recovery, pin, migration, password = null, { keepLocalOnlyCompat = false } = {}) {
       const reset = password !== null;
       const versions = status.next_versions || { msk: 1, ssk: 1, usk: 1, backup: 1 };
       const rootVersion = reset ? status.root_version + 1 : 1;
@@ -1009,9 +1026,13 @@
           this.#subordinate('usk', master, masterKey, versions.usk)
         ]);
         const backup = await this.#backup(ssk, versions.backup);
-        const compat = migration?.active || (reset
-          ? { ...await this.store.generateCompatibility(this.uid), key_version: versions.compat }
-          : await this.#newCompatibility(history));
+        const activeMigrated = migration?.active || null;
+        const activeHasRoaming = !!(activeMigrated && migration?.roaming?.[activeMigrated.key_version]?.private_key);
+        const compat = (!reset && activeMigrated && (activeHasRoaming || keepLocalOnlyCompat))
+          ? activeMigrated
+          : (reset
+            ? { ...await this.store.generateCompatibility(this.uid), key_version: versions.compat }
+            : await this.#newCompatibility(history));
         const legacy = migration?.roaming || {};
         if (compat.private_key) legacy[compat.key_version] = compat;
         const vault = { master, ssk, usk, backup_keys: { [backup.backup_epoch]: backup },
@@ -1512,26 +1533,52 @@
       });
     }
 
+    async #rotateCompatKeyUnlocked(imported = {}) {
+      await this.#refresh();
+      const history = await this.history();
+      const version = Math.max(0, ...history.map(key => key.key_version)) + 1;
+      const record = { ...await this.store.generateCompatibility(this.uid), key_version: version };
+      const vault = { ...this.#vault, legacy_identity_keys: { ...this.#vault.legacy_identity_keys, ...imported, [version]: record } };
+      const envelope = await sealVault(this.uid, this.#vmk, vault, this.#epoch, this.#version + 1);
+      const result = await this.request('vault/rotate-compat-key/', {
+        expected_vault_version: this.#version, vault: await this.#withCompatSync(envelope, vault, record),
+        compat_key: this.#publicKey(record)
+      });
+      requireValue(result.key.key_version === version && result.vault_version === envelope.vault_version);
+      const vmk = this.#vmk.slice();
+      try {
+        await this.#setOpen(vmk, envelope, vault);
+      } finally {
+        vmk.fill(0);
+      }
+      return result.key;
+    }
+
     rotateCompatKey(imported = {}) {
+      return this.run(() => this.#rotateCompatKeyUnlocked(imported));
+    }
+
+    ensureRoamingCompatKey() {
       return this.run(async () => {
-        await this.#refresh();
-        const history = await this.history();
-        const version = Math.max(0, ...history.map(key => key.key_version)) + 1;
-        const record = { ...await this.store.generateCompatibility(this.uid), key_version: version };
-        const vault = { ...this.#vault, legacy_identity_keys: { ...this.#vault.legacy_identity_keys, ...imported, [version]: record } };
-        const envelope = await sealVault(this.uid, this.#vmk, vault, this.#epoch, this.#version + 1);
-        const result = await this.request('vault/rotate-compat-key/', {
-          expected_vault_version: this.#version, vault: await this.#withCompatSync(envelope, vault, record),
-          compat_key: this.#publicKey(record)
-        });
-        requireValue(result.key.key_version === version && result.vault_version === envelope.vault_version);
-        const vmk = this.#vmk.slice();
-        try {
-          await this.#setOpen(vmk, envelope, vault);
-        } finally {
-          vmk.fill(0);
+        this.#requireUnlocked();
+        if (this.#hasActiveRoamingCompat) {
+          return { rotated: false, activeKeyVersion: this.#activeCompatVersion };
         }
-        return result.key;
+        await this.#refresh();
+        if (this.#hasActiveRoamingCompat) {
+          return { rotated: false, activeKeyVersion: this.#activeCompatVersion };
+        }
+        try {
+          const key = await this.#rotateCompatKeyUnlocked();
+          return { rotated: true, activeKeyVersion: key.key_version };
+        } catch (error) {
+          if (error.code !== 'vault_version_conflict') throw error;
+          await this.#refresh();
+          if (this.#hasActiveRoamingCompat) {
+            return { rotated: false, activeKeyVersion: this.#activeCompatVersion };
+          }
+          throw error;
+        }
       });
     }
 

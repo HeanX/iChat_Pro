@@ -246,8 +246,14 @@ function serviceFixture(initialKeys = []) {
       assert(!installed);
       installed = structuredClone(data);
       installed.pinVersion = data.slots[PIN]?.slot_version || 0;
-      const compat = { ...data.compat_key, user_id: uid, key_version: 1, is_active: true };
-      keys = [compat];
+      const existing = keys.find(key => key.is_active);
+      if (!existing || existing.identity_public_key !== data.compat_key.identity_public_key) {
+        const version = Math.max(0, ...keys.map(key => key.key_version)) + 1;
+        keys = [
+          ...keys.map(key => ({ ...key, is_active: false })),
+          { ...data.compat_key, user_id: uid, key_version: version, is_active: true }
+        ];
+      }
       const device = await register(publicDevice(data.device), data.device);
       s.device = device.device_id;
       return response(device);
@@ -818,7 +824,7 @@ test('Path B import attaches a current SSK confirmation to the exact AES-GCM Vau
   const server = serviceFixture([{ ...published, user_id: uid, key_version: 1, is_active: true }]);
   const client = server.client('path-b');
   await client.connect();
-  await client.initialize(recovery);
+  await client.initialize(recovery, null, [], { keepLocalOnlyCompat: true });
   assert.equal(server.installed.vault.compat_key_sync, undefined);
   let written;
   server.intercept(async (_, path, data) => {
@@ -848,4 +854,67 @@ test('Path B import attaches a current SSK confirmation to the exact AES-GCM Vau
   } finally {
     keys.clear();
   }
+});
+
+test('initialize automatically creates a roaming compatibility key when local v1 is non-extractable', async () => {
+  const legacyV1 = await KM.generateCompatibility(uid);
+  const { private_key: _dropPriv, public_key: _dropPub, ...published } = legacyV1;
+  const server = serviceFixture([{ ...published, user_id: uid, key_version: 1, is_active: true }]);
+  const primary = server.client('primary-legacy');
+  await primary.connect();
+  await primary.initialize(recovery);
+  assert.ok(server.installed.vault.compat_key_sync);
+  assert.equal(server.installed.compat_key.identity_public_key !== published.identity_public_key, true);
+  assert.deepEqual(primary.compatSyncStatus(), {
+    activeKeyVersion: 2,
+    hasActiveRoamingKey: true,
+    roamingVersions: [2]
+  });
+
+  const android = server.client('android-new');
+  await android.connect();
+  await android.unlock(RECOVERY, recovery);
+  assert.deepEqual(android.compatSyncStatus(), {
+    activeKeyVersion: 2,
+    hasActiveRoamingKey: true,
+    roamingVersions: [2]
+  });
+  const { active, roaming } = android.store.slots.get('roaming');
+  assert.equal(active.key_version, 2);
+  assert(roaming[2]?.private_key?.d);
+});
+
+test('ensureRoamingCompatKey auto-heals existing vaults missing the active v1 compatibility key', async () => {
+  const legacyV1 = await KM.generateCompatibility(uid);
+  const { private_key: _dropPriv, public_key: _dropPub, ...published } = legacyV1;
+  const server = serviceFixture([{ ...published, user_id: uid, key_version: 1, is_active: true }]);
+  const primary = server.client('existing-vault-owner');
+  await primary.connect();
+  await primary.initialize(recovery, null, [], { keepLocalOnlyCompat: true });
+  assert.equal(primary.compatSyncStatus().hasActiveRoamingKey, false);
+
+  const android = server.client('android-unlocked');
+  await android.connect();
+  await android.unlock(RECOVERY, recovery);
+  assert.deepEqual(android.compatSyncStatus(), {
+    activeKeyVersion: 1,
+    hasActiveRoamingKey: false,
+    roamingVersions: []
+  });
+
+  const healed = await android.ensureRoamingCompatKey();
+  assert.deepEqual(healed, { rotated: true, activeKeyVersion: 2 });
+  assert.equal(android.compatSyncStatus().hasActiveRoamingKey, true);
+  assert.equal(android.compatSyncStatus().activeKeyVersion, 2);
+
+  // Idempotent on second call
+  const noop = await android.ensureRoamingCompatKey();
+  assert.deepEqual(noop, { rotated: false, activeKeyVersion: 2 });
+
+  // Primary device catches up to v2 via refresh without rotating again
+  const primaryCheck = await primary.ensureRoamingCompatKey();
+  assert.deepEqual(primaryCheck, { rotated: false, activeKeyVersion: 2 });
+  assert.equal(primary.compatSyncStatus().hasActiveRoamingKey, true);
+  assert.equal(primary.store.slots.get('roaming').active.key_version, 2);
+  assert(primary.store.slots.get('roaming').roaming[2]?.private_key?.d);
 });

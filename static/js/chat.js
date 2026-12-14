@@ -2039,6 +2039,17 @@ function connectWebSocket() {
   for (const event of ['ichat:vault-ready', 'ichat:vault-unlocked', 'ichat:vault-locked']) {
     window.addEventListener(event, requestBinding);
   }
+  window.addEventListener('ichat:vault-compat-synced', event => {
+    clearE2EEKeyError();
+    void retryCurrentVaultFailures({ legacyOnly: true });
+    if (event.detail?.rotated && event.detail?.activeKeyVersion) {
+      window.showToast?.(vaultText(
+        'compat_auto_rotated',
+        'Roaming compatibility key v%d synced across your devices.',
+        event.detail.activeKeyVersion
+      ));
+    }
+  });
   if (window.iChatKeyVault) {
     window.iChatKeyVault.stopChat = () => {
       window.iChatKeyVault.cancelVaultUpdate?.();
@@ -2200,6 +2211,7 @@ function handleVaultUpdate(payload) {
   window.iChatKeyVault?.queueVaultUpdate?.(refresh => {
     vaultUpdateQueue = vaultUpdateQueue.then(async () => {
       if (!await refresh()) return;
+      if (typeof clearE2EEKeyError === 'function') clearE2EEKeyError();
       if (payload.compat_rollback) window.showE2EECompatibilityNotice?.(activeChatId, true);
       await retryCurrentVaultFailures();
       const conv = conversationsById[activeChatId];

@@ -190,8 +190,8 @@ def public_certificate(certificate, master=None):
 
 
 def mark_sync_login(request, user):
-    # Only actual password sign-in, registration or QR approval can start enrollment.
-    request.session['sync_login'] = [user.pk, int(timezone.now().timestamp())]
+    # Only a QR login approved on another device can auto-enroll.
+    request.session['sync_login'] = [user.pk, int(timezone.now().timestamp()), 'qr']
 
 
 def bind(request, device, unlocked):

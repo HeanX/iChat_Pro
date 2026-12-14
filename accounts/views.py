@@ -33,7 +33,7 @@ from chat.models import Conversation, ConversationMember as ChatMember
 from chat.services.messaging import check_locked_actor
 
 from .e2ee_access import REVOKED, error_response, logout_scope, request_session, session_access
-from .e2ee_vault import end_device_session, mark_sync_login, revocation_scope
+from .e2ee_vault import end_device_session, revocation_scope
 from .email_auth import INVALID_CODE, REGISTRATION, consume_email_code
 from .forms import ProfileForm, RegistrationForm
 from .models import (
@@ -250,7 +250,7 @@ def register_view(request):
                 form.add_error(None, '账号信息已被占用，请检查后重试。')
             if user is not None:
                 login(request, user)
-                mark_sync_login(request, user)
+                request.session.pop('sync_login', None)
                 messages.success(
                     request,
                     'Registration successful! Welcome to iChat Pro.',
@@ -304,7 +304,7 @@ def login_view(request):
 
             if user is not None:
                 login(request, user)
-                mark_sync_login(request, user)
+                request.session.pop('sync_login', None)
                 messages.success(
                     request,
                     f'Welcome back, {user.get_short_name() or username}!',

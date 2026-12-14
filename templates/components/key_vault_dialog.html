@@ -1,5 +1,6 @@
 {% load static %}
-<link rel="stylesheet" href="{% static 'css/key-vault.css' %}?v=20261214-preview">
+<link rel="stylesheet" href="{% static 'css/key-vault.css' %}?v=20261214-bind2">
+<link rel="stylesheet" href="{% static 'css/auth.css' %}?v=20261203-auth-v8">
 <dialog id="key-vault-dialog" class="key-vault-dialog" aria-labelledby="key-vault-title"
         data-online-sync="{{ e2ee_online_sync|yesno:'true,false' }}"
         data-mandatory="{{ e2ee_vault_setup_required|yesno:'true,false' }}"
@@ -47,20 +48,22 @@
 
   <form data-vault-view="unlock" hidden>
     <button type="button" data-vault-action="online" hidden data-i18n="vault_online_retry">Retry automatic sync</button>
-    <p data-i18n="vault_unlock_intro">Unlock your encryption keys on this device.</p>
-    <button type="button" data-vault-action="pair-start" data-i18n="vault_pair_online">Pair with an online device</button>
-    <label><span data-i18n="vault_unlock_method">Unlock credential</span>
+    <h3 class="auth-section-title" data-i18n="vault_backup_title"></h3>
+    <label data-bind-method><span data-i18n="vault_unlock_method">Unlock credential</span>
       <select name="credential_type">
         <option value="passphrase_pin" data-i18n="vault_pin">8-digit sync PIN</option>
         <option value="recovery_key" data-i18n="vault_recovery">Recovery key</option>
       </select>
     </label>
-    <label><span data-i18n="vault_credential">Selected credential</span>
+    <label><span data-bind-credential></span>
       <input name="credential" type="password" autocomplete="off" required>
     </label>
     <p data-vault-pin-status role="status"></p>
-    <button type="submit" data-vault-primary data-i18n="vault_unlock_device">Unlock this device</button>
-    <button type="button" data-vault-action="root-warning" data-vault-danger data-i18n="vault_no_credentials">I have no device or credentials</button>
+    <button type="submit" class="auth-submit" data-i18n="vault_unlock_device">Unlock this device</button>
+    <div class="auth-card-footer is-centered">
+      <button type="button" data-vault-action="pair-start" data-i18n="vault_pair_online"></button>
+      <button type="button" data-vault-action="root-warning" data-i18n="vault_no_credentials">I have no device or credentials</button>
+    </div>
   </form>
 
   <form data-vault-view="manage" hidden>
@@ -80,14 +83,54 @@
     </details>
   </form>
 
+  <section data-vault-view="pair-error" hidden>
+    <button type="button" class="auth-submit" data-vault-action="bind-retry" data-i18n="vault_bind_retry"></button>
+    <button type="button" data-vault-action="recover-retry" data-i18n="vault_use_backup"></button>
+  </section>
+
   <section data-vault-view="pair" hidden>
-    <output data-vault-sas-digits class="vault-sas vault-secret" aria-live="polite"></output>
-    <label data-vault-code-entry hidden>
-      <span data-i18n="vault_pair_id_entry">Enter the six digits shown on the new device</span>
-      <input data-vault-code type="text" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="off">
-    </label>
-    <button type="button" data-vault-action="pair-match" data-vault-primary data-i18n="vault_pair_match" disabled>Confirm and sync</button>
-    <button type="button" data-vault-action="pair-cancel" data-i18n="vault_pair_cancel">Cancel pairing</button>
+    <div data-bind-provider hidden>
+      <h3 class="auth-section-title" data-i18n="vault_send_title"></h3>
+      <p class="auth-section-sub" data-i18n="vault_pair_compare"></p>
+      <div class="login-qr-frame">
+        <div class="login-qr-card"><canvas data-bind-qr></canvas></div>
+      </div>
+      <div class="login-qr-code-badge">
+        <span data-i18n="vault_code_label"></span>
+        <strong data-vault-sas-digits aria-live="polite"></strong>
+      </div>
+      <div class="bind-timer"><i data-lucide="clock-3"></i><span data-bind-time></span></div>
+    </div>
+    <div data-vault-code-entry hidden>
+      <h3 class="auth-section-title" data-i18n="vault_receive_title"></h3>
+      <p class="auth-section-sub" data-i18n="vault_pair_share"></p>
+      <div class="auth-tabs">
+        <button type="button" class="auth-tab" data-vault-action="digits" aria-pressed="true">
+          <i data-lucide="key-round"></i><span data-i18n="vault_code_label"></span>
+        </button>
+        <button type="button" class="auth-tab" data-vault-action="scan" aria-pressed="false">
+          <i data-lucide="qr-code"></i><span data-i18n="vault_scan"></span>
+        </button>
+      </div>
+      <div data-bind-keypad>
+        <label class="bind-input">
+          <span class="bind-sr" data-i18n="vault_pair_id_entry"></span>
+          <span class="bind-cells" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b><b></b></span>
+          <input data-vault-code type="text" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="off">
+        </label>
+        <button type="button" class="auth-submit" data-vault-action="pair-match" disabled>
+          <span data-i18n="vault_pair_match"></span><i data-lucide="arrow-right"></i>
+        </button>
+      </div>
+      <div data-bind-scanner hidden>
+        <div class="bind-lens"><i data-lucide="scan-line"></i><video data-bind-camera muted playsinline hidden></video></div>
+        <p class="auth-section-sub" data-i18n="vault_camera_hint"></p>
+      </div>
+      <div class="auth-card-footer is-centered">
+        <button type="button" data-vault-action="recover" data-i18n="vault_use_backup"></button>
+      </div>
+    </div>
+    <button type="button" data-vault-action="pair-cancel"><i data-lucide="x"></i><span class="bind-sr" data-i18n="vault_pair_cancel"></span></button>
   </section>
 
   <form data-vault-view="pin" hidden>
@@ -167,6 +210,6 @@
     <a href="{% url 'logout' %}?mode=switch" data-key-vault-logout="switch" data-i18n="vault_switch">Switch account</a>
     <a href="{% url 'logout' %}?mode=normal" data-key-vault-logout="normal" data-i18n="menu_logout">Sign out</a>
     <button type="button" data-vault-action="public-clear" data-vault-danger data-i18n="vault_public_clear">Clear keys from this public computer</button>
-    <button type="button" data-vault-action="close" data-i18n="vault_close">Close</button>
+    <button type="button" data-vault-action="close"><i data-lucide="x"></i><span data-i18n="vault_close">Close</span></button>
   </footer>
 </dialog>

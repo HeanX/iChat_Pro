@@ -10,6 +10,7 @@ from urllib.parse import urlencode, urlsplit
 import qrcode
 from django.conf import settings
 from django.contrib.auth import login
+from django.core.cache import cache
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -19,7 +20,8 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
 
 from .e2ee_vault import mark_sync_login
-from .models import QRLoginChallenge
+from .e2ee_access import ACTIVE, session_access
+from .models import QRLoginChallenge, UserDeviceSession
 from .views import _safe_next_url
 
 
@@ -124,6 +126,10 @@ def confirm(request, token):
         approved_user=request.user,
         approved_auth_hash=request.user.get_session_auth_hash(),
     )
+    if approved:
+        access = session_access(request.user.pk, request.session.session_key)
+        if access.binding == ACTIVE:
+            cache.set('qr-sync:' + _digest(token), access.device_session.pk, QR_LIFETIME_SECONDS)
     if approved or challenge.filter(approved_user=request.user).exists():
         return render(request, 'pages/qr_login_confirm.html', {'state': 'approved'})
     return render(request, 'pages/qr_login_confirm.html', {'state': 'expired'}, status=410)
@@ -163,6 +169,14 @@ def status(request):
         return _expired_response()
 
     login(request, account)
-    mark_sync_login(request, account)
+    # A signed-in but locked scanner authorizes login only. A cache miss
+    # falls back to explicit pairing, with no impact on the login itself.
+    approval_key = 'qr-sync:' + challenge.token_digest
+    binding = cache.get(approval_key)
+    cache.delete(approval_key)
+    if binding and UserDeviceSession.objects.filter(
+        pk=binding, device__user=account, is_vmk_unlocked=True, device__is_revoked=False,
+    ).exists():
+        mark_sync_login(request, account)
     request.session.set_expiry(None if request.POST.get('remember_me') == '1' else 0)
     return _authenticated_response(request)

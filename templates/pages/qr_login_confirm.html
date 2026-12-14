@@ -21,7 +21,7 @@
     <p class="qr-confirmation-code" id="qr-confirmation-code">{{ code }}</p>
     <p class="auth-section-sub">请确认这是你正在使用的登录页，且两端显示的核对码一致。</p>
     {% if e2ee_online_sync %}
-      <p class="auth-section-sub">确认后，新设备会自动同步聊天密钥，可读取已同步的历史消息。</p>
+      <p class="auth-section-sub">如果此设备已解锁聊天密钥，确认后新设备将自动同步密钥并能读取历史消息。</p>
     {% endif %}
     <form method="post" class="qr-confirmation-actions">
       {% csrf_token %}
@@ -34,7 +34,7 @@
     </div>
     <h1 class="auth-section-title" id="qr-confirmation-title">已确认登录</h1>
     {% if e2ee_online_sync %}
-      <p class="auth-section-sub">正在返回聊天，请保持此设备在线以同步密钥。</p>
+      <p class="auth-section-sub">正在返回聊天，请保持此设备在线。如果新设备提示绑定，请在密钥管理中选择「连接新设备」。</p>
     {% else %}
       <p class="auth-section-sub">请返回刚才的设备，登录页将自动进入聊天界面。</p>
     {% endif %}

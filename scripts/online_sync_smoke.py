@@ -42,28 +42,45 @@ def exercise(url, password):
                 assert not page.locator("#chat-input-textarea").is_visible()
                 assert "before-join" not in page.locator("body").inner_text()
                 print("Keyless chat preview OK")
-            if manual:
-                page.click('#sidebar-chat-view [data-key-restore]')
-                page.click('[data-vault-action=pair-start]')
-                page.wait_for_selector('[data-vault-view=pair]')
-                manual.goto(url, wait_until="domcontentloaded")
-                manual.wait_for_function("!!window.iChatKeyVault?.current()")
-                manual.evaluate("document.querySelector('[data-open-key-vault]').click()")
-                manual.click('[data-vault-view=manage] button[type=submit]')
-                digits = page.locator('[data-vault-sas-digits]:visible').inner_text()
+            if manual or resume:
+                provider = manual or resume
+                if resume:
+                    page.evaluate("selectChat(1)")
+                    page.wait_for_selector(".key-sync-placeholder")
+                provider.goto(url, wait_until="domcontentloaded")
+                provider.wait_for_function("!!window.iChatKeyVault?.current()")
+                provider.evaluate("document.querySelector('[data-open-key-vault]').click()")
+                provider.click('[data-vault-view=manage] button[type=submit]')
+                digits = provider.locator('[data-vault-sas-digits]:visible').inner_text()
                 assert len(digits) == 6 and digits.isdigit()
-                manual.fill('[data-vault-code]', digits)
-                manual.click('[data-vault-action=pair-match]')
+                page.click('#sidebar-chat-view [data-key-restore]')
+                page.wait_for_selector('[data-vault-code]:visible')
+                assert not page.locator('[data-vault-view=unlock]').is_visible()
+                if resume:
+                    # Feed the real generated QR image as a synthetic camera stream.
+                    image = provider.evaluate("document.querySelector('[data-bind-qr]').toDataURL()")
+                    page.evaluate("""async src => {
+                        const img = new Image();
+                        img.src = src;
+                        await img.decode();
+                        navigator.mediaDevices.getUserMedia = async () => {
+                            const c = document.createElement('canvas');
+                            c.width = c.height = img.width;
+                            const stream = c.captureStream(10);
+                            c.getContext('2d').drawImage(img, 0, 0);
+                            return stream;
+                        };
+                    }""", image)
+                    page.click('[data-vault-action=scan]')
+                else:
+                    page.fill('[data-vault-code]', digits)
+                    page.click('[data-vault-action=pair-match]')
             if recover:
                 page.click('#sidebar-chat-view [data-key-restore]')
+                page.click('[data-vault-action=recover]')
                 page.wait_for_selector('#key-vault-dialog:not([aria-busy]) [data-vault-view=unlock]:visible')
                 page.fill('[data-vault-view=unlock] [name=credential]', recovery[name])
                 page.click('[data-vault-view=unlock] [type=submit]')
-            if resume:
-                page.evaluate("selectChat(1)")
-                page.wait_for_selector(".key-sync-placeholder")
-                page.wait_for_selector('#sidebar-chat-view [data-key-preview]')
-                resume.goto(url + "/", wait_until="domcontentloaded")
             try:
                 page.wait_for_function("!!window.iChatKeyVault?.current()")
                 page.wait_for_function("typeof conversationsById !== 'undefined' && !!conversationsById[1]")
@@ -88,9 +105,9 @@ def exercise(url, password):
         send(peer, "before-join")
         received(a, "before-join")
         print("First contact OK")
-        b = login("syncAlice")
+        b = login("syncAlice", manual=a)
         received(b, "before-join")
-        print("Auto sync and history OK")
+        print("Provider code and history OK")
         send(b, "after-join")
         received(peer, "after-join")
         received(a, "after-join")
@@ -117,7 +134,7 @@ def exercise(url, password):
         b = login("syncAlice", page=b, resume=a)
         assert original_id == b.evaluate("iChatKeyVault.current().messageDevice().device_id")
         received(b, "after-join")
-        print("Same device re-login and late sender OK")
+        print("Same device re-login via camera QR OK")
         a.close()
         b.close()
         fallback = login("syncAlice", recover=True)
@@ -163,7 +180,9 @@ def exercise(url, password):
         clean.fill("[name=password]", password)
         clean.click("#submit-btn")
         clean.wait_for_selector(".key-sync-placeholder")
-        clean.click("#sidebar-chat-view [data-key-restart]")
+        clean.click("#sidebar-chat-view [data-key-restore]")
+        clean.click("[data-vault-action=recover]")
+        clean.click("[data-vault-view=unlock] [data-vault-action=root-warning]")
         clean.click("[data-vault-action=root-confirm]")
         clean.check("[data-vault-view=root] [name=saved]")
         clean.fill("[data-vault-view=root] [name=password]", password)

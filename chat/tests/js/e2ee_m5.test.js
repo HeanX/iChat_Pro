@@ -156,6 +156,7 @@ function uiFixture({ state = 'legacy_v2', mandatory = true, enabled = [PIN, RECO
     constructor(code) { super(code); this.code = code; }
   }
   const window = {
+    crypto: { getRandomValues: array => array.fill(23416) },
     iChatKeyManager: { accountId: () => accountId },
     iChatKeyVault: {
       PIN, RECOVERY, VaultError, managed: () => client.state !== 'legacy_v2', forAccount: () => client,
@@ -265,34 +266,31 @@ test('recovery-only setup sends no PIN and the disabled rollout preserves legacy
   assert.match(f.window.t('vault_recovery_only'), /復旧キーのみ/);
 });
 
-test('manual pairing displays six digits only on the new device, preserving leading zeros', async () => {
+test('only the provider displays the six digits, preserving leading zeros', async () => {
+  const old = uiFixture({ state: 'unlocked' });
+  old.client.advancePairing = async () => 'waiting_for_peer';
+  await old.open();
+  await old.submit('manage');
+  assert.deepEqual(old.calls[0], ['approve']);
+  assert.equal(old.find('[data-vault-sas-digits]').textContent, '023416');
+  assert.equal(old.button('pair-match').hidden, true);
   for (const state of ['attached_locked', 'unbound']) {
     const f = uiFixture({ state, mandatory: false });
     await flush();
-    assert.deepEqual(f.form('unlock').elements.credential_type.options.map(el => el.value), [PIN, RECOVERY]);
     const ready = f.window.iChatKeyVault.beforeChat();
     await f.click('pair-start');
-    assert.equal(f.find('[data-vault-sas-digits]').textContent, '023416');
-    assert.equal(f.button('pair-match').hidden, true);
-    f.window.iChatKeyVault.onPairingUpdated({session_id: 'pair-id'});
+    assert.equal(f.find('[data-vault-sas-digits]').textContent, '');
+    assert.equal(f.button('pair-match').hidden, false);
+    f.find('[data-vault-code]').value = '023416';
+    await f.click('pair-match');
     assert.equal(await ready, 'unlocked');
-  }
-  for (const code of ['023416', '023415']) {
-    const old = uiFixture({ state: 'unlocked' });
-    await old.open();
-    await old.submit('manage');
-    assert.deepEqual(old.calls[0], ['approve']);
-    assert.equal(old.find('[data-vault-sas-digits]').textContent, '');
-    old.find('[data-vault-code]').value = code;
-    await old.click('pair-match');
-    assert.equal(old.calls[1][0], code === '023416' ? 'sas-match' : 'cancel-pairing');
-    assert.equal(old.form('manage').hidden, false);
   }
 });
 
 test('PIN UI renders attempts and both server lock windows, then permits recovery after freeze', async () => {
   const f = uiFixture({ state: 'attached_locked' });
   await flush();
+  f.change('unlock', 'credential_type', PIN);
   const status = f.find('[data-vault-pin-status]');
   assert.match(status.textContent, /10/);
   const { credential } = f.form('unlock').elements;
@@ -306,6 +304,7 @@ test('PIN UI renders attempts and both server lock windows, then permits recover
       locked_until: seconds ? new Date(Date.now() + seconds * 1000).toISOString() : null
     });
     await flush();
+    fresh.change('unlock', 'credential_type', PIN);
     assert.match(fresh.find('[data-vault-pin-status]').textContent, attempts
       ? new RegExp(String(seconds)) : /10 failed attempts/);
     assert.equal(fresh.form('unlock').querySelector('button[type="submit"]').disabled, true);

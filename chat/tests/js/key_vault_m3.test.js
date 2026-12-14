@@ -314,7 +314,7 @@ function serviceFixture(initialKeys = []) {
       const id = 'pair-' + ++sequence;
       const [device_id, device_enc_public_spki, device_sign_public_spki] = fields();
       const start = V.startPayload(id, uid, { device_id, device_enc_public_spki, device_sign_public_spki }, data.pk_new_b64);
-      pairing.set(id, { device: fields(), status: 'started', exchange: { start_payload: start, pk_new_b64: data.pk_new_b64, online: !!data.online } });
+      pairing.set(id, { device: fields(), status: 'started', exchange: { start_payload: start, pk_new_b64: data.pk_new_b64, binding_v1: data.binding_v1, online: !!data.online } });
       return { session_id: id, start_payload: start };
     }
     const pairPath = /^pairing\/([^/]+)\/([^/]+)\/$/.exec(path);
@@ -501,6 +501,30 @@ test('credential unlock never requests root, verifies PoP and provisions indepen
   assert.equal(request.include_root, false);
   const trust = await client.signPeerTrust(9, 'A'.repeat(64));
   assert(await C.verify(server.installed.usk.public_spki, C.payload.trust(uid, 1, 9, 'A'.repeat(64)), trust.signature));
+});
+
+test('binding requires the provider code before delivery, including leading zeros', async () => {
+  for (const code of ['002314', '002315']) {
+    const { server, old } = await readyServer();
+    const fresh = server.client('fresh');
+    await fresh.connect();
+    const sid = await fresh.startPairing(false, true);
+    await old.acceptPairing(sid, false, true);
+    await old.sasDisplay();
+    await fresh.sasDisplay();
+    await old.confirmSas('002314');
+    await assert.rejects(fresh.confirmSas(), { code: 'sas_comparison_required' });
+    await fresh.confirmSas(code);
+    assert.equal(await fresh.advancePairing(), 'waiting_for_peer');
+    if (code === '002314') {
+      assert.equal(await old.advancePairing(), 'delivered');
+      assert.equal(await fresh.advancePairing(), 'unlocked');
+    } else {
+      await assert.rejects(old.advancePairing(), { code: 'pair_wrong' });
+      await old.cancelPairing();
+      assert.notEqual(fresh.state, 'unlocked');
+    }
+  }
 });
 
 test('online enrollment discovers only automatic offers and cannot silently approve manual pairing', async () => {

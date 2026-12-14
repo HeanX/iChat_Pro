@@ -78,3 +78,88 @@
   border-radius: 1.2rem;
   font-size: .8125rem;
 }
+
+.key-vault-dialog input[type="checkbox"] { display: inline-block; width: auto; }
+
+/* Share the login page's auth.css tokens, controls and QR frame. */
+.key-vault-dialog:is([data-screen="pair"], [data-screen="unlock"], [data-screen="pair-error"]) {
+  width: min(408px, calc(100% - 28px));
+  padding: 26px clamp(18px, 5vw, 28px) 20px;
+  background: var(--auth-surface);
+  color: var(--auth-text);
+  border: 1px solid var(--auth-border);
+  border-radius: var(--auth-radius-card);
+  box-shadow: var(--auth-card-shadow);
+}
+.key-vault-dialog::backdrop { background: #0a203b61; backdrop-filter: blur(5px); }
+.key-vault-dialog[data-screen="pair"] :is(footer, h2),
+.key-vault-dialog:is([data-screen="unlock"], [data-screen="pair-error"]) footer :is(a, [data-vault-danger]),
+.key-vault-dialog[data-screen="unlock"] h2, #key-vault-status:empty { display: none; }
+.key-vault-dialog [data-vault-view="pair"] { text-align: center; margin: 0; }
+.key-vault-dialog [data-vault-view="pair"] > * { margin: 0; }
+.key-vault-dialog .auth-section-title { font-size: 21px; font-weight: 700; }
+.key-vault-dialog .auth-section-sub { margin: 8px auto 20px; text-wrap: balance; white-space: pre-line; }
+.key-vault-dialog button.auth-tab { display: inline-flex; border: 0; border-radius: 9px; padding: 0 6px; }
+.key-vault-dialog button.auth-tab[aria-pressed="true"] {
+  background: var(--auth-tab-active-bg); color: var(--auth-text);
+  font-weight: 600; box-shadow: var(--auth-tab-active-shadow);
+}
+.key-vault-dialog button.auth-submit {
+  display: flex; border: 0; border-radius: var(--auth-radius-control); margin-top: 18px;
+}
+.key-vault-dialog button.auth-submit svg { width: 17px; height: 17px; }
+.key-vault-dialog [data-vault-action="recover"], .key-vault-dialog [data-vault-view="unlock"] button:not(.auth-submit) {
+  border: 0; font-size: 13px; color: var(--auth-accent-text); font-weight: 600; padding: 4px;
+}
+.key-vault-dialog [data-vault-view="unlock"] label { font-size: 14px; color: var(--auth-text-label); }
+.key-vault-dialog [data-vault-view="unlock"] :is(select, input) {
+  background: var(--auth-input-bg); border-color: var(--auth-input-border); margin-top: 6px; height: 44px;
+}
+.key-vault-dialog:is([data-screen="unlock"], [data-screen="pair-error"]) footer { margin: 0; padding: 0; border: 0; }
+.key-vault-dialog [data-vault-action="close"] svg { display: none; }
+.key-vault-dialog:is([data-screen="unlock"], [data-screen="pair-error"]) [data-vault-action="close"] svg {
+  display: block; width: 18px; height: 18px;
+}
+.key-vault-dialog[data-screen="unlock"] form[data-vault-view="unlock"] { margin: 0; }
+.key-vault-dialog[data-screen="unlock"] .auth-section-title, .key-vault-dialog[data-screen="pair-error"] { text-align: center; }
+.key-vault-dialog[data-screen="pair-error"] #key-vault-status { font-size: 14px; margin-top: 8px; color: var(--auth-text-muted); }
+.key-vault-dialog button[data-vault-action="recover-retry"] { border: 0; font-size: 13px; color: var(--auth-accent-text); }
+.key-vault-dialog[data-screen="unlock"] button[data-vault-action="root-warning"] { color: var(--auth-text-muted); }
+.key-vault-dialog:is([data-screen="unlock"], [data-screen="pair-error"]) button[data-vault-action="close"]:not([hidden]),
+.key-vault-dialog button[data-vault-action="pair-cancel"] {
+  position: absolute; top: 14px; right: 14px; width: 30px; height: 30px; display: grid; place-items: center;
+  border: 0; border-radius: 50%; color: var(--auth-text-muted); padding: 0;
+}
+.key-vault-dialog button[data-vault-action="pair-cancel"]:hover { background: var(--auth-track-bg); }
+.key-vault-dialog [data-vault-action="pair-cancel"] svg { width: 18px; height: 18px; }
+.key-vault-dialog:is([data-screen="unlock"], [data-screen="pair-error"]) [data-vault-action="close"] span,
+.bind-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.key-vault-dialog[data-screen="pair"] #key-vault-status {
+  text-align: center; font-size: 13px; margin: 0 20px 12px; color: var(--auth-accent-text);
+}
+.key-vault-dialog .login-qr-frame { width: fit-content; margin: 0 auto 16px; }
+.key-vault-dialog [data-bind-qr] { width: 100%; height: auto; border-radius: 8px; }
+.key-vault-dialog [data-bind-provider] .login-qr-code-badge { height: 36px; }
+.key-vault-dialog [data-bind-provider] strong { color: var(--auth-text); font-size: 18px; letter-spacing: .18em; user-select: all; }
+.bind-timer { display: flex; justify-content: center; align-items: center; gap: 5px; margin-top: 14px;
+  font-size: 13px; font-variant-numeric: tabular-nums; color: var(--auth-text-muted); }
+.bind-timer svg { width: 14px; height: 14px; }
+.bind-input { position: relative; }
+.key-vault-dialog input[data-vault-code] {
+  position: absolute; inset: 0; height: 100%; opacity: 0; font-size: 20px; cursor: text;
+}
+.bind-cells { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: clamp(5px, 1.8vw, 9px); }
+.bind-cells b {
+  display: grid; place-items: center; height: 54px; font-size: 23px; font-weight: 600; font-variant-numeric: tabular-nums;
+  border-radius: var(--auth-radius-control); border: 1px solid var(--auth-input-border); background: var(--auth-input-bg);
+}
+.bind-cells b:empty::after { content: ""; width: 9px; height: 2px; background: var(--auth-input-border); }
+.bind-input:focus-within b[data-active="true"] {
+  background: var(--auth-input-bg-focus); border-color: var(--auth-accent); box-shadow: 0 0 0 3px var(--auth-focus-ring);
+}
+.bind-lens {
+  position: relative; display: grid; place-items: center; width: min(100%, 240px); aspect-ratio: 1;
+  margin: auto; overflow: hidden; border-radius: 16px; background: var(--auth-track-bg); color: var(--auth-accent);
+}
+.bind-lens svg { width: 52px; height: 52px; }
+.bind-lens video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }

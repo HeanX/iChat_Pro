@@ -575,6 +575,11 @@ class VaultApiTests(VaultFixture, TestCase):
         self.assertEqual(start(self.client_with_login(), 'old').json()['error'], 'invalid_vault_proof')
         fresh = Client(headers=V3)
         self.assertEqual(fresh.post('/login/', {'username': self.user.username, 'password': PASSWORD}).status_code, 302)
+        self.assertFalse(fresh.get(VAULT + 'status/').json()['online_sync'])
+        self.assertEqual(start(fresh, 'password').json()['error'], 'invalid_vault_proof')
+        session = fresh.session
+        session['sync_login'] = [self.user.pk, int(time.time()), 'qr']
+        session.save()
         self.assertTrue(fresh.get(VAULT + 'status/').json()['online_sync'])
         response = start(fresh, 'online')
         self.assertEqual(response.status_code, 201, response.content)
@@ -588,7 +593,7 @@ class VaultApiTests(VaultFixture, TestCase):
             self.assertFalse(fresh.get(VAULT + 'status/').json()['online_sync'])
             self.assertNotEqual(self.owner.get(discover).status_code, 200)
         session = fresh.session
-        session['sync_login'] = [self.user.pk, int(time.time()) - 601]
+        session['sync_login'] = [self.user.pk, int(time.time()) - 601, 'qr']
         session.save()
         self.assertFalse(fresh.get(VAULT + 'status/').json()['online_sync'])
         self.assertEqual(start(fresh, 'late').json()['error'], 'invalid_vault_proof')

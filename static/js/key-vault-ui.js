@@ -51,7 +51,51 @@
   let pairId;
   let pairConfirmed = false;
   let receivingPair = false;
-  let expectedDigits = '';
+  let bindingCode = '';
+  let pendingCode = '';
+  let pairDeadline;
+  let countdownTimer;
+  const codeInput = find('[data-vault-code]');
+  function renderCode() {
+    const cells = forms.pair.querySelectorAll('b');
+    cells.forEach((cell, i) => {
+      cell.textContent = codeInput.value[i] || '';
+      cell.dataset.active = String(i === Math.min(codeInput.selectionStart ?? codeInput.value.length, 5));
+    });
+  }
+  codeInput.addEventListener('input', () => {
+    codeInput.value = codeInput.value.replace(/[^0-9]/g, '').slice(0, 6);
+    renderCode();
+  });
+  for (const name of ['keyup', 'click', 'focus']) codeInput.addEventListener(name, renderCode);
+
+  function mode(camera) {
+    find('[data-bind-keypad]').hidden = camera;
+    find('[data-bind-scanner]').hidden = !camera;
+    button('digits').setAttribute('aria-pressed', String(!camera));
+    button('scan').setAttribute('aria-pressed', String(camera));
+    if (!camera) qr?.stop();
+  }
+
+  function countdown() {
+    const seconds = Math.max(0, Math.ceil((pairDeadline - Date.now()) / 1000));
+    const clock = [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2, '0')).join(':');
+    find('[data-bind-time]').textContent = t('expires_in', clock);
+    if (seconds) countdownTimer = setTimeout(countdown, 1000);
+    else if (!busy) void action(updatePair);
+  }
+  const qr = window.iChatBindingQR;
+  function clearBinding() {
+    qr?.stop();
+    clearTimeout(countdownTimer);
+    pendingCode = bindingCode = '';
+    codeInput.value = '';
+    renderCode();
+    find('[data-vault-sas-digits]').textContent = '';
+    find('[data-bind-qr]').width = 0;
+    clearTimeout(pairTimer);
+    pairId = null;
+  }
   let pairTimer;
   let pinTimer;
   let pinState;
@@ -74,7 +118,8 @@
   ]);
 
   function view(name, message = '') {
-    showing = name;
+    if (showing === 'pair' && name !== 'pair') clearBinding();
+    panel.dataset.screen = showing = name;
     for (const [id, element] of Object.entries(forms)) element.hidden = id !== name;
     status.textContent = message;
     button('close').hidden = (blocked() && !canPreview()) || name === 'pair' || name === 'backup';
@@ -114,6 +159,7 @@
     const forPin = fields.credential_type.value === vault.PIN;
     const seconds = Math.max(0, Math.ceil((Date.parse(pinState?.locked_until) - Date.now()) / 1000)) || 0;
     const unavailable = !fields.credential_type.value || (forPin && (!pinState || pinState.frozen || seconds));
+    find('[data-bind-credential]').textContent = t(forPin ? 'pin' : 'recovery');
     fields.credential.inputMode = forPin ? 'numeric' : 'text';
     fields.credential.pattern = forPin ? '[0-9]{8}' : '';
     if (!forPin) fields.credential.removeAttribute('pattern');
@@ -126,6 +172,7 @@
 
   function configureUnlock(info) {
     const { credential_type: selected, credential } = forms.unlock.elements;
+    find('[data-bind-method]').hidden = info.enabled_slots?.length === 1;
     pinState = info.slots?.[vault.PIN];
     for (const option of selected.options) option.disabled = !info.enabled_slots?.includes(option.value);
     if (!selected.value || selected.selectedOptions[0]?.disabled) selected.value = vault.RECOVERY;
@@ -223,7 +270,7 @@
 
   async function syncStep() {
     if (signingOut || !connected || syncing) return;
-    if (busy || compatSyncInFlight) return wake(500);
+    if (busy || compatSyncInFlight || showing === 'pair') return wake(1000);
     const receive = canPreview() && client.onlineEligible && !manual && (!showing || showing === 'online');
     if (!receive && client.state !== 'unlocked') return;
     syncing = true;
@@ -315,16 +362,19 @@
     }
     if (client.state === 'unlocked') return manage();
     const info = await client.status();
-    view('unlock', online && !info.online_sync ? t('online_expired') : '');
+    view('unlock');
     configureUnlock(info);
+    if (info.enabled_slots?.includes(vault.RECOVERY)) {
+      forms.unlock.elements.credential_type.value = vault.RECOVERY;
+      updatePinStatus();
+    }
     if (online) button('online').hidden = !client.onlineEligible;
   }
 
   function clearInputs() {
     for (const form of Object.values(forms)) if (form.tagName === 'FORM') form.reset();
     setupBackups = [];
-    expectedDigits = '';
-    find('[data-vault-code]').value = '';
+    clearBinding();
     recoveryKey = undefined;
     for (const output of panel.querySelectorAll('[data-vault-recovery], [data-vault-sas-digits]')) {
       output.textContent = '';
@@ -373,17 +423,25 @@
           if (refreshError.code === 'device_revoked') void vault.onDeviceRevoked();
         }
       }
-      if (['pairing_expired', 'pairing_cancelled'].includes(error.code) && showing === 'pair') {
+      if (['pair_wrong', 'pairing_expired', 'pairing_cancelled'].includes(error.code) && showing === 'pair') {
         clearTimeout(pairTimer);
         pairId = null;
-        const message = status.textContent;
-        await openState().catch(() => {});
-        status.textContent = message;
+        const message = error.code === 'pair_wrong' ? t('pair_wrong') : status.textContent;
+        await client.cancelPairing().catch(() => {});
+        if (receivingPair) {
+          clearBinding();
+          view('pair-error', error.code === 'pairing_cancelled' ? t('bind_ended') : message);
+        } else {
+          await openState().catch(() => view('retry'));
+          status.textContent = message;
+        }
       }
     } finally {
       controls.forEach(control => { control.disabled = false; });
       button('tier2').disabled = !!selectedDevice?.is_current;
-      button('pair-match').disabled = pairConfirmed || !expectedDigits || receivingPair;
+      button('pair-match').disabled = pairConfirmed || !receivingPair || !!pendingCode;
+      button('scan').disabled = !!pendingCode;
+      find('[data-vault-code]').readOnly = !!pendingCode;
       panel.removeAttribute('aria-busy');
       busy = false;
       if (showing === 'unlock') updatePinStatus();
@@ -395,49 +453,59 @@
     if (showing === 'pair') pairTimer = setTimeout(() => {
       if (busy) pairPoll();
       else void action(updatePair);
-    }, expectedDigits ? 5000 : 1800);
+    }, 1400);
   }
 
   async function showPair(id, isNew) {
+    clearBinding();
     pairId = id;
     pairConfirmed = false;
     receivingPair = isNew;
-    expectedDigits = '';
-    find('[data-vault-code]').value = '';
-    find('[data-vault-code-entry]').hidden = isNew;
-    button('pair-match').hidden = isNew;
-    find('[data-vault-sas-digits]').textContent = '';
-    view('pair', isNew ? t('pair_share') : '');
+    pairDeadline = Date.now() + 300000;
+    find('[data-vault-code-entry]').hidden = !isNew;
+    find('[data-bind-provider]').hidden = isNew;
+    button('pair-match').hidden = !isNew;
+    mode(false);
+    view('pair');
+    if (!isNew) {
+      let n;
+      do { n = window.crypto.getRandomValues(new Uint32Array(1))[0]; } while (n >= 4294000000);
+      bindingCode = String(n % 1000000).padStart(6, '0');
+      find('[data-vault-sas-digits]').textContent = bindingCode;
+      countdown();
+      qr?.draw(find('[data-bind-qr]'), bindingCode);
+    } else {
+      codeInput.focus?.();
+    }
     await updatePair();
   }
 
   async function updatePair() {
     try {
-      if (pairConfirmed) {
-        const result = await client.advancePairing();
-        if (result === 'unlocked') return finish();
-        if (result === 'delivered') {
-          forms.manage.reset();
-          return manage(t('pair_delivered'));
-        }
-        if (result === 'attached_locked') return openState();
-        if (receivingPair && result === 'waiting_for_peer') return;
-        status.textContent = t(result === 'waiting_for_delivery' ? 'pair_wait_delivery' : 'pair_wait_peer');
-        return;
+      if (Date.now() >= pairDeadline) throw new vault.VaultError('pairing_expired');
+      if (!receivingPair && !pairId) {
+        pairId = await client.acceptManualRequest();
+        if (!pairId) return;
       }
-      const display = await client.sasDisplay();
-      if (display) {
-        if (receivingPair) {
-          find('[data-vault-sas-digits]').textContent = display.digits;
-          status.textContent = t('pair_compare');
-          await client.confirmSas();
-          pairConfirmed = true;
-        } else {
-          expectedDigits = display.digits;
+      if (!pairConfirmed) {
+        if (receivingPair && !pendingCode) {
+          await client.sasDisplay(); // Detect cancellation even before the user enters a code.
+          return;
         }
+        if (!await client.sasDisplay()) return;
+        await client.confirmSas(receivingPair ? pendingCode : bindingCode);
+        pairConfirmed = true;
       }
+      const result = await client.advancePairing();
+      if (result === 'unlocked') return finish();
+      if (result === 'delivered') {
+        forms.manage.reset();
+        return manage(t('pair_delivered'));
+      }
+      if (result === 'attached_locked') return openState();
+      if (receivingPair) status.textContent = t('pair_wait_delivery');
     } finally {
-      if (showing === 'pair' && pairId) pairPoll();
+      if (showing === 'pair') pairPoll();
     }
   }
 
@@ -544,14 +612,13 @@
       await navigator.clipboard.writeText(forms.backup.querySelector('[data-vault-recovery]').textContent);
       status.textContent = t('copied');
     },
-    manual: async (restart = false) => {
+    manual: async () => {
       manual = true;
       while (syncing) await new Promise(resolve => setTimeout(resolve, 50));
       if (client.state === 'unlocked') return finish();
       if (client.onlinePairing) await client.cancelPairing();
       releaseEnrollment?.();
-      if (restart) return view('root-warning');
-      await openState();
+      await clicks['pair-start']();
     },
     online: async () => {
       manual = false;
@@ -575,31 +642,67 @@
       return openState();
     },
     'pair-start': async () => {
-      const sid = await client.startPairing(false, true);
+      let sid;
+      try {
+        sid = await client.startPairing(false, true);
+      } catch (error) {
+        view('pair-error');
+        throw error;
+      }
       if (client.state === 'unlocked') return finish();
       return showPair(sid, true);
     },
     'pair-match': async () => {
-      if (receivingPair || !expectedDigits || pairConfirmed) return;
+      if (!receivingPair || pairConfirmed || pendingCode || showing !== 'pair') return;
       const entered = find('[data-vault-code]').value.trim();
       if (!/^[0-9]{6}$/.test(entered)) {
         status.textContent = t('pair_id_entry');
         return;
       }
-      if (entered !== expectedDigits) {
-        expectedDigits = '';
-        find('[data-vault-code]').value = '';
-        await client.cancelPairing();
-        pairId = null;
-        return manage(t('pair_wrong'));
-      }
-      expectedDigits = '';
-      find('[data-vault-code]').value = '';
-      await client.confirmSas();
-      pairConfirmed = true;
+      qr?.stop();
+      pendingCode = entered;
+      status.textContent = t('pair_wait_peer');
       await updatePair();
     },
-    'pair-cancel': async () => { await client.cancelPairing(); pairId = null; await openState(); },
+    digits: () => {
+      mode(false);
+      if (!pendingCode) status.textContent = '';
+      codeInput.focus?.();
+    },
+    scan: () => {
+      if (pendingCode || pairConfirmed) return;
+      if (!find('[data-bind-camera]').hidden) return;
+      mode(true);
+      status.textContent = '';
+      void qr.scan(find('[data-bind-camera]'), code => {
+        if (showing !== 'pair' || !receivingPair || pendingCode) return;
+        mode(false);
+        codeInput.value = code;
+        renderCode();
+        if (busy) {
+          pendingCode = code;
+          pairPoll();
+        } else void action(clicks['pair-match']);
+      }, () => { mode(false); status.textContent = t('camera_failed'); });
+    },
+    'recover-retry': () => clicks.recover(),
+    'bind-retry': () => clicks['pair-start'](),
+    recover: async () => {
+      clearBinding();
+      await client.cancelPairing().catch(() => {});
+      await openState();
+    },
+    'pair-cancel': async () => {
+      clearBinding();
+      await client.cancelPairing().catch(() => {});
+      if (canPreview()) {
+        showing = null;
+        panel.close();
+        manual = false;
+        previewStatus();
+        wake();
+      } else await openState();
+    },
     'pin-change': () => pinSettings(false),
     'pin-enable': () => pinSettings(false),
     'pin-disable': () => pinSettings(true),
@@ -648,7 +751,9 @@
   });
   panel.addEventListener('cancel', event => {
     event.preventDefault();
-    if (!busy) clicks.close();
+    if (busy) return;
+    if (showing === 'pair') void action(clicks['pair-cancel']);
+    else clicks.close();
   });
   forms.setup.elements.setup_method.addEventListener('change', event => {
     setField(forms.setup, '[data-vault-setup-pin]', event.target.value === 'pin');
@@ -695,7 +800,7 @@
           break;
         }
         case 'manage':
-          await showPair(await client.acceptManualRequest(), false);
+          await showPair(null, false);
           break;
         case 'pin':
           if (disablePin) await client.disablePin(values.get('recovery'));
@@ -739,10 +844,9 @@
   });
 
   document.addEventListener('click', event => {
-    const restart = event.target.closest('[data-key-restart]');
-    if (canPreview() && (restart || event.target.closest('[data-key-restore], [data-open-key-vault]'))) {
+    if (canPreview() && event.target.closest('[data-key-restore], [data-open-key-vault]')) {
       event.preventDefault();
-      void action(() => clicks.manual(!!restart));
+      void action(clicks.manual);
       return;
     }
     if (event.target.closest('[data-open-key-vault]')) {
@@ -816,7 +920,7 @@
   };
   vault.onPairingUpdated = event => {
     if (event.online || client.onlinePairing) wake(100);
-    if (showing === 'pair' && !expectedDigits && event.session_id === pairId) void action(updatePair);
+    if (showing === 'pair' && event.session_id === pairId) void action(updatePair);
   };
   vault.onVaultUpdated = async (scope, onTransientFailure) => {
     if (signingOut || !client.matchesRefreshScope(scope)) return false;

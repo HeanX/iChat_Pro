@@ -654,7 +654,7 @@ def p256_point(value):
 def can_receive_sync(request, access):
     stamp = request.session.get('sync_login')
     return bool(settings.E2EE_ONLINE_SYNC and access.binding != ACTIVE and stamp
-                and stamp[0] == request.user.pk and 0 <= timezone.now().timestamp() - stamp[1] < 600)
+                and stamp[2:] == ['qr'] and stamp[0] == request.user.pk and 0 <= timezone.now().timestamp() - stamp[1] < 600)
 
 
 @endpoint('GET')
@@ -668,7 +668,7 @@ def online(request, data, vault, access):
         expires_at__gt=timezone.now(), vmk_epoch=vault.vmk_epoch,
     ).exclude(initiator_session_key=request.session.session_key).order_by('expires_at')
     if manual:
-        offers = offers.filter(exchange__short_code=True).order_by('-expires_at')
+        offers = offers.filter(exchange__binding_v1=True).order_by('-expires_at')
     else:
         offers = offers.filter(exchange__online=True)
     # Discovery is a hint only. Accept and delivery independently recheck both sessions.
@@ -693,6 +693,8 @@ def pairing_start(request, data, vault, access):
     automatic = data.get('online', False)
     short_code = data.get('short_code', False)
     require(type(automatic) is bool and type(short_code) is bool and not (automatic and short_code))
+    if short_code:
+        require(data.get('binding_v1') is True, 'pairing_state_conflict')
     if automatic:
         require(can_receive_sync(request, access) and request_session(request).v3, 'invalid_vault_proof')
         previous = DevicePairingSession.objects.filter(
@@ -711,6 +713,7 @@ def pairing_start(request, data, vault, access):
         expires_at=timezone.now() + timedelta(seconds=vault_ops.GRANT_TTL),
     )
     if short_code:
+        pairing.exchange['binding_v1'] = True
         pairing.exchange['short_code'] = True
         DevicePairingSession.objects.filter(
             user=request.user, initiator_session_key=request.session.session_key,

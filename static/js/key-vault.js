@@ -1078,6 +1078,7 @@
     }
 
     #forgetPairing() {
+      this.#pairing?.receiverProof?.fill(0);
       this.#pairing?.material?.clear();
       this.#pairing = null;
     }
@@ -1096,7 +1097,7 @@
     async acceptManualRequest() {
       this.#requireUnlocked();
       const { offers } = await this.request('pairing/online/?manual=1');
-      requireValue(offers?.length, 'pairing_not_found');
+      if (!offers?.length) return null;
       return this.acceptPairing(offers[0], false, true);
     }
 
@@ -1110,10 +1111,10 @@
         const device = existing ? this.#device : await this.#pendingDevice();
         const ephemeral = await this.#ephemeral();
         const result = await this.request('pairing/start/', { ...deviceFields(device), pk_new_b64: ephemeral.public,
-          ...(online ? { online } : {}), ...(shortCode ? { short_code: true } : {}) });
+          ...(online ? { online } : {}), ...(shortCode ? { short_code: true, binding_v1: true } : {}) });
         const start = startPayload(result.session_id, this.uid, device, ephemeral.public);
         requireValue(JSON.stringify(start) === JSON.stringify(result.start_payload), 'invalid_sas_start');
-        this.#pairing = { sid: result.session_id, start, ephemeral, device, existing, online, side: 'new' };
+        this.#pairing = { sid: result.session_id, start, ephemeral, device, existing, online, shortCode, side: 'new' };
         return result.session_id;
       });
     }
@@ -1124,7 +1125,7 @@
         requireValue(!this.#pairing, 'pairing_already_started');
         const state = await this.#pairRequest(sid, 'status');
         requireValue((state.exchange?.online === true) === online, 'pairing_state_conflict');
-        if (shortCode) requireValue(state.exchange.short_code === true, 'pairing_state_conflict');
+        if (shortCode) requireValue(state.exchange.binding_v1 === true, 'pairing_state_conflict');
         const start = state.exchange?.start_payload;
         requireValue(state.status === 'started' && start?.length === 7 && start[0] === 'ichat-sas-start-v2' &&
           state.session_id === sid && start[1] === sid && start[2] === Number(this.uid) &&
@@ -1134,7 +1135,7 @@
         const ephemeral = await this.#ephemeral();
         const committed = await commitment(ephemeral.public, start);
         await this.#pairRequest(sid, 'accept', { commitment: committed, ...(online ? { online } : {}) });
-        this.#pairing = { sid, start, ephemeral, device, online, side: 'old', committed };
+        this.#pairing = { sid, start, ephemeral, device, online, shortCode, side: 'old', committed };
         await this.#pairRequest(sid, 'key', { pk_old_b64: ephemeral.public });
         return sid;
       });
@@ -1202,12 +1203,18 @@
       });
     }
 
-    confirmSas() {
+    confirmSas(code) {
       return this.run(async () => {
         const pair = this.#pairing;
         requireValue(pair?.material, 'sas_comparison_required');
+        // Only the receiver proves knowledge of the provider's one-time code.
+        // Never send a code-dependent verifier from the provider.
+        if (pair.shortCode) {
+          requireValue(typeof code === 'string' && /^[0-9]{6}$/.test(code), 'sas_comparison_required');
+          pair.receiverProof = new Uint8Array([...pair.exchange, ...new TextEncoder().encode('bind-v1:' + code)]);
+        }
         const ownMac = pair.side === 'new' ? pair.material.newMac : pair.material.oldMac;
-        await this.#pairRequest(pair.sid, 'mac', { mac: await hmac(ownMac, pair.exchange) });
+        await this.#pairRequest(pair.sid, 'mac', { mac: await hmac(ownMac, pair.side === 'new' && pair.shortCode ? pair.receiverProof : pair.exchange) });
         pair.confirmed = true;
       });
     }
@@ -1228,7 +1235,9 @@
         const peerMac = state.exchange[old ? 'mac_new' : 'mac_old'];
         if (!peerMac) return 'waiting_for_peer';
         const peerKey = old ? pair.material.newMac : pair.material.oldMac;
-        requireValue(await verifyMac(peerKey, pair.exchange, peerMac), 'invalid_sas_mac');
+        const binding = old && pair.shortCode;
+        requireValue(await verifyMac(peerKey, binding ? pair.receiverProof : pair.exchange, peerMac),
+          binding ? 'pair_wrong' : 'invalid_sas_mac');
         const ownFlag = old ? 'verified_old' : 'verified_new';
         if (!state.exchange[ownFlag]) {
           await this.#pairRequest(pair.sid, 'mac', { verified_peer_mac: peerMac });

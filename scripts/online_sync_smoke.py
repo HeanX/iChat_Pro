@@ -35,8 +35,15 @@ def exercise(url, password):
                 recovery[name] = page.locator('[data-vault-view=backup] output').text_content()
                 assert recovery[name]
                 page.click('[data-vault-action=saved]')
+            if manual or recover or resume:
+                page.wait_for_selector("#sidebar-chat-view [data-key-preview]")
+                page.wait_for_selector(".key-sync-placeholder")
+                assert not page.locator("#key-vault-dialog").is_visible()
+                assert not page.locator("#chat-input-textarea").is_visible()
+                assert "before-join" not in page.locator("body").inner_text()
+                print("Keyless chat preview OK")
             if manual:
-                page.click('[data-vault-action=manual]')
+                page.click('#sidebar-chat-view [data-key-restore]')
                 page.click('[data-vault-action=pair-start]')
                 page.wait_for_selector('[data-vault-view=pair]')
                 manual.goto(url, wait_until="domcontentloaded")
@@ -48,12 +55,14 @@ def exercise(url, password):
                 manual.fill('[data-vault-code]', digits)
                 manual.click('[data-vault-action=pair-match]')
             if recover:
-                page.click('[data-vault-action=manual]')
+                page.click('#sidebar-chat-view [data-key-restore]')
                 page.wait_for_selector('#key-vault-dialog:not([aria-busy]) [data-vault-view=unlock]:visible')
                 page.fill('[data-vault-view=unlock] [name=credential]', recovery[name])
                 page.click('[data-vault-view=unlock] [type=submit]')
             if resume:
-                page.wait_for_selector('[data-vault-view=online]')
+                page.evaluate("selectChat(1)")
+                page.wait_for_selector(".key-sync-placeholder")
+                page.wait_for_selector('#sidebar-chat-view [data-key-preview]')
                 resume.goto(url + "/", wait_until="domcontentloaded")
             try:
                 page.wait_for_function("!!window.iChatKeyVault?.current()")
@@ -61,7 +70,10 @@ def exercise(url, password):
             except Exception:
                 print("Vault status", page.locator("#key-vault-status").text_content())
                 raise
-            page.evaluate("selectChat(1)")
+            if resume:
+                received(page, "before-join")
+            else:
+                page.evaluate("selectChat(1)")
             return page
 
         def send(page, text):
@@ -143,6 +155,30 @@ def exercise(url, password):
         sender.evaluate("iChatKeyVault.current().rotateCompatKey()")
         fallback.wait_for_function(await_version + " > " + str(version))
         print("Manual six digits and post-pairing rotation OK")
+        sender.close()
+        fallback.close()
+        clean = browser.new_page()
+        clean.goto(url + "/login/?mode=password", wait_until="domcontentloaded")
+        clean.fill("[name=username]", "syncAlice")
+        clean.fill("[name=password]", password)
+        clean.click("#submit-btn")
+        clean.wait_for_selector(".key-sync-placeholder")
+        clean.click("#sidebar-chat-view [data-key-restart]")
+        clean.click("[data-vault-action=root-confirm]")
+        clean.check("[data-vault-view=root] [name=saved]")
+        clean.fill("[data-vault-view=root] [name=password]", password)
+        with clean.expect_navigation(wait_until="domcontentloaded"):
+            clean.click("[data-vault-view=root] button[type=submit]")
+        clean.wait_for_function("!!window.iChatKeyVault?.current() && !!conversationsById[1]")
+        clean.evaluate("selectChat(1)")
+        peer.evaluate("selectChat(1)")
+        send(clean, "fresh-start")
+        peer.locator(".ichat-verify-peer-key-btn:visible").last.click()
+        peer.click('#ichat-peer-key-verify-modal [data-action="confirm"]')
+        received(peer, "fresh-start")
+        send(peer, "fresh-reply")
+        received(clean, "fresh-reply")
+        print("Password-confirmed recovery without old credentials OK")
         browser.close()
         assert not errors, errors
 

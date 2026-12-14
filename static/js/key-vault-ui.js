@@ -18,6 +18,7 @@
   const status = find('#key-vault-status');
   const t = (key, ...args) => (window.t?.('vault_' + key) || key).replace(/%[sd]/g, () => args.shift() ?? '');
   const locked = () => !['legacy_v2', 'unlocked'].includes(client.state);
+  const canPreview = () => online && connected && locked() && !signingOut;
   const blocked = () => locked() || (mandatory && client.state === 'legacy_v2');
   let busy = false;
   let syncTimer;
@@ -76,7 +77,7 @@
     showing = name;
     for (const [id, element] of Object.entries(forms)) element.hidden = id !== name;
     status.textContent = message;
-    button('close').hidden = blocked() || name === 'pair' || name === 'backup';
+    button('close').hidden = (blocked() && !canPreview()) || name === 'pair' || name === 'backup';
     if (name !== 'pair') clearTimeout(pairTimer);
     if (name !== 'unlock') clearTimeout(pinTimer);
     if (!panel.open) panel.showModal();
@@ -213,10 +214,17 @@
     syncTimer = setTimeout(syncStep, delay);
   }
 
+  function previewStatus() {
+    if (!online) return;
+    for (const label of document.querySelectorAll('[data-key-status]')) {
+      label.textContent = t(client.onlineEligible && !manual ? 'preview' : 'preview_manual');
+    }
+  }
+
   async function syncStep() {
     if (signingOut || !connected || syncing) return;
     if (busy || compatSyncInFlight) return wake(500);
-    const receive = showing === 'online' && locked() && !manual;
+    const receive = canPreview() && client.onlineEligible && !manual && (!showing || showing === 'online');
     if (!receive && client.state !== 'unlocked') return;
     syncing = true;
     let delay = 20000;
@@ -229,8 +237,8 @@
           if (client.state === 'unlocked') return finish();
           if (!client.onlineEligible) {
             manual = true;
-            await openState();
-            status.textContent = t('online_expired');
+            previewStatus();
+            if (panel.open) await openState();
             return;
           }
           await client.startPairing(true);
@@ -278,11 +286,14 @@
       delay = 3000;
       if (receive && ++retries >= 3) {
         manual = true;
-        await openState().catch(() => view('retry'));
-        status.textContent = t('operation_failed');
+        previewStatus();
+        if (panel.open) {
+          await openState().catch(() => view('retry'));
+          status.textContent = t('operation_failed');
+        }
       }
     } finally {
-      if (manual || signingOut || showing !== 'online') releaseEnrollment?.();
+      if (manual || signingOut || !locked()) releaseEnrollment?.();
       syncing = false;
       wake(delay);
     }
@@ -515,18 +526,31 @@
   }
 
   const clicks = {
-    close: () => { if (!blocked() && !['pair', 'backup'].includes(showing)) finish(); },
+    close: () => {
+      if (['pair', 'backup'].includes(showing)) return;
+      if (canPreview()) {
+        clearTimeout(pinTimer);
+        clearInputs();
+        showing = null;
+        panel.close();
+        manual = false;
+        retries = 0;
+        previewStatus();
+        wake();
+      } else if (!blocked()) finish();
+    },
     saved: finish,
     copy: async () => {
       await navigator.clipboard.writeText(forms.backup.querySelector('[data-vault-recovery]').textContent);
       status.textContent = t('copied');
     },
-    manual: async () => {
+    manual: async (restart = false) => {
       manual = true;
       while (syncing) await new Promise(resolve => setTimeout(resolve, 50));
       if (client.state === 'unlocked') return finish();
       if (client.onlinePairing) await client.cancelPairing();
       releaseEnrollment?.();
+      if (restart) return view('root-warning');
       await openState();
     },
     online: async () => {
@@ -699,7 +723,8 @@
         case 'root':
           resetting = true;
           try {
-            await client.resetRoot(values.get('password'), confirmedRecovery(values.get('recovery')), values.get('pin') || null);
+            if (!form.elements.saved.checked || !recoveryKey) throw new vault.VaultError('invalid_recovery_key');
+            await client.resetRoot(values.get('password'), recoveryKey, values.get('pin') || null);
             // The reset cycles the Django session. Its old socket must be replaced.
             signingOut = true;
             clearInputs();
@@ -714,6 +739,12 @@
   });
 
   document.addEventListener('click', event => {
+    const restart = event.target.closest('[data-key-restart]');
+    if (canPreview() && (restart || event.target.closest('[data-key-restore], [data-open-key-vault]'))) {
+      event.preventDefault();
+      void action(() => clicks.manual(!!restart));
+      return;
+    }
     if (event.target.closest('[data-open-key-vault]')) {
       event.preventDefault();
       void action(async () => { await startConnection(); await openState(); });
@@ -743,6 +774,11 @@
   vault.beforeChat = async () => {
     try {
       await startConnection();
+      if (canPreview()) {
+        previewStatus();
+        wake();
+        return 'preview';
+      }
       if (!blocked()) return client.state;
     } catch (error) {
       if (error.code === 'device_revoked') void vault.onDeviceRevoked();
@@ -884,7 +920,7 @@
     document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
   }
   startConnection().then(() => {
-    if (blocked() && !panel.open) void action(openState);
+    if (blocked() && !canPreview() && !panel.open) void action(openState);
     if (client.state === 'unlocked') void syncRoamingCompat();
     window.dispatchEvent(new Event('ichat:vault-ready'));
   }).catch(error => {

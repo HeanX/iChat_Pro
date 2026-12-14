@@ -462,7 +462,7 @@ test('realtime, history and the sync walker apply the same authenticated v3 mess
     const group = { id: 62, type: 'group', name: 'fixture group' };
     let syncMessage;
     Object.assign(web, {
-        activeChatId: group.id, conversationsById: { [group.id]: group }, messages: [], chatSelectionVersion: 1,
+        keyPreview: false, activeChatId: group.id, conversationsById: { [group.id]: group }, messages: [], chatSelectionVersion: 1,
         chatSyncInFlight: {}, msgApplyQueue: null, currentLanguage: 'en', pendingOutgoingMessages: {},
         formatClockTime: () => '12:00', wsClient: null,
         tagLastMessageRow() {}, patchMessageRowInPlace() {}, appendMessageElement() {}, scrollToBottom() {},

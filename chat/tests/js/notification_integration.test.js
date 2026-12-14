@@ -43,7 +43,7 @@ function fixture(options = {}) {
     Promise, Date, Number, ChatNotifications, ChatConnection,
     currentLanguage: 'en', myUserId: 1, conversations: [],
     conversationsById: options.conversations || { 7: { id: 7, name: 'Peer', type: 'private', unread: 0 } },
-    activeChatId: options.activeChatId || 99, chatSelectionVersion: 0, messages: [], wsClient: null,
+    keyPreview: false, activeChatId: options.activeChatId || 99, chatSelectionVersion: 0, messages: [], wsClient: null,
     document: {
       hidden: false, hasFocus: () => false,
       querySelectorAll: () => [], getElementById: id => elements.get(id) || null,

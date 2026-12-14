@@ -25,7 +25,7 @@ V3_HEADER = 'X-iChat-E2EE-Cap'
 BOOTSTRAP_NAMES = {
     'vault-status', 'vault-init', 'vault-unlock', 'vault-reset', 'vault-challenge',
     'device-register', 'device-attach', 'device-confirm-unlock', 'logout',
-    'pairing-start', 'pairing-action',
+    'pairing-start', 'pairing-action', 'chat-preview', 'chat-preview-history',
 }
 BOOTSTRAP_EVENTS = {'connection.ready', 'connection.ping', 'connection.pong',
                     'device.session.bind', 'pairing.updated'}

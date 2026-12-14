@@ -436,9 +436,11 @@ def _sidebar_contacts_context(user):
 # ---------------------------------------------------------------------------
 
 @login_required(login_url='login')
-def conversations_list_view(request):
+def conversations_list_view(request, *, preview=False):
     """Return active conversations for the authenticated user's sidebar."""
-    filter_param = request.GET.get('filter', '')
+    if preview and request.method != 'GET':
+        return JsonResponse({'error': 'method_not_allowed'}, status=405)
+    filter_param = '' if preview else request.GET.get('filter', '')
     status_filter = Q(
         user=request.user,
         status=ConversationMember.Status.ACTIVE,
@@ -475,9 +477,10 @@ def conversations_list_view(request):
     )
 
     conversations = []
-    device_id = _request_device_id(request)
+    device_id = None if preview else _request_device_id(request)
     for membership in memberships:
-        _apply_auto_delete_for_member(membership)
+        if not preview:
+            _apply_auto_delete_for_member(membership)
         conversation = membership.conversation
         is_muted = (
             membership.muted_until is not None
@@ -485,11 +488,11 @@ def conversations_list_view(request):
         )
 
         last_message_data = None
-        if conversation.type == Conversation.Type.SINGLE:
+        if not preview and conversation.type == Conversation.Type.SINGLE:
             last_msg = _visible_private_messages_queryset(membership).order_by('-created_at', '-id').first()
             if last_msg:
                 last_message_data = _private_message_payload_for_viewer(last_msg, request.user.pk, device_id=device_id)
-        else:
+        elif not preview:
             last_msg = (
                 _visible_group_recipients_queryset(membership)
                 .select_related('group_message')
@@ -582,9 +585,34 @@ def conversations_list_view(request):
                 'is_secure': True,
             })
 
+        if preview:
+            item = {key: item[key] for key in (
+                'id', 'type', 'name', 'initials', 'avatar_color', 'avatar_url', 'peer_id',
+                'member_count', 'is_secure', 'unread', 'is_pinned', 'is_muted',
+            ) if key in item}
         conversations.append(item)
 
     return JsonResponse({'conversations': conversations})
+
+
+@login_required(login_url='login')
+def preview_history(request, conversation_id):
+    """Only timestamps for placeholders. Never mark messages as read."""
+    if request.method != 'GET':
+        return JsonResponse({'error': 'method_not_allowed'}, status=405)
+    member = ConversationMember.objects.select_related('conversation').filter(
+        user=request.user, conversation_id=conversation_id, status=ConversationMember.Status.ACTIVE,
+        conversation__status=Conversation.Status.ACTIVE, hidden_at__isnull=True, archived_at__isnull=True,
+    ).first()
+    if not member:
+        return JsonResponse({'error': 'not_found'}, status=404)
+    if member.conversation.type == Conversation.Type.SINGLE:
+        times = _visible_private_messages_queryset(member).order_by('-created_at').values_list('created_at', flat=True)
+    else:
+        times = _visible_group_recipients_queryset(member).order_by('-group_message__created_at').values_list(
+            'group_message__created_at', flat=True,
+        )
+    return JsonResponse({'timestamps': list(times[:30])})
 
 
 @login_required(login_url='login')

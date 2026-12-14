@@ -5,6 +5,8 @@ from . import views
 urlpatterns = [
     path('', views.index_view, name='index'),
     path('settings/', views.settings_view, name='settings'),
+    path('api/chat-preview/', views.conversations_list_view, {'preview': True}, name='chat-preview'),
+    path('api/chat-preview/<int:conversation_id>/', views.preview_history, name='chat-preview-history'),
     # Conversation list & creation
     path('api/conversations/', views.conversations_list_view, name='api_conversations'),
     path(

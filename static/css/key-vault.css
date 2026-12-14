@@ -53,3 +53,28 @@
   padding: .45rem 0;
   border-top: 1px solid var(--color-border);
 }
+
+.key-sync-notice {
+  margin: .5rem .75rem;
+  padding: .75rem;
+  flex: none;
+  border-radius: 1rem;
+  background: var(--color-search-bg, #eaf2fb);
+  color: var(--color-text-main, inherit);
+  font-size: .875rem;
+  line-height: 1.45;
+}
+.key-sync-notice[hidden], body.keys-pending #chat-input-normal-wrapper { display: none !important; }
+.key-sync-notice > div { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
+.key-sync-notice button { padding: .45rem .7rem; border-radius: 1rem; font-weight: 600; }
+.key-sync-notice [data-key-restore] { background: #1766b5; color: white; }
+.key-sync-notice [data-key-restart] { border: 1px solid currentColor; }
+.key-sync-placeholder {
+  align-self: center;
+  margin: .35rem auto;
+  padding: .35rem .9rem;
+  background: rgb(28 46 65 / 74%);
+  color: white;
+  border-radius: 1.2rem;
+  font-size: .8125rem;
+}

@@ -116,6 +116,7 @@ let wsClient = null;             // v1 /ws/chat/ client
 let chatConn = null;             // T33: ChatConnection instance
 let vaultSocket = null;
 let chatStartupComplete = false;
+let keyPreview = false;
 let vaultUpdateQueue = Promise.resolve();
 let chatOutbox = null;           // T33: message status/outbox instance
 let chatSyncInFlight = {};       // per-conversation sync catch-up guard
@@ -566,6 +567,7 @@ function clearE2EEKeyError() {
 }
 
 async function recoverE2EEKeyForSending() {
+  if (keyPreview) return false;
   if (e2eeKeyReady) return true;
   if (!window.iChatKeyManager) return false;
 
@@ -1525,8 +1527,13 @@ function updateSidebarPreview(conv, text, time, senderId) {
 
 async function fetchConversations() {
   try {
-    const data = await apiFetch('/api/conversations/');
+    const preview = keyPreview;
+    const data = await apiFetch(preview ? '/api/chat-preview/' : '/api/conversations/');
+    if (preview !== keyPreview) return;
     conversations = data.conversations || [];
+    if (preview) {
+      for (const conv of conversations) conv.last_message_preview = vaultText('waiting_message', 'Waiting for keys');
+    }
     conversationsById = {};
     conversations.forEach(c => { conversationsById[c.id] = c; });
     // Decrypt last message preview for each conversation client-side
@@ -2129,7 +2136,7 @@ function connectWebSocket() {
 // handlers (which decrypt and render), deduped by message id.
 async function syncCatchUp() {
   const convId = Number(activeChatId);
-  if (!convId || !myUserId || chatSyncInFlight[convId]) return;
+  if (keyPreview || !convId || !myUserId || chatSyncInFlight[convId]) return;
   const storageKey = `ichat:syncCursor:${myUserId}:${convId}`;
   chatSyncInFlight[convId] = true;
   try {
@@ -3214,7 +3221,7 @@ async function selectChat(chatId) {
   if (headerMoreBtn) headerMoreBtn.classList.remove("bg-bgSearch", "text-textMain");
 
   // Derive session key
-  await deriveActiveSessionKey(conversationId);
+  if (!keyPreview) await deriveActiveSessionKey(conversationId);
   if (selectionVersion !== chatSelectionVersion || activeChatId !== conversationId) return;
 
   // Populate header
@@ -3267,7 +3274,7 @@ async function selectChat(chatId) {
   // E2EE UI
   const securityBanner = document.getElementById("chat-input-security-banner");
   if (securityBanner) securityBanner.classList.toggle("hidden", !conv.is_secure);
-  window.refreshE2EECompatibilityNotice?.(conv).catch(() => {});
+  if (!keyPreview) window.refreshE2EECompatibilityNotice?.(conv).catch(() => {});
 
   // Show chat, hide empty state
   document.getElementById("active-chat-window").classList.remove("hidden");
@@ -3289,6 +3296,19 @@ async function selectChat(chatId) {
     syncMobileDockState();
   }
 
+  if (keyPreview) {
+    const data = await apiFetch('/api/chat-preview/' + conversationId + '/').catch(() => null);
+    if (!keyPreview || selectionVersion !== chatSelectionVersion || !data) return;
+    const container = document.getElementById('message-history-container');
+    for (const stamp of data.timestamps.reverse()) {
+      const row = document.createElement('p');
+      row.className = 'key-sync-placeholder';
+      row.textContent = formatClockTime(new Date(stamp)) + ' · ' + vaultText('waiting_message', 'Waiting for keys');
+      container.appendChild(row);
+    }
+    scrollToBottom();
+    return;
+  }
   const history = await fetchMessages(conversationId);
   if (!isVisibleChatSelection(conversationId, selectionVersion)) return;
   renderMessages();
@@ -9505,7 +9525,21 @@ document.addEventListener("DOMContentLoaded", async () => {
   connectWebSocket();
   try {
     const vaultState = await window.iChatKeyVault?.beforeChat?.();
-    if (window.iChatKeyManager && vaultState !== 'unlocked') {
+    if (vaultState === 'preview' && !window.iChatKeyVault.current()) {
+      keyPreview = true;
+      e2eeKeyReady = false;
+      document.body.classList.add('keys-pending');
+      document.querySelectorAll('[data-key-preview]').forEach(el => { el.hidden = false; });
+      // Install the listener before the first preview fetch: pairing may finish mid-request.
+      const unlocked = new Promise(resolve => window.addEventListener('ichat:vault-unlocked', resolve, { once: true }));
+      applyLanguage();
+      void fetchConversations();
+      await unlocked;
+      keyPreview = false;
+      document.body.classList.remove('keys-pending');
+      document.querySelectorAll('[data-key-preview]').forEach(el => { el.hidden = true; });
+      clearE2EEKeyError();
+    } else if (window.iChatKeyManager && (!vaultState || vaultState === 'legacy_v2')) {
       await window.iChatKeyManager.initialize();
     }
   } catch (err) {
@@ -9513,7 +9547,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     setE2EEKeyError(err.message);
   }
 
+  const previewChat = activeChatId;
   await fetchConversations();
+  if (previewChat && activeChatId === previewChat && conversationsById[previewChat] &&
+      !document.getElementById('active-chat-window')?.classList.contains('hidden')) {
+    await selectChat(previewChat);
+  }
   startPendingGroupInvitationPolling();
   loadChatNotificationSettings();
   setupDesktopNotificationBridge();

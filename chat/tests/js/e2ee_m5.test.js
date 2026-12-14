@@ -388,7 +388,7 @@ test('Tier 1 confirms removal; Tier 3 asks for password after warning and reload
   await f.click('root-confirm');
   assert.ok('required' in f.form('root').elements.password.attributes);
   f.form('root').elements.password.value = 'account password';
-  f.form('root').elements.recovery.value = 'TEST-RECOVERY';
+  f.form('root').elements.saved.checked = true;
   const reset = f.client.resetRoot;
   f.client.resetRoot = async (...args) => { await f.window.iChatKeyVault.onDeviceRevoked(); await reset(...args); };
   await f.submit('root');

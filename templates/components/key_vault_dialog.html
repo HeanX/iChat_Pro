@@ -1,5 +1,5 @@
 {% load static %}
-<link rel="stylesheet" href="{% static 'css/key-vault.css' %}?v=20261204-m5">
+<link rel="stylesheet" href="{% static 'css/key-vault.css' %}?v=20261214-preview">
 <dialog id="key-vault-dialog" class="key-vault-dialog" aria-labelledby="key-vault-title"
         data-online-sync="{{ e2ee_online_sync|yesno:'true,false' }}"
         data-mandatory="{{ e2ee_vault_setup_required|yesno:'true,false' }}"
@@ -147,10 +147,11 @@
     <button type="button" data-vault-action="back" data-i18n="vault_back">Back</button>
   </section>
   <form data-vault-view="root" hidden>
-    <p data-i18n="vault_save_recovery">Save this 256-bit recovery key safely, then enter it to confirm your backup.</p>
+    <p data-vault-danger data-i18n="vault_restart_warning"></p>
+    <p data-i18n="vault_backup_hint"></p>
     <output data-vault-recovery class="vault-secret"></output>
-    <label><span data-i18n="vault_recovery">Recovery key</span>
-      <input name="recovery" type="password" autocomplete="off" required>
+    <label><input type="checkbox" name="saved" required>
+      <span data-i18n="vault_save_check">I have saved the new recovery key</span>
     </label>
     <label><span data-i18n="vault_new_pin_optional">New 8-digit PIN (optional)</span>
       <input name="pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" pattern="[0-9]{8}">

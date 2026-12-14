@@ -285,6 +285,28 @@ class V3WriteTests(MessageFixture, TestCase):
         ai = {**self.v3(self.single, 'ai'), 'peer_id': self.bob.pk}
         self.result(self.post(self.owner, same_url, ai), 201)
 
+    def test_unbound_chat_preview_excludes_envelopes_and_preserves_read_state(self):
+        client = self.client_with_login()
+        for conv in (self.single, self.group):
+            self.result(self.send(conv, self.v3(conv)), 201)
+            member = ConversationMember.objects.get(user=self.user, conversation=conv)
+            before = (member.unread_count, member.last_read_message_id)
+            self.assertEqual(client.get('/api/conversations/').status_code, 403)
+            listing = client.get('/api/chat-preview/').json()['conversations']
+            item = next(c for c in listing if c['id'] == conv.pk)
+            self.assertNotIn('last_message_data', item)
+            url = f'/api/chat-preview/{conv.pk}/'
+            body = client.get(url).json()
+            self.assertEqual(set(body), {'timestamps'})
+            self.assertEqual(len(body['timestamps']), 1)
+            self.assertEqual(client.post(url).status_code, 405)
+            member.refresh_from_db()
+            self.assertEqual((member.unread_count, member.last_read_message_id), before)
+            member.hidden_at = timezone.now()
+            member.save(update_fields=['hidden_at'])
+            self.assertEqual(client.get(url).status_code, 404)
+            self.assertNotIn(conv.pk, [c['id'] for c in client.get('/api/chat-preview/').json()['conversations']])
+
     def test_read_history_sync_and_sidebar_are_projected_per_device(self):
         for conv in (self.single, self.group):
             data = self.v3(conv)

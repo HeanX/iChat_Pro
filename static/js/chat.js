@@ -30,11 +30,14 @@ const chatNotificationCenter = window.ChatNotifications
   ? window.ChatNotifications.createNotificationCenter({
       getSettings: () => notificationSettings,
       getConversation: (id) => conversationsById[id],
-      isAppUnfocused: () => document.hidden || !document.hasFocus(),
+      isAppUnfocused: () => document.hidden || !document.hasFocus() || !!window.iChatAndroid,
       show: (payload) => {
         // A failed notification must never break message rendering.
         if (window.iChatDesktop && window.iChatDesktop.notifications) {
           Promise.resolve().then(() => window.iChatDesktop.notifications.show(payload)).catch(() => {});
+        } else if (window.iChatAndroid && (document.hidden || !document.hasFocus() ||
+                   Number(activeChatId) !== Number(payload.conversationId))) {
+          void window.iChatAndroid.notify(payload.conversationId);
         }
       },
       translate: _t4,
@@ -44,6 +47,7 @@ const chatNotificationCenter = window.ChatNotifications
 function updateChatNotificationSettings(data) {
   if (!data || Number(data.user_id) !== Number(myUserId) || !myUserId) return;
   notificationSettings = data;
+  if (data.display_notifications) window.iChatAndroid?.permission(false);
   notificationSettingsEpoch += 1;
 }
 
@@ -86,11 +90,9 @@ async function notifyIncomingChatMessage(meta) {
   }
 }
 
-// T18: desktop only - the main process confirms the window is up before the
-// renderer gets the click, so selectChat always runs in a visible window.
+// Both native hosts route notification clicks through the current account's list.
 function setupDesktopNotificationBridge() {
-  if (!(window.iChatDesktop && window.iChatDesktop.notifications)) return;
-  window.iChatDesktop.notifications.onClicked(async (payload) => {
+  const openConversation = async (payload) => {
     const convId = Number(payload && payload.conversationId);
     if (!Number.isSafeInteger(convId) || convId <= 0) return;
     try {
@@ -98,7 +100,9 @@ function setupDesktopNotificationBridge() {
     } catch (err) {
       console.warn('Notification conversation unavailable:', err && err.message);
     }
-  });
+  };
+  window.iChatDesktop?.notifications?.onClicked(openConversation);
+  window.iChatAndroid?.listen(myUserId, openConversation);
 }
 
 let isSelectingMessages = false;
@@ -2121,6 +2125,26 @@ function connectWebSocket() {
   // T33: immediate retry when the network or the tab comes back.
   const reconnect = () => { if (!vaultSocket.isStopped()) chatConn.networkUp(); };
   window.addEventListener("online", reconnect);
+  if (window.iChatAndroid) {
+    const plugins = window.Capacitor?.Plugins;
+    let lastTransport;
+    plugins?.Network?.addListener('networkStatusChange', status => {
+      if (!status.connected) { lastTransport = 'none'; return; }
+      if (vaultSocket.isStopped()) return;
+      if (chatConn.isOnline() && lastTransport !== status.connectionType) chatConn.disconnect();
+      lastTransport = status.connectionType;
+      reconnect();
+    }).catch(() => {});
+    plugins?.App?.addListener('appStateChange', state => {
+      if (state.isActive) {
+        reconnect();
+        if (chatStartupComplete && vaultSocket.canChat()) {
+          void fetchConversations(false);
+          void syncCatchUp();
+        }
+      }
+    }).catch(() => {});
+  }
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
       reconnect();

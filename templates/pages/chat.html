@@ -4,7 +4,7 @@
 {% block title %}Workspace - iChat Pro{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261214-t19-vault2">
+<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261214-t19-native2">
 {% endblock %}
 
 {% block content %}
@@ -345,18 +345,19 @@
 <script src="{% static 'js/cross-signing.js' %}?v=20261203-m3"></script>
 <script src="{% static 'js/key-vault.js' %}?v=20261214-bind2"></script>
 <script src="{% static 'vendor/binding-qr/qr.min.js' %}"></script>
-<script src="{% static 'js/binding-qr.js' %}?v=20261214-bind4"></script>
+<script src="{% static 'js/binding-qr.js' %}?v=20261214-resume2"></script>
 <script src="{% static 'js/key-vault-ui.js' %}?v=20261214-vault2"></script>
 <script src="{% static 'js/private-chat-e2ee.js' %}?v=20261204-v12-review"></script>
 <script src="{% static 'js/group-chat-e2ee.js' %}?v=20261204-v12-review"></script>
-<script src="{% static 'js/file-transfer.js' %}?v=20261204-t19-v12-review"></script>
+<script src="{% static 'js/android-chat.js' %}?v=20261214-native2"></script>
+<script src="{% static 'js/file-transfer.js' %}?v=20261214-t19-native1"></script>
 <script src="{% static 'js/context-menu.js' %}?v=20261207-portrait-lg5"></script>
 <script src="{% static 'js/chat-conversation-actions.js' %}?v=20261207-portrait-lg4"></script>
 <script src="{% static 'js/chat-message-actions.js' %}?v=20261204-m5"></script>
 <script src="{% static 'js/chat-connection.js' %}?v=20261204-v12-review"></script>
 <script src="{% static 'js/chat-notifications.js' %}?v=20261005-t18-review1"></script>
 <script src="{% static 'js/liquid-glass.js' %}?v=20261208-portrait-lg10"></script>
-<script src="{% static 'js/chat.js' %}?v=20261214-t19-vault2"></script>
+<script src="{% static 'js/chat.js' %}?v=20261214-t19-native2"></script>
 <script nonce="{{ request.csp_nonce }}">
   function exportLocalKeyBackup() {
     try {

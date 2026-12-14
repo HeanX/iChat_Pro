@@ -422,7 +422,7 @@
   }
 
   function syncBrowserNotificationState() {
-    if (window.iChatDesktop && window.iChatDesktop.notifications) return;
+    if (window.iChatAndroid || (window.iChatDesktop && window.iChatDesktop.notifications)) return;
     var display = document.getElementById('notif-display');
     if (!display || !('Notification' in window)) return;
     if (Notification.permission === 'denied') {
@@ -434,6 +434,10 @@
   }
 
   async function requestNotificationPermissionIfNeeded() {
+    if (window.iChatAndroid) {
+      var result = await window.iChatAndroid.permission(true);
+      return !!(result && result.ok && result.value === true);
+    }
     // Electron uses native IPC toasts, independently of Web Notification permission.
     if (window.iChatDesktop && window.iChatDesktop.notifications) return true;
     if (!('Notification' in window)) {
@@ -450,7 +454,7 @@
   async function enablePrivateNotifications() {
     var granted = await requestNotificationPermissionIfNeeded();
     if (!granted) {
-      if (window.showToast) window.showToast('浏览器通知权限未开启');
+      if (window.showToast) window.showToast(window.iChatAndroid ? '请在系统设置中允许 iChat Pro 发送通知' : '浏览器通知权限未开启');
       syncBrowserNotificationState();
       return;
     }
@@ -474,7 +478,10 @@
     input.addEventListener('change', async function() {
       if (input.id === 'notif-display' && input.checked) {
         var granted = await requestNotificationPermissionIfNeeded();
-        if (!granted) input.checked = false;
+        if (!granted) {
+          input.checked = false;
+          if (window.iChatAndroid && window.showToast) window.showToast('请在系统设置中允许 iChat Pro 发送通知');
+        }
       }
       queueNotificationSave();
     });

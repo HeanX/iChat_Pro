@@ -1169,7 +1169,7 @@
     const NATIVE_WRITE_CHUNK_BYTES = 2 * 1024 * 1024; // mirrors desktop/file-io.js
 
     function nativeFileBridge() {
-        const bridge = window.iChatDesktop;
+        const bridge = window.iChatDesktop || window.iChatAndroid;
         return bridge && bridge.files && typeof bridge.files.pickSaveTarget === 'function'
             ? bridge.files
             : null;
@@ -1260,7 +1260,8 @@
         let offset = 0;
         try {
             while (offset < blob.size) {
-                const slice = blob.slice(offset, Math.min(offset + NATIVE_WRITE_CHUNK_BYTES, blob.size));
+                const chunkSize = window.iChatAndroid ? 128 * 1024 : NATIVE_WRITE_CHUNK_BYTES;
+                const slice = blob.slice(offset, Math.min(offset + chunkSize, blob.size));
                 const chunk = new Uint8Array(await slice.arrayBuffer());
                 // btoa() only accepts a binary string; 2 MiB keeps the argv-free
                 // JSON payload and the base64 copy comfortably bounded.
@@ -1300,7 +1301,8 @@
         }
         return {
             status: 'saved',
-            token: target.token,
+            // Android's document picker grants a one-shot write, not an open handle.
+            token: window.iChatAndroid ? undefined : target.token,
             fileName: (target && target.fileName) || fileName,
         };
     }
@@ -1354,7 +1356,7 @@
         fetchAndDecryptFile: fetchAndDecryptFile,
         fetchFileKeyBytes: fetchFileKeyBytes,
 
-        // Native save / open (Electron only)
+        // Native save (Android/Electron), open (Electron)
         nativeSaveAvailable: function () { return nativeFileBridge() !== null; },
         saveBlobToDisk: saveBlobToDisk,
         openSavedFile: openSavedFile,

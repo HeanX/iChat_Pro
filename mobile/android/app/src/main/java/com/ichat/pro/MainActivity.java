@@ -178,6 +178,7 @@ public class MainActivity extends BridgeActivity {
 
     private String localOrigin = "https://localhost";
     private String serverOrigin = null;
+    private NativeChatBridge nativeChat;
     private final ActivityResultLauncher<ScanOptions> qrScanner =
         registerForActivityResult(new ScanContract(), result -> {
             String contents = result.getContents();
@@ -250,10 +251,25 @@ public class MainActivity extends BridgeActivity {
         cookieManager.setAcceptThirdPartyCookies(webView, false);
 
         registerQrLoginBridge(webView);
+        if (serverOrigin != null && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            nativeChat = new NativeChatBridge(this, webView, serverOrigin);
+        }
         boolean keystoreAvailable = VmkKeystoreBridge.register(webView, serverOrigin);
         // The WebView exposes this capability before any page script can register a device.
         settings.setUserAgentString(VmkKeystoreBridge.hostUserAgent(settings.getUserAgentString(), keystoreAvailable));
         currentBridge.setWebViewClient(new IChatWebViewClient(currentBridge));
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (nativeChat != null) nativeChat.receive(intent);
+    }
+
+    @Override
+    public void onDestroy() {
+        if (nativeChat != null) nativeChat.close();
+        super.onDestroy();
     }
 
     private void registerQrLoginBridge(WebView webView) {
@@ -450,6 +466,7 @@ public class MainActivity extends BridgeActivity {
         @Override
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
             super.onPageStarted(view, url, favicon);
+            if (nativeChat != null) nativeChat.reset();
             if (serverOrigin != null && OriginPolicy.isSameOrigin(url, serverOrigin)) {
                 pendingMainFrameUrl = url;
                 lastSslOfflineUrl = null;

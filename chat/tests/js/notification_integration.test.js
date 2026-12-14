@@ -46,7 +46,7 @@ function fixture(options = {}) {
     keyPreview: false, activeChatId: options.activeChatId || 99, chatSelectionVersion: 0, messages: [], wsClient: null,
     document: {
       hidden: false, hasFocus: () => false,
-      querySelectorAll: () => [], getElementById: id => elements.get(id) || null,
+      querySelectorAll: selector => options.checkboxes && selector.includes('checkbox') ? options.checkboxes : [], getElementById: id => elements.get(id) || null,
     },
     Notification: { permission: options.permission || 'granted', requestPermission: async () => 'denied' },
     CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init.detail; } },
@@ -94,6 +94,51 @@ function fixture(options = {}) {
     group: (meta) => context.handleGroupMessageReceived({ group_id: 7, message_id: 102, sender_id: 2, sender_name: 'Alice' }, meta),
   };
 }
+
+test('Android routes clicks and applies foreground, muted and catch-up suppression', async () => {
+  const h = fixture();
+  const notices = [];
+  let clicked;
+  h.state.iChatDesktop = null;
+  h.state.document.hasFocus = () => true;
+  h.state.iChatAndroid = {
+    permission() {},
+    notify: id => notices.push(id),
+    listen(account, callback) { assert.equal(account, 1); clicked = callback; },
+  };
+  h.setup();
+  await h.load();
+  await h.private();
+  assert.deepEqual(notices, [7]);
+  await clicked({ conversationId: 7 });
+  assert.deepEqual(h.selected, [7]);
+  h.state.activeChatId = 7;
+  await h.private();
+  h.state.activeChatId = 99;
+  await h.private({ source: 'sync' });
+  h.state.conversationsById[7].muted_until = new Date(Date.now() + 60000).toISOString();
+  await h.private();
+  assert.deepEqual(notices, [7]);
+});
+
+test('Android settings use native permission even without the Web Notification API', async () => {
+  for (const granted of [true, false]) {
+    let change;
+    const input = { id: 'notif-display', checked: true, addEventListener: (_, fn) => { change = fn; } };
+    const h = fixture({ permission: 'denied', checkboxes: [input] });
+    const calls = [];
+    h.state.iChatDesktop = null;
+    h.state.iChatAndroid = { permission: async manual => { calls.push(manual); return { ok: true, value: granted }; } };
+    h.elements.get('notif-display').checked = true;
+    h.context.syncBrowserNotificationState();
+    assert.equal(h.elements.get('notif-display').checked, true);
+    delete h.state.Notification;
+    h.state.queueNotificationSave = () => {};
+    await change();
+    assert.equal(input.checked, granted);
+    assert.equal(calls.filter(Boolean).length, 1);
+  }
+});
 
 test('pending or failed settings requests cannot enable notifications or previews', async () => {
   const request = deferred();

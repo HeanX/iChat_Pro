@@ -2,7 +2,10 @@
 (() => {
   const prefix = 'ichat:bind:1:';
   let generation = 0, stream, timer, startupTimer, video;
+  let resumeScan = null, paused = false;
   function stop() {
+    resumeScan = null;
+    paused = false;
     generation++;
     clearTimeout(timer);
     clearTimeout(startupTimer);
@@ -31,6 +34,7 @@
 
   async function scan(target, accept, failed) {
     stop();
+    resumeScan = () => scan(target, accept, failed);
     video = target;
     const current = generation;
     const canvas = document.createElement('canvas');
@@ -74,6 +78,18 @@
       tick();
     } catch { fail(); }
   }
-  window.addEventListener('pagehide', stop);
+  function pause() {
+    if (!resumeScan || paused) return;
+    const resume = resumeScan;
+    stop();
+    resumeScan = resume;
+    paused = true;
+  }
+  function resume() {
+    if (paused && !document.hidden && resumeScan) void resumeScan();
+  }
+  document.addEventListener('visibilitychange', () => document.hidden ? pause() : resume());
+  window.addEventListener('pagehide', event => event.persisted ? pause() : stop());
+  window.addEventListener('pageshow', resume);
   window.iChatBindingQR = { draw, scan, stop };
 })();

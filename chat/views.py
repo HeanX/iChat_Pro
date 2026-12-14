@@ -854,7 +854,7 @@ def _request_device_id(request):
     return unlocked_device_id(request.user.pk, context.key) if context.v3 else None
 
 
-def _push_http_message(message, *, file=None, forwarded=False):
+def _push_http_message(message, *, file=None, forwarded=False, session=None):
     layer = get_channel_layer()
     if layer is None:
         return
@@ -866,6 +866,8 @@ def _push_http_message(message, *, file=None, forwarded=False):
         recipients = [message.receiver_id]
         if forwarded or file is not None:
             recipients.append(message.sender_id)
+        else:
+            ChatConsumer.mirror_private_message(layer, message, session)
         for uid in recipients:
             data = (
                 _serialize_file_private_message(message, _build_file_sub_object(file, uid), viewer_id=uid)
@@ -2189,8 +2191,12 @@ def send_private_message_view(request, conversation_id):
     # Receiver existence/activity, self-send and block rules live in the
     # messaging service now (single source for HTTP and WS, T32 review fix).
     try:
+        session = request_session(request)
+        push = _push_http_message
+        if data.get('algorithm') != V3_MESSAGE_ALGORITHM:
+            push = partial(push, session=session)
         result = messaging.send_private_message(
-            request.user.pk, data, session=request_session(request), on_created=_push_http_message,
+            request.user.pk, data, session=session, on_created=push,
         )
     except PayloadError as error:
         return _message_payload_error(error)

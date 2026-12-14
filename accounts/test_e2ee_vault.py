@@ -562,6 +562,37 @@ class VaultApiTests(VaultFixture, TestCase):
         self.assertEqual(self.confirm(client, device, token).status_code, 200)
         self.assertEqual(client.get(VAULT).status_code, 200)
 
+    @override_settings(E2EE_ONLINE_SYNC=True)
+    def test_online_sync_requires_recent_login_and_pins_one_device(self):
+        def start(client, name):
+            device, _ = self.make_device(name, self.root['ssk'])
+            return self.post(client, API + 'pairing/start/', {
+                'online': True, 'pending_device_id': device['device_id'],
+                'pending_device_enc_spki': device['device_enc_public_spki'],
+                'pending_device_sign_spki': device['device_sign_public_spki'], 'pk_new_b64': self.key().point,
+            })
+
+        self.assertEqual(start(self.client_with_login(), 'old').json()['error'], 'invalid_vault_proof')
+        fresh = Client(headers=V3)
+        self.assertEqual(fresh.post('/login/', {'username': self.user.username, 'password': PASSWORD}).status_code, 302)
+        self.assertTrue(fresh.get(VAULT + 'status/').json()['online_sync'])
+        response = start(fresh, 'online')
+        self.assertEqual(response.status_code, 201, response.content)
+        sid = response.json()['session_id']
+        discover = API + 'pairing/online/'
+        self.assertEqual(self.owner.get(discover).json()['offers'], [sid])
+        self.assertNotEqual(fresh.get(discover).status_code, 200)
+        self.assertEqual(start(fresh, 'different').json()['error'], 'invalid_vault_proof')
+        self.assertEqual(self.pair_post(self.owner, sid, 'accept').json()['error'], 'pairing_state_conflict')
+        with self.settings(E2EE_ONLINE_SYNC=False):
+            self.assertFalse(fresh.get(VAULT + 'status/').json()['online_sync'])
+            self.assertNotEqual(self.owner.get(discover).status_code, 200)
+        session = fresh.session
+        session['sync_login'] = [self.user.pk, int(time.time()) - 601]
+        session.save()
+        self.assertFalse(fresh.get(VAULT + 'status/').json()['online_sync'])
+        self.assertEqual(start(fresh, 'late').json()['error'], 'invalid_vault_proof')
+
     def test_pairing_registration_cancel_and_attached_confirm(self):
         client = self.client_with_login()
         device, sign = self.make_device('paired', self.root['ssk'], mode='memory_only')

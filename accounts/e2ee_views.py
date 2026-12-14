@@ -6,6 +6,7 @@ import secrets
 from datetime import timedelta
 from functools import wraps
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.hashers import check_password
@@ -26,7 +27,7 @@ from . import e2ee_vault as vault_ops
 from .e2ee_access import ACTIVE, LEGACY, REVOKED, access_error, error_response, request_session, session_access
 from .e2ee_vault import MSK, PIN, RECOVERY, SSK, USK, fail, integer, opaque_id, require, secret_blob, signed
 from .models import (
-    DevicePairingSession, UserBackupKey, UserCrossSigningKey, UserDevice, UserDeviceCertificate, UserDeviceVmkWrap,
+    DevicePairingSession, UserBackupKey, UserCrossSigningKey, UserDevice, UserDeviceCertificate, UserDeviceVmkWrap, UserDeviceSession,
     UserKeyVault, UserKeyVaultSlot, UserPublicKey, UserRootKeyEnvelope,
 )
 
@@ -102,6 +103,7 @@ def status(request, data, vault, access):
     slots = UserKeyVaultSlot.objects.filter(user=request.user).order_by('slot_type')
     result = {
         'account_mode': access.mode,
+        'online_sync': can_receive_sync(request, access),
         'enabled_slots': [slot.slot_type for slot in slots],
         'slots': {
             slot.slot_type: {
@@ -370,6 +372,7 @@ def confirm_unlock(request, data, vault, access, device_id):
     require(binding and binding.device_id == device.pk and not binding.is_vmk_unlocked, 'invalid_vault_proof')
     digest, pairing = vault_ops.checked_grant(request, vault, data['unlock_token'], device_keys(device))
     vault_ops.consume_grant(vault, digest, pairing)
+    request.session.pop('sync_login', None)
     binding.is_vmk_unlocked = True
     binding.save(update_fields=['is_vmk_unlocked'])
     if device.vmk_storage_mode == vault_ops.PERSISTENT and device.requires_fresh_unlock:
@@ -648,6 +651,28 @@ def p256_point(value):
     return value
 
 
+def can_receive_sync(request, access):
+    stamp = request.session.get('sync_login')
+    return bool(settings.E2EE_ONLINE_SYNC and access.binding != ACTIVE and stamp
+                and stamp[0] == request.user.pk and 0 <= timezone.now().timestamp() - stamp[1] < 600)
+
+
+@endpoint('GET')
+def online(request, data, vault, access):
+    enrolled(vault)
+    device = active_device(request, access)
+    require(settings.E2EE_ONLINE_SYNC, 'pairing_not_found')
+    offers = DevicePairingSession.objects.filter(
+        user=request.user, status=vault_ops.PAIR.STARTED, exchange__online=True,
+        expires_at__gt=timezone.now(), vmk_epoch=vault.vmk_epoch,
+    ).exclude(initiator_session_key=request.session.session_key).order_by('expires_at')
+    # Discovery is a hint only. Accept and delivery independently recheck both sessions.
+    return JsonResponse({
+        'offers': [p.pk for p in offers[:16] if p.exchange['device'][0] != device.device_id],
+        'vault_version': vault.vault_version,
+    })
+
+
 @endpoint('POST')
 def pairing_start(request, data, vault, access):
     enrolled(vault)
@@ -660,6 +685,18 @@ def pairing_start(request, data, vault, access):
     else:
         require(not UserDevice.objects.filter(user=request.user, device_id=pending[0]).exists(),
                 'device_already_registered')
+    automatic = data.get('online', False)
+    require(type(automatic) is bool)
+    if automatic:
+        require(can_receive_sync(request, access) and request_session(request).v3, 'invalid_vault_proof')
+        previous = DevicePairingSession.objects.filter(
+            user=request.user, initiator_session_key=request.session.session_key, exchange__online=True,
+        )
+        # A retry can replace an abandoned exchange, never change its target keys.
+        require(all(p.exchange['device'] == pending for p in previous), 'invalid_vault_proof')
+        previous.exclude(status__in=vault_ops.TERMINAL_PAIR_STATES).update(
+            status=vault_ops.PAIR.CANCELLED, delivery={},
+        )
     pk_new = p256_point(data['pk_new_b64'])
     pairing = DevicePairingSession.objects.create(
         session_id=secrets.token_urlsafe(24), user=request.user, initiator_session_key=request.session.session_key,
@@ -667,6 +704,12 @@ def pairing_start(request, data, vault, access):
         exchange={'device': pending, 'pk_new_b64': pk_new},
         expires_at=timezone.now() + timedelta(seconds=vault_ops.GRANT_TTL),
     )
+    if automatic:
+        pairing.exchange['online'] = True
+        recipients = UserDeviceSession.objects.filter(
+            device__user=request.user, device__is_revoked=False, is_vmk_unlocked=True,
+        ).values_list('session_key', flat=True)
+        vault_ops.broadcast(request.user.pk, 'pairing.updated', {'online': True}, session_keys=recipients)
     pairing.exchange['start_payload'] = crypto.sas_start_payload(pairing.pk, request.user.pk, *pending, pk_new)
     pairing.save(update_fields=['exchange'])
     pairing_update(pairing)
@@ -769,6 +812,10 @@ def pairing_action(request, data, vault, access, session_id, action):
     party = pairing_party(request, pairing)
     preview = action == 'status' and pairing.status == states.STARTED and access.binding == ACTIVE
     require(party or preview or action == 'accept', 'pairing_not_found')
+    if action == 'accept':
+        require(data.get('online', False) is pairing.exchange.get('online', False), 'pairing_state_conflict')
+    if pairing.exchange.get('online') and action not in ('cancel', 'status'):
+        require(settings.E2EE_ONLINE_SYNC, 'pairing_not_found')
     if pairing.status not in vault_ops.TERMINAL_PAIR_STATES and pairing.expires_at <= timezone.now():
         pairing.status = states.EXPIRED
         pairing.delivery = {}

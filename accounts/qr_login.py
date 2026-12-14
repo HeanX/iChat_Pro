@@ -18,6 +18,7 @@ from django.utils.crypto import constant_time_compare
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
 
+from .e2ee_vault import mark_sync_login
 from .models import QRLoginChallenge
 from .views import _safe_next_url
 
@@ -162,5 +163,6 @@ def status(request):
         return _expired_response()
 
     login(request, account)
+    mark_sync_login(request, account)
     request.session.set_expiry(None if request.POST.get('remember_me') == '1' else 0)
     return _authenticated_response(request)

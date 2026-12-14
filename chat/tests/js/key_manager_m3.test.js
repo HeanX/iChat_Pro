@@ -173,32 +173,28 @@ test('Path A matches the historical fingerprint and SPKI without displacing the 
   await sameKey(await KM.getCurrentPrivateKey(), active.key);
 });
 
-test('Path C validates imported versions, preserves original handles and uses the vault rotation entry point', async () => {
-  const [initial, active, replacement] = await Promise.all([identity(1), identity(4), identity(5)]);
+test('Path C validates imported versions, preserves original handles and imports without rotating the active key', async () => {
+  const [initial, active] = await Promise.all([identity(1), identity(4)]);
   active.server.is_active = true;
-  replacement.server.is_active = true;
   const db = resetFixture([[uid, active.key], [uid + ':v4', active.key], ['u:42:legacy:unversioned', active.key]]);
   global.fetch = async path => {
     assert.equal(path, '/api/keys/fingerprints/');
     return { ok: true, json: async () => ({ user_id: Number(uid), keys: [active.server, initial.server] }) };
   };
   window.iChatKeyVault = { current: () => ({
-    rotateCompatKey: async imported => {
-      assert.equal(imported[1].key_version, 1);
-      assert.equal(imported[1].private_key.d, initial.record.private_key.d);
-      assert.deepEqual(Object.keys(imported), ['1']);
-      await KM.installCompatibility(uid, replacement.server, { ...imported, 5: replacement.record });
-      return replacement.server;
+    importCompatibilityBackup: async record => {
+      assert.equal(record.private_key.d, initial.record.private_key.d);
+      await KM.installCompatibility(uid, active.server, { 1: initial.record });
     }
   }) };
   try {
     const result = await KM.importBackup({ text: async () => JSON.stringify(initial.record) });
-    assert.equal(result.key_version, 5);
+    assert.equal(result.key_version, 1);
     await sameKey(await KM.getCurrentPrivateKey(1), initial.key);
     await sameKey(await KM.getCurrentPrivateKey(4), active.key);
     await sameKey(db.data.get('u:42:legacy:unversioned'), active.key);
-    await sameKey(await KM.getCurrentPrivateKey(), replacement.key);
-    assert.equal(KM.loadCurrentRecord().key_version, 5);
+    await sameKey(await KM.getCurrentPrivateKey(), active.key);
+    assert.equal(KM.loadCurrentRecord().key_version, 4);
     assert(!KM.loadCurrentRecord().private_key);
   } finally {
     delete window.iChatKeyVault;

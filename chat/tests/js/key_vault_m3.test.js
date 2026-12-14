@@ -306,11 +306,15 @@ function serviceFixture(initialKeys = []) {
       }
       return response(device, s.locked);
     }
+    if (path === 'pairing/online/') {
+      return { offers: [...pairing].filter(([, p]) => p.status === 'started' && p.exchange.online)
+        .map(([id]) => id), vault_version: installed.vault.vault_version };
+    }
     if (path === 'pairing/start/') {
       const id = 'pair-' + ++sequence;
       const [device_id, device_enc_public_spki, device_sign_public_spki] = fields();
       const start = V.startPayload(id, uid, { device_id, device_enc_public_spki, device_sign_public_spki }, data.pk_new_b64);
-      pairing.set(id, { device: fields(), status: 'started', exchange: { start_payload: start, pk_new_b64: data.pk_new_b64 } });
+      pairing.set(id, { device: fields(), status: 'started', exchange: { start_payload: start, pk_new_b64: data.pk_new_b64, online: !!data.online } });
       return { session_id: id, start_payload: start };
     }
     const pairPath = /^pairing\/([^/]+)\/([^/]+)\/$/.exec(path);
@@ -497,6 +501,30 @@ test('credential unlock never requests root, verifies PoP and provisions indepen
   assert.equal(request.include_root, false);
   const trust = await client.signPeerTrust(9, 'A'.repeat(64));
   assert(await C.verify(server.installed.usk.public_spki, C.payload.trust(uid, 1, 9, 'A'.repeat(64)), trust.signature));
+});
+
+test('online enrollment discovers only automatic offers and cannot silently approve manual pairing', async () => {
+  const { server, old } = await readyServer();
+  const fresh = server.client('fresh');
+  await fresh.connect();
+  const manual = await fresh.startPairing();
+  assert.deepEqual((await old.onlineOffers()).offers, []);
+  await assert.rejects(old.acceptPairing(manual, true), { code: 'pairing_state_conflict' });
+  await assert.rejects(fresh.progressOnline(), { code: 'pairing_state_conflict' });
+  await fresh.cancelPairing();
+  const sid = await fresh.startPairing(true);
+  assert.deepEqual((await old.onlineOffers()).offers, [sid]);
+  await assert.rejects(old.acceptPairing(sid), { code: 'pairing_state_conflict' });
+  await old.acceptPairing(sid, true);
+  for (let i = 0; i < 6; i++) {
+    if (old.onlinePairing) await old.progressOnline();
+    if (fresh.onlinePairing) await fresh.progressOnline();
+  }
+  assert.equal(fresh.state, 'unlocked');
+  assert.equal(server.pairing.get(sid).status, 'consumed');
+  assert.deepEqual(fresh.compatSyncStatus(), old.compatSyncStatus());
+  assert.equal(fresh.onlinePairing, false);
+  assert.equal(old.onlinePairing, false);
 });
 
 test('full six-step SAS registers and re-unlocks a locked device while delivering only VMK and epoch', async () => {

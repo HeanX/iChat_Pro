@@ -1,6 +1,12 @@
 {% extends 'base_auth.html' %}
 
 {% block title %}确认扫码登录 — iChat Pro{% endblock %}
+{% block extra_css %}
+  {{ block.super }}
+  {% if state == 'approved' and e2ee_online_sync %}
+    <meta http-equiv="refresh" content="1;url={% url 'index' %}">
+  {% endif %}
+{% endblock %}
 {% block auth_wrapper_class %}auth-wrapper-login{% endblock %}
 {% block auth_card_class %}auth-card-login{% endblock %}
 
@@ -14,6 +20,9 @@
     <p class="auth-section-sub">账号 <strong>{{ request.user.get_username }}</strong> 将登录到显示以下核对码的设备：</p>
     <p class="qr-confirmation-code" id="qr-confirmation-code">{{ code }}</p>
     <p class="auth-section-sub">请确认这是你正在使用的登录页，且两端显示的核对码一致。</p>
+    {% if e2ee_online_sync %}
+      <p class="auth-section-sub">确认后，新设备会自动同步聊天密钥，可读取已同步的历史消息。</p>
+    {% endif %}
     <form method="post" class="qr-confirmation-actions">
       {% csrf_token %}
       <button type="submit" class="auth-submit" id="qr-confirm-submit">确认登录</button>
@@ -24,7 +33,11 @@
       <i data-lucide="check-circle-2"></i>
     </div>
     <h1 class="auth-section-title" id="qr-confirmation-title">已确认登录</h1>
-    <p class="auth-section-sub">请返回刚才的设备，登录页将自动进入聊天界面。</p>
+    {% if e2ee_online_sync %}
+      <p class="auth-section-sub">正在返回聊天，请保持此设备在线以同步密钥。</p>
+    {% else %}
+      <p class="auth-section-sub">请返回刚才的设备，登录页将自动进入聊天界面。</p>
+    {% endif %}
     <div class="auth-nav auth-nav-standalone">
       <a href="{% url 'index' %}">返回聊天</a>
     </div>

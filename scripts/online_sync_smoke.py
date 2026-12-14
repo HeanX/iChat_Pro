@@ -1,0 +1,180 @@
+"""Local Chromium smoke test. Uses a temporary SQLite database and loopback Daphne."""
+import os
+import secrets
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+
+def exercise(url, password):
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+
+        recovery = {}
+        errors = []
+
+        def login(name, first=False, page=None, recover=False, resume=None):
+            page = page or browser.new_page()
+            page.set_default_timeout(28000)
+            page.on("console", lambda msg: print(msg.text[:120]) if "OnlineSync" in msg.text else None)
+            page.on("pageerror", lambda error: print("page error", error.message[:120]))
+            page.on("response", lambda r: errors.append((r.status, r.url.split("/")[-2]))
+                    if r.status >= 500 and "/api/" in r.url else None)
+            page.goto(url + "/login/?mode=password", wait_until="domcontentloaded")
+            page.fill('[name=username]', name)
+            page.fill('[name=password]', password)
+            page.click("#submit-btn")
+            page.wait_for_url(url + "/", wait_until="domcontentloaded")
+            if first:
+                page.wait_for_selector('[data-vault-view=backup] output:visible')
+                recovery[name] = page.locator('[data-vault-view=backup] output').text_content()
+                assert recovery[name]
+                page.click('[data-vault-action=saved]')
+            if recover:
+                page.click('[data-vault-action=manual]')
+                page.wait_for_selector('#key-vault-dialog:not([aria-busy]) [data-vault-view=unlock]:visible')
+                page.fill('[data-vault-view=unlock] [name=credential]', recovery[name])
+                page.click('[data-vault-view=unlock] [type=submit]')
+            if resume:
+                page.wait_for_selector('[data-vault-view=online]')
+                resume.goto(url + "/", wait_until="domcontentloaded")
+            try:
+                page.wait_for_function("!!window.iChatKeyVault?.current()")
+                page.wait_for_function("typeof conversationsById !== 'undefined' && !!conversationsById[1]")
+            except Exception:
+                print("Vault status", page.locator("#key-vault-status").text_content())
+                raise
+            page.evaluate("selectChat(1)")
+            return page
+
+        def send(page, text):
+            page.fill("#chat-input-textarea", text)
+            page.evaluate("sendMessage()")
+
+        def received(page, text):
+            page.wait_for_function("text => document.body.innerText.includes(text)", arg=text)
+
+        a = login("syncAlice", True)
+        peer = login("syncBob", True)
+        send(peer, "before-join")
+        received(a, "before-join")
+        print("First contact OK")
+        b = login("syncAlice")
+        received(b, "before-join")
+        print("Auto sync and history OK")
+        send(b, "after-join")
+        received(peer, "after-join")
+        received(a, "after-join")
+        print("Live messages OK")
+        b.reload(wait_until="domcontentloaded")
+        b.wait_for_function("!!window.iChatKeyVault?.current() && !!conversationsById[1]")
+        b.evaluate("selectChat(1)")
+        received(b, "before-join")
+        received(b, "after-join")
+        print("Reload OK")
+        for page in (peer, a, b):
+            page.evaluate("selectChat(2)")
+        send(peer, "group-incoming")
+        received(a, "group-incoming")
+        received(b, "group-incoming")
+        send(b, "group-outgoing")
+        received(peer, "group-outgoing")
+        received(a, "group-outgoing")
+        print("Group messages OK")
+        original_id = b.evaluate("iChatKeyVault.current().messageDevice().device_id")
+        b.evaluate("document.querySelector('#key-vault-dialog [data-key-vault-logout=normal]').click()")
+        b.wait_for_url("**/login/**", wait_until="domcontentloaded")
+        a.goto("about:blank")
+        b = login("syncAlice", page=b, resume=a)
+        assert original_id == b.evaluate("iChatKeyVault.current().messageDevice().device_id")
+        received(b, "after-join")
+        print("Same device re-login and late sender OK")
+        a.close()
+        b.close()
+        fallback = login("syncAlice", recover=True)
+        received(fallback, "after-join")
+        fallback.evaluate("selectChat(2)")
+        received(fallback, "group-incoming")
+        received(fallback, "group-outgoing")
+        print("Recovery without online peers OK")
+        desktop = browser.new_context()
+        qr = desktop.new_page()
+        with qr.expect_response(url + "/login/qr/start/") as challenge:
+            qr.goto(url + "/login/", wait_until="domcontentloaded")
+        # Simulate the scanner opening the fixture QR on the unlocked device.
+        fallback.goto(url + "/login/qr/confirm/" + challenge.value.json()["token"] + "/",
+                      wait_until="domcontentloaded")
+        fallback.click("#qr-confirm-submit")
+        fallback.wait_for_url(url + "/", wait_until="domcontentloaded")
+        qr.wait_for_url(url + "/", wait_until="domcontentloaded")
+        follower = desktop.new_page()
+        follower.goto(url + "/", wait_until="domcontentloaded")
+        for tab in (qr, follower):
+            tab.wait_for_function("!!window.iChatKeyVault?.current() && !!conversationsById[1]")
+            tab.evaluate("selectChat(1)")
+            received(tab, "before-join")
+        assert qr.evaluate("iChatKeyVault.current().messageDevice().device_id") == follower.evaluate(
+            "iChatKeyVault.current().messageDevice().device_id")
+        print("QR authorization and two tabs OK")
+        browser.close()
+        assert not errors, errors
+
+
+def main():
+    root = Path(__file__).resolve().parents[1]
+    os.chdir(root)
+    sys.path.insert(0, str(root))
+    with tempfile.TemporaryDirectory() as temp:
+        os.environ.update(DJANGO_SETTINGS_MODULE="ichat_pro.settings", DJANGO_DEBUG="True",
+                          DATABASE_URL="sqlite:///" + (Path(temp) / "sync.sqlite3").as_posix(),
+                          REDIS_URL="", E2EE_ONLINE_SYNC="true", DJANGO_TAILWIND_CDN="False")
+        import django
+        django.setup()
+        from django.core.management import call_command
+        from django.contrib.auth import get_user_model
+        from django.db import connections
+        from accounts.models import Contact
+        from chat.models import Conversation, ConversationMember
+        call_command("migrate", interactive=False, verbosity=0)
+        password = secrets.token_urlsafe(24)
+        a, b = [get_user_model().objects.create_user(name, password=password)
+                for name in ("syncAlice", "syncBob")]
+        Contact.objects.create(user=a, contact=b)
+        chat = Conversation.objects.create(type="single", created_by=a)
+        for user in (a, b):
+            ConversationMember.objects.create(conversation=chat, user=user)
+        group = Conversation.objects.create(type="group", created_by=a, name="Sync Group")
+        ConversationMember.objects.create(conversation=group, user=a, role="owner")
+        ConversationMember.objects.create(conversation=group, user=b)
+        connections.close_all()
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        address = f"127.0.0.1:{port}"
+        server = subprocess.Popen([sys.executable, "manage.py", "runserver", address, "--noreload"],
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            for _ in range(100):
+                with socket.socket() as sock:
+                    if sock.connect_ex(("127.0.0.1", port)) == 0:
+                        break
+                if server.poll() is not None:
+                    raise RuntimeError("Test server failed to start")
+                time.sleep(.1)
+            if sys.platform == "win32":
+                import asyncio
+                asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
+            exercise("http://" + address, password)
+        finally:
+            server.terminate()
+            server.wait(timeout=10)
+            time.sleep(.3)
+
+
+if __name__ == "__main__":
+    main()

@@ -10,7 +10,8 @@ def tailwind(request):
     """
     return {
         "use_tailwind_cdn": getattr(settings, "TAILWIND_CDN", False),
-        "e2ee_vault_setup_required": settings.E2EE_V3_MANDATORY_SETUP,
+        "e2ee_vault_setup_required": settings.E2EE_V3_MANDATORY_SETUP or settings.E2EE_ONLINE_SYNC,
+        "e2ee_online_sync": settings.E2EE_ONLINE_SYNC,
     }
 
 

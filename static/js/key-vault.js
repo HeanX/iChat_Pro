@@ -473,6 +473,7 @@
     #operation = null;
     #pairing = null;
     #activeCompatVersion = null;
+    #missingVersions = [];
     #hasActiveRoamingCompat = false;
 
     constructor(uid, store = root.iChatKeyManager, transport = request) {
@@ -559,6 +560,7 @@
       if (this.#vmk) this.#vmk.fill(0);
       this.#vmk = this.#vault = this.#epoch = this.#version = null;
       this.#activeCompatVersion = null;
+      this.#missingVersions = [];
       this.#hasActiveRoamingCompat = false;
     }
 
@@ -580,10 +582,14 @@
       this.#epoch = envelope.vmk_epoch;
       this.#version = envelope.vault_version;
       this.#activeCompatVersion = active?.key_version ?? null;
+      this.#missingVersions = history.filter(key => !roaming[key.key_version]?.private_key)
+        .map(key => key.key_version);
       this.#hasActiveRoamingCompat = !!(active && roaming[active.key_version]?.private_key);
       this.state = 'unlocked';
       return this.state;
     }
+
+    get missingVersions() { return [...this.#missingVersions]; }
 
     compatSyncStatus() {
       return {
@@ -830,6 +836,7 @@
     async status({ rotation = false } = {}) {
       const status = await this.request(rotation ? 'vault/status/?rotation=1' : 'vault/status/');
       this.accountMode = status.account_mode;
+      this.onlineEligible = status.online_sync === true;
       this.enabledSlots = status.enabled_slots;
       return status;
     }
@@ -1079,7 +1086,13 @@
       return { secret: pair.privateKey, public: b64(await subtle().exportKey('raw', pair.publicKey)) };
     }
 
-    startPairing() {
+    async onlineOffers() {
+      this.#requireUnlocked();
+      const { offers, vault_version } = await this.request('pairing/online/');
+      return { offers, stale: vault_version > this.#version };
+    }
+
+    startPairing(online = false) {
       return this.run(async () => {
         requireValue(!this.#pairing, 'pairing_already_started');
         await this.#beforeNewAuthorization();
@@ -1088,19 +1101,20 @@
         const existing = this.state === 'attached_locked';
         const device = existing ? this.#device : await this.#pendingDevice();
         const ephemeral = await this.#ephemeral();
-        const result = await this.request('pairing/start/', { ...deviceFields(device), pk_new_b64: ephemeral.public });
+        const result = await this.request('pairing/start/', { ...deviceFields(device), pk_new_b64: ephemeral.public, ...(online ? { online } : {}) });
         const start = startPayload(result.session_id, this.uid, device, ephemeral.public);
         requireValue(JSON.stringify(start) === JSON.stringify(result.start_payload), 'invalid_sas_start');
-        this.#pairing = { sid: result.session_id, start, ephemeral, device, existing, side: 'new' };
+        this.#pairing = { sid: result.session_id, start, ephemeral, device, existing, online, side: 'new' };
         return result.session_id;
       });
     }
 
-    acceptPairing(sid) {
+    acceptPairing(sid, online = false) {
       return this.run(async () => {
         this.#requireUnlocked();
         requireValue(!this.#pairing, 'pairing_already_started');
         const state = await this.#pairRequest(sid, 'status');
+        requireValue((state.exchange?.online === true) === online, 'pairing_state_conflict');
         const start = state.exchange?.start_payload;
         requireValue(state.status === 'started' && start?.length === 7 && start[0] === 'ichat-sas-start-v2' &&
           state.session_id === sid && start[1] === sid && start[2] === Number(this.uid) &&
@@ -1109,8 +1123,8 @@
         await Promise.all([importSpki(start[4]), importSpki(start[5]), importPoint(start[6])]);
         const ephemeral = await this.#ephemeral();
         const committed = await commitment(ephemeral.public, start);
-        await this.#pairRequest(sid, 'accept', { commitment: committed });
-        this.#pairing = { sid, start, ephemeral, device, side: 'old', committed };
+        await this.#pairRequest(sid, 'accept', { commitment: committed, ...(online ? { online } : {}) });
+        this.#pairing = { sid, start, ephemeral, device, online, side: 'old', committed };
         await this.#pairRequest(sid, 'key', { pk_old_b64: ephemeral.public });
         return sid;
       });
@@ -1124,8 +1138,32 @@
         this.#forgetPairing();
         throw new VaultError('pairing_' + state.status);
       }
+      requireValue((state.exchange?.online === true) === pair.online, 'pairing_state_conflict');
       return state;
     }
+
+    // Only a server-authorized online exchange may progress without human SAS comparison.
+    async progressOnline() {
+      const pair = this.#pairing;
+      requireValue(pair?.online, 'pairing_state_conflict');
+      // Order the two writers even when both tabs are woken by the same push.
+      // The source commits its MAC first, the receiver then verifies it before
+      // the source verifies the response and publishes the wrapped secret.
+      if (pair.side === 'new' && !pair.confirmed && !(await this.#pairState()).exchange.mac_old) {
+        return 'waiting_for_peer';
+      }
+      if (!pair.confirmed) {
+        if (!await this.sasDisplay()) return 'waiting_for_peer';
+        requireValue(this.#pairing === pair, 'pairing_state_conflict');
+        await this.confirmSas();
+      }
+      if (pair.side === 'old' && !(await this.#pairState()).exchange.verified_new) {
+        return 'waiting_for_peer';
+      }
+      return this.advancePairing();
+    }
+
+    get onlinePairing() { return this.#pairing?.online === true; }
 
     sasDisplay() {
       return this.run(async () => {

@@ -10,6 +10,7 @@
   const logoutScope = {
     expected_user_id: String(manager.accountId()), expected_session_digest: panel.dataset.sessionDigest || ''
   };
+  const online = panel.dataset.onlineSync === 'true';
   const mandatory = panel.dataset.mandatory === 'true';
   const forms = Object.fromEntries([...panel.querySelectorAll('[data-vault-view]')].map(view => [view.dataset.vaultView, view]));
   const find = selector => panel.querySelector(selector);
@@ -19,6 +20,28 @@
   const locked = () => !['legacy_v2', 'unlocked'].includes(client.state);
   const blocked = () => locked() || (mandatory && client.state === 'legacy_v2');
   let busy = false;
+  let syncTimer;
+  let syncing = false;
+  let manual = false;
+  let since = 0;
+  let retries = 0;
+  let serving = false;
+  let releaseEnrollment;
+
+  // Only one tab can own the ephemeral enrollment key. Followers re-read
+  // IndexedDB after the leader finishes, or take over if that tab closes.
+  async function claimEnrollment() {
+    if (releaseEnrollment || !navigator.locks) return true;
+    return new Promise((resolve, reject) => {
+      navigator.locks.request('ichat-online:' + client.uid, { ifAvailable: true }, lock => {
+        if (!lock) return resolve(false);
+        return new Promise(release => {
+          releaseEnrollment = () => { releaseEnrollment = undefined; release(); };
+          resolve(true);
+        });
+      }).catch(reject);
+    });
+  }
   let showing;
   let connection;
   let connected = false;
@@ -51,7 +74,7 @@
     showing = name;
     for (const [id, element] of Object.entries(forms)) element.hidden = id !== name;
     status.textContent = message;
-    button('close').hidden = blocked() || name === 'pair';
+    button('close').hidden = blocked() || name === 'pair' || name === 'backup';
     if (name !== 'pair') clearTimeout(pairTimer);
     if (name !== 'unlock') clearTimeout(pinTimer);
     if (!panel.open) panel.showModal();
@@ -122,6 +145,9 @@
     el.textContent = info.hasActiveRoamingKey
       ? t('compat_synced', info.activeKeyVersion)
       : t('compat_unsynced', info.activeKeyVersion);
+    if (client.missingVersions?.length) {
+      el.textContent += ' ' + t('history_gap', client.missingVersions.map(v => 'v' + v).join(', '));
+    }
   }
 
   function syncRoamingCompat() {
@@ -138,6 +164,7 @@
       return result;
     }).catch(error => {
       console.warn('[KeyVaultUI] Auto-sync roaming compatibility key failed:', error);
+      window.showToast?.(t('operation_failed'));
       return null;
     }).finally(() => {
       compatSyncInFlight = undefined;
@@ -176,7 +203,95 @@
     view('manage', message);
   }
 
+  // A single timer drives both sides. WS wakes it early, polling also covers
+  // the settings page and changes missed while a WebView was suspended.
+  function wake(delay = 0) {
+    if (!online || signingOut) return;
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(syncStep, delay);
+  }
+
+  async function syncStep() {
+    if (signingOut || !connected || syncing) return;
+    if (busy || compatSyncInFlight) return wake(500);
+    const receive = showing === 'online' && locked() && !manual;
+    if (!receive && client.state !== 'unlocked') return;
+    syncing = true;
+    let delay = 20000;
+    try {
+      if (!client.onlinePairing) {
+        if (receive) {
+          if (!await claimEnrollment()) { delay = 1200; return; }
+          // A sibling tab might already have finished enrollment.
+          await client.connect();
+          if (client.state === 'unlocked') return finish();
+          if (!client.onlineEligible) {
+            manual = true;
+            await openState();
+            status.textContent = t('online_expired');
+            return;
+          }
+          await client.startPairing(true);
+          if (client.state === 'unlocked') return finish();
+          since = Date.now();
+        } else {
+          if (showing === 'pair') return;
+          const { offers, stale } = await client.onlineOffers();
+          if (stale) {
+            await client.refresh(client.captureRefreshScope());
+            updateCompatStatus();
+            window.dispatchEvent(new CustomEvent('ichat:vault-compat-synced', { detail: {} }));
+          }
+          if (!offers.length || signingOut || busy) return;
+          await client.acceptPairing(offers[0], true);
+          serving = true;
+          since = Date.now();
+        }
+      }
+      if (!client.onlinePairing || signingOut) return;
+      if (Date.now() - since > (serving ? 30000 : 90000)) {
+        await client.cancelPairing();
+        serving = false;
+        delay = 1000;
+        return;
+      }
+      const result = await client.progressOnline();
+      retries = 0;
+      if (result === 'unlocked') return finish();
+      if (result === 'delivered') {
+        serving = false;
+        window.showToast?.(t('online_sent'));
+        delay = 1000;
+        return;
+      }
+      if (receive && result === 'waiting_for_delivery') status.textContent = t('online_busy');
+      delay = serving || result === 'waiting_for_delivery' ? 550 : 2500;
+    } catch (error) {
+      if (error.code === 'device_revoked') return void vault.onDeviceRevoked();
+      if (error.code === 'vault_refresh_requires_unlock') return window.location.reload();
+      console.warn('[OnlineSync]', error.code || error.name);
+      if (error.code === 'vault_operation_in_progress') { delay = 750; return; }
+      if (client.onlinePairing) await client.cancelPairing().catch(() => {});
+      serving = false;
+      delay = 3000;
+      if (receive && ++retries >= 3) {
+        manual = true;
+        await openState().catch(() => view('retry'));
+        status.textContent = t('operation_failed');
+      }
+    } finally {
+      if (manual || signingOut || showing !== 'online') releaseEnrollment?.();
+      syncing = false;
+      wake(delay);
+    }
+  }
+
   async function openState() {
+    if (online && locked() && client.onlineEligible && !manual) {
+      view('online', t('online_wait'));
+      wake();
+      return;
+    }
     if (client.state === 'legacy_v2') {
       view('setup');
       showRecovery(forms.setup);
@@ -186,8 +301,10 @@
       return;
     }
     if (client.state === 'unlocked') return manage();
+    const info = await client.status();
     view('unlock');
-    configureUnlock(await client.status());
+    configureUnlock(info);
+    if (online) button('online').hidden = !client.onlineEligible;
   }
 
   function clearInputs() {
@@ -204,6 +321,7 @@
     clearTimeout(pinTimer);
     clearTimeout(pairTimer);
     showing = null;
+    releaseEnrollment?.();
     clearInputs();
     panel.close();
     if (!blocked()) {
@@ -211,7 +329,10 @@
       ready = undefined;
       waitForUnlock = undefined;
       window.dispatchEvent(new Event(client.state === 'unlocked' ? 'ichat:vault-unlocked' : 'ichat:vault-ready'));
-      if (client.state === 'unlocked') void syncRoamingCompat();
+      if (client.state === 'unlocked') {
+        void syncRoamingCompat();
+        wake();
+      }
     }
   }
 
@@ -320,8 +441,22 @@
   }
 
   function startConnection() {
-    if (!connection) connection = client.connect().then(state => {
+    if (!connection) connection = client.connect().then(async state => {
+      if (online && state === 'legacy_v2') {
+        const recovery = vault.generateRecovery();
+        try {
+          await client.initialize(recovery);
+          view('backup');
+          forms.backup.querySelector('[data-vault-recovery]').textContent = recovery;
+        } catch (error) {
+          // Two first logins can race. Only the committed vault is authoritative.
+          if (error.code !== 'vault_already_initialized') throw error;
+          await client.connect();
+        }
+        state = client.state;
+      }
       connected = true;
+      wake();
       return state;
     }).catch(error => {
       connection = undefined;
@@ -367,9 +502,28 @@
   }
 
   const clicks = {
-    close: () => { if (!blocked() && showing !== 'pair') finish(); },
+    close: () => { if (!blocked() && !['pair', 'backup'].includes(showing)) finish(); },
+    saved: finish,
+    copy: async () => {
+      await navigator.clipboard.writeText(forms.backup.querySelector('[data-vault-recovery]').textContent);
+      status.textContent = t('copied');
+    },
+    manual: async () => {
+      manual = true;
+      while (syncing) await new Promise(resolve => setTimeout(resolve, 50));
+      if (client.state === 'unlocked') return finish();
+      if (client.onlinePairing) await client.cancelPairing();
+      releaseEnrollment?.();
+      await openState();
+    },
+    online: async () => {
+      manual = false;
+      retries = 0;
+      await openState();
+    },
     retry: async () => {
       await startConnection();
+      if (showing === 'backup') return;
       if (!blocked()) finish();
       else await openState();
     },
@@ -542,6 +696,14 @@
     void action(() => signOut(mode, url.href));
   });
 
+  vault.renderSyncStatus = (subtitle, label) => {
+    if (!online || client.state !== 'unlocked') return;
+    const { activeKeyVersion, hasActiveRoamingKey } = client.compatSyncStatus();
+    if (subtitle) subtitle.textContent = t('manage_vault');
+    if (label) label.textContent = client.missingVersions.length
+      ? t('history_gap', client.missingVersions.map(v => 'v' + v).join(', '))
+      : t(hasActiveRoamingKey ? 'compat_synced' : 'compat_unsynced', activeKeyVersion);
+  };
   vault.sessionState = () => ({
     ready: connected, unlocked: client.state === 'unlocked', managed: vault.managed(manager.accountId()),
     legacyAllowed: connected && client.state === 'legacy_v2' && !mandatory
@@ -585,6 +747,7 @@
     if (showing === 'manage') return action(manage);
   };
   vault.onPairingUpdated = event => {
+    if (event.online || client.onlinePairing) wake(100);
     if (showing === 'pair' && event.session_id === pairId) void action(updatePair);
   };
   vault.onVaultUpdated = async (scope, onTransientFailure) => {
@@ -684,6 +847,10 @@
     pending.attempt();
   };
 
+  if (online) {
+    window.addEventListener('online', () => wake());
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+  }
   startConnection().then(() => {
     if (blocked() && !panel.open) void action(openState);
     if (client.state === 'unlocked') void syncRoamingCompat();

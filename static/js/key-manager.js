@@ -504,9 +504,8 @@
     const vault = window.iChatKeyVault?.current();
     if (vault) {
       if (!matches.length) throw new Error('This backup does not match a registered key for this account.');
-      return vault.rotateCompatKey(
-        Object.fromEntries(matches.map(key => [key.key_version, { ...record, key_version: key.key_version }]))
-      );
+      await vault.importCompatibilityBackup(record);
+      return matches[0];
     }
     if (window.iChatKeyVault?.managed(userId)) throw new Error('Unlock the key vault before importing a backup.');
     if (!matches.length) {

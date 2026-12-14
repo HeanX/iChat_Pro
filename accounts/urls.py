@@ -126,6 +126,7 @@ urlpatterns = [
     path('api/keys/devices/lookup/', e2ee_views.lookup_devices, name='device-lookup'),
     path('api/keys/devices/<str:device_id>/attach-session/', e2ee_views.attach, name='device-attach'),
     path('api/keys/devices/<str:device_id>/confirm-unlock/', e2ee_views.confirm_unlock, name='device-confirm-unlock'),
+    path('api/keys/pairing/online/', e2ee_views.online, name='pairing-online'),
     path('api/keys/pairing/start/', e2ee_views.pairing_start, name='pairing-start'),
     path('api/keys/pairing/<str:session_id>/<str:action>/', e2ee_views.pairing_action, name='pairing-action'),
 

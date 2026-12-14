@@ -13,7 +13,7 @@ from accounts.e2ee_access import (
 )
 
 from accounts.e2ee_vault import revocation_scope
-from accounts.models import UserDevice
+from accounts.models import UserDevice, UserDeviceSession
 
 from .errors import (
     PROTOCOL_VERSION,
@@ -447,6 +447,10 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             return
         if name == 'pairing.updated' and self.session_context.key not in event['session_keys']:
             return
+        if 'mirror_sessions' in event and (
+            access.binding != ACTIVE or self.session_context.key not in event['mirror_sessions']
+        ):
+            return
         if 'v3_message_id' not in event:
             await self._send_event(name, data=event['data'])
             return
@@ -607,7 +611,22 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
     # ──── Private message send (service delegation) ───────────────────────────────────────
 
     @classmethod
-    def push_committed_message(cls, layer, message):
+    def mirror_private_message(cls, layer, message, session):
+        # V2 has a separate encrypted sender copy. Never send the recipient
+        # envelope or echo a second message to the originating session.
+        if not session or not session.v3 or not message.sender_copy_ciphertext:
+            return
+        targets = list(UserDeviceSession.objects.filter(
+            device__user_id=message.sender_id, device__is_revoked=False, is_vmk_unlocked=True,
+        ).exclude(session_key=session.key).values_list('session_key', flat=True))
+        if targets:
+            data = cls.serialize_private_message_by_id(message.pk, viewer_id=message.sender_id)
+            async_to_sync(layer.group_send)(cls.user_group(message.sender_id), {
+                'type': 'message.single.new', 'data': data, 'mirror_sessions': targets,
+            })
+
+    @classmethod
+    def push_committed_message(cls, layer, message, *, session=None):
         single = isinstance(message, EncryptedMessage)
         if message.algorithm == V3_MESSAGE_ALGORITHM:
             user_ids = (message.sender_id, message.receiver_id) if single else list(
@@ -619,6 +638,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             async_to_sync(layer.group_send)(cls.user_group(message.receiver_id), {
                 'type': 'message.single.new', 'data': data,
             })
+            cls.mirror_private_message(layer, message, session)
         else:
             for data in cls._build_recipients_payload(message, conversation=None):
                 async_to_sync(layer.group_send)(cls.user_group(data['receiver_id']), {
@@ -630,7 +650,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
     def send_private_message(cls, sender_id, data, *, session, channel_layer):
         return messaging.send_private_message(
             sender_id, data, session=session,
-            on_created=lambda message: cls.push_committed_message(channel_layer, message),
+            on_created=lambda message: cls.push_committed_message(channel_layer, message, session=session),
         )
 
     # ──── Private message receipt updates ──────────────────────────────────────────────────────────

@@ -136,6 +136,10 @@
             <div id="key-trusted-by-display" class="text-sm font-bold text-textMain mt-0.5">-</div>
           </div>
         </div>
+        {% if e2ee_online_sync %}
+        <p class="text-xs text-textSecondary" data-i18n="vault_trust_login"></p>
+        <details><summary class="cursor-pointer text-sm" data-i18n="vault_advanced">Advanced and legacy keys</summary>
+        {% endif %}
         <div class="grid grid-cols-2 gap-2">
           <button id="btn-key-generate" class="py-2 px-3 text-xs font-semibold rounded-custom-md bg-brand-light dark:bg-brand-dark text-white hover:opacity-90 transition-opacity" data-ichat-onclick="keyMgrGenerate()">Generate Keys</button>
           <button id="btn-key-upload" class="py-2 px-3 text-xs font-semibold rounded-custom-md border border-brand-light dark:border-brand-dark text-brand-light dark:text-brand-dark hover:bg-brand-light/10 transition-colors" data-ichat-onclick="keyMgrUpload()">Upload to Server</button>
@@ -145,6 +149,7 @@
             <input type="file" id="key-import-input" accept=".json" class="hidden" data-ichat-onchange="keyMgrImport(event)">
           </label>
         </div>
+        {% if e2ee_online_sync %}</details>{% endif %}
         <button type="button" data-open-key-vault data-i18n="vault_manage_vault" class="py-2 px-3 text-sm rounded-custom-md border border-borderColor">Vault and encryption devices</button>
         <div id="key-mgmt-message" class="hidden text-xs p-2.5 rounded-custom-md border"></div>
       </div>

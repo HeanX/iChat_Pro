@@ -74,6 +74,7 @@ class QRLoginTests(TestCase):
         self.assertEqual(result.json(), {'status': 'authenticated', 'redirect': reverse('contacts')})
         self.assertEqual(self.desktop.session[SESSION_KEY], str(self.account.pk))
         self.assertNotEqual(self.desktop.session.session_key, original_session_key)
+        self.assertEqual(self.desktop.session['sync_login'][0], self.account.pk)
         self.assertTrue(self.desktop.session.get_expire_at_browser_close())
         self.assertNotIn(SESSION_KEY, other_browser.session)
         self.assertEqual(self.desktop.get(reverse('api-profile-me')).status_code, 200)

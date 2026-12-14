@@ -2487,7 +2487,7 @@ async function handlePrivateMessageReceived(data, meta) {
       });
     }
   } else {
-    if (conv && !decryptError) {
+    if (conv && !decryptError && !newMsg.isSelf) {
       backgroundMark(convId, payload.message_id);
       conv.unread = (conv.unread || 0) + 1;
       const badge = document.getElementById(`unread-badge-${convId}`);
@@ -9015,6 +9015,7 @@ async function refreshKeyUI() {
       genBtn.textContent = 'Re-initialize Keys';
     }
     if (uploadBtn) uploadBtn.disabled = false;
+    window.iChatKeyVault?.renderSyncStatus?.(subtitle, statusText);
   } else {
     if (subtitle) subtitle.textContent = 'No key pair found. Initialize one to enable E2EE.';
     if (statusDot) {

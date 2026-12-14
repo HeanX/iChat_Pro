@@ -1,12 +1,23 @@
 {% load static %}
 <link rel="stylesheet" href="{% static 'css/key-vault.css' %}?v=20261204-m5">
 <dialog id="key-vault-dialog" class="key-vault-dialog" aria-labelledby="key-vault-title"
+        data-online-sync="{{ e2ee_online_sync|yesno:'true,false' }}"
         data-mandatory="{{ e2ee_vault_setup_required|yesno:'true,false' }}"
         data-logout-url="{% url 'logout' %}" data-login-url="{% url 'login' %}"
         data-session-digest="{{ logout_session_digest }}">
   <h2 id="key-vault-title" data-i18n="vault_title">Encryption key vault</h2>
   <p id="key-vault-status" role="status" aria-live="polite"></p>
 
+  <section data-vault-view="online" hidden>
+    <p data-i18n="vault_online_hint">Keep another signed-in, unlocked device online. Keys will sync automatically.</p>
+    <button type="button" data-vault-action="manual" data-i18n="vault_manual">Use a recovery key or PIN instead</button>
+  </section>
+  <section data-vault-view="backup" hidden>
+    <p data-i18n="vault_backup_hint">Save this recovery key now. You need it if all your devices sign out.</p>
+    <output data-vault-recovery class="vault-secret"></output>
+    <button type="button" data-vault-action="copy" data-i18n="vault_copy">Copy recovery key</button>
+    <button type="button" data-vault-action="saved" data-vault-primary data-i18n="vault_saved">I saved it</button>
+  </section>
   <section data-vault-view="retry" hidden>
     <button type="button" data-vault-action="retry" data-i18n="vault_retry">Try again</button>
   </section>
@@ -35,6 +46,7 @@
   </form>
 
   <form data-vault-view="unlock" hidden>
+    <button type="button" data-vault-action="online" hidden data-i18n="vault_online_retry">Retry automatic sync</button>
     <p data-i18n="vault_unlock_intro">Unlock your encryption keys on this device.</p>
     <button type="button" data-vault-action="pair-start" data-i18n="vault_pair_online">Pair with an online device</button>
     <label><span data-i18n="vault_unlock_method">Unlock credential</span>
@@ -52,20 +64,23 @@
   </form>
 
   <form data-vault-view="manage" hidden>
-    <label><span data-i18n="vault_pair_id_entry">Pairing ID from your other device</span>
-      <input name="pair_id" required autocomplete="off" maxlength="96">
-    </label>
-    <button type="submit" data-vault-primary data-i18n="vault_pair_approve">Approve pairing</button>
-    <div class="vault-actions">
-      <button type="button" data-vault-action="pin-change" data-i18n="vault_pin_change">Change sync PIN</button>
-      <button type="button" data-vault-action="pin-enable" data-i18n="vault_pin_enable">Turn sync PIN on</button>
-      <button type="button" data-vault-action="pin-disable" data-i18n="vault_pin_disable">Turn sync PIN off</button>
-      <button type="button" data-vault-action="rotate-compat" data-i18n="vault_rotate_compat">Rotate roaming compatibility key</button>
-    </div>
     <p data-vault-compat-status role="status"></p>
     <h3 data-i18n="vault_devices">Encryption devices</h3>
     <ul data-vault-device-list></ul>
-    <button type="button" data-vault-action="root-warning" data-vault-danger data-i18n="vault_tier3">Tier 3 · Reset a compromised root</button>
+    <details>
+      <summary data-i18n="vault_advanced">Advanced and legacy keys</summary>
+      <label><span data-i18n="vault_pair_id_entry">Pairing ID from your other device</span>
+        <input name="pair_id" required autocomplete="off" maxlength="96">
+      </label>
+      <button type="submit" data-vault-primary data-i18n="vault_pair_approve">Approve pairing</button>
+      <div class="vault-actions">
+        <button type="button" data-vault-action="pin-change" data-i18n="vault_pin_change">Change sync PIN</button>
+        <button type="button" data-vault-action="pin-enable" data-i18n="vault_pin_enable">Turn sync PIN on</button>
+        <button type="button" data-vault-action="pin-disable" data-i18n="vault_pin_disable">Turn sync PIN off</button>
+        <button type="button" data-vault-action="rotate-compat" data-i18n="vault_rotate_compat">Rotate roaming compatibility key</button>
+      </div>
+      <button type="button" data-vault-action="root-warning" data-vault-danger data-i18n="vault_tier3">Tier 3 · Reset a compromised root</button>
+    </details>
   </form>
 
   <section data-vault-view="pair" hidden>

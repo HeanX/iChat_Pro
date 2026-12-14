@@ -189,7 +189,14 @@ def public_certificate(certificate, master=None):
     }
 
 
+def mark_sync_login(request, user):
+    # Only actual password sign-in, registration or QR approval can start enrollment.
+    request.session['sync_login'] = [user.pk, int(timezone.now().timestamp())]
+
+
 def bind(request, device, unlocked):
+    if unlocked:
+        request.session.pop('sync_login', None)
     key = request.session.session_key
     binding = UserDeviceSession.objects.filter(session_key=key).first()
     require(binding is None or binding.device_id == device.pk, 'invalid_vault_proof')

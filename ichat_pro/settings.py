@@ -45,6 +45,7 @@ ALLOWED_HOSTS = [h.strip() for h in _ALLOWED_HOSTS_RAW.split(',') if h.strip()]
 
 ICHAT_VAULT_SEAL_KEYS = load_seal_keys(os.environ, debug=DEBUG, secret_key=SECRET_KEY)
 ICHAT_VAULT_PEPPER = os.environ.get('ICHAT_VAULT_PEPPER') or SECRET_KEY
+E2EE_ONLINE_SYNC = os.environ.get('E2EE_ONLINE_SYNC', 'true').lower() in ('true', '1', 'yes')
 E2EE_V3_MANDATORY_SETUP = os.environ.get('E2EE_V3_MANDATORY_SETUP', '').lower() in ('true', '1', 'yes')
 E2EE_V3_SEND_ENABLED = os.environ.get('E2EE_V3_SEND_ENABLED', '').lower() in ('true', '1', 'yes')
 

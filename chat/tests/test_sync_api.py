@@ -77,6 +77,14 @@ class SyncEventRecordingTests(SyncApiTestBase):
         ConversationMember.objects.create(conversation=self.conv, user=self.alice)
         ConversationMember.objects.create(conversation=self.conv, user=self.bob)
 
+    def test_private_legacy_history_correlates_sender_before_ack(self):
+        self._post_private(self.conv.pk, self.bob.pk, "pending")
+        url = f"/api/conversations/{self.conv.pk}/messages/"
+        self.assertEqual(self.client_a.get(url).json()["messages"][0]["client_message_id"], "pending")
+        bob = Client()
+        bob.force_login(self.bob)
+        self.assertNotIn("client_message_id", bob.get(url).json()["messages"][0])
+
     def test_sequence_is_dense_across_replays(self):
         self._post_private(self.conv.pk, self.bob.pk, "seq-1")
         self._post_private(self.conv.pk, self.bob.pk, "seq-2")
@@ -234,6 +242,30 @@ class GroupSyncTests(SyncApiTestBase):
         self.assertEqual(response.status_code, 201, response.content)
         return response.json()
 
+    def test_group_legacy_history_correlates_sender_before_ack(self):
+        self._post_group(self.client_a, "pending")
+        url = f"/api/groups/{self.group.pk}/messages/"
+        self.assertEqual(self.client_a.get(url).json()["messages"][0]["client_message_id"], "pending")
+        bob = Client()
+        bob.force_login(self.bob)
+        self.assertNotIn("client_message_id", bob.get(url).json()["messages"][0])
+
+    def test_group_mutations_are_paged_and_personal(self):
+        bob = Client()
+        bob.force_login(self.bob)
+        self._post_group(self.client_a, "gsync-mutation")
+        before = self._sync(self.group.pk, client=bob).json()
+        mid = before["items"][0]["message"]["message_id"]
+        url = f"/api/conversations/{self.group.pk}/messages/{mid}/"
+        self.assertEqual(self.client_a.delete(url).status_code, 200)
+        self.assertEqual(self.client_a.post(url + "recall/").status_code, 200)
+        page = self._sync(self.group.pk, before["next_cursor"], limit=1, client=bob).json()
+        self.assertEqual(page["items"], [])
+        self.assertTrue(page["has_more"])
+        last = self._sync(self.group.pk, page["next_cursor"], client=bob).json()
+        self.assertEqual([i["kind"] for i in last["items"]], ["recalled"])
+        self.assertEqual(last["items"][0]["mutation"]["message_id"], mid)
+
     def test_group_sync_projects_per_viewer_copies(self):
         client_b = Client()
         client_b.force_login(self.bob)
@@ -375,6 +407,25 @@ class SyncVisibilityParityTests(SyncApiTestBase):
         ConversationMember.objects.create(conversation=self.conv, user=self.bob)
         for i in range(3):
             self._post_private(self.conv.pk, self.bob.pk, f"vis-{i}")
+
+    def test_offline_mutations_after_snapshot(self):
+        bob = Client()
+        bob.force_login(self.bob)
+        def walk(client, cursor=""):
+            return self._sync(self.conv.pk, cursor, client=client).json()
+        a = walk(self.client_a)["next_cursor"]
+        b = walk(bob)["next_cursor"]
+        first, second = list(EncryptedMessage.objects.filter(conversation=self.conv).order_by("pk")[:2])
+        base = f"/api/conversations/{self.conv.pk}/messages/"
+        self.assertEqual(self.client_a.post(f"{base}{first.pk}/recall/").status_code, 200)
+        for _ in range(2):
+            self.assertEqual(self.client_a.delete(f"{base}{second.pk}/").status_code, 200)
+        delta = walk(self.client_a, a)
+        self.assertEqual([item["kind"] for item in delta["items"]], ["recalled", "deleted"])
+        self.assertEqual([item["mutation"]["message_id"] for item in delta["items"]], [first.pk, second.pk])
+        self.assertNotIn("ciphertext", json.dumps(delta))
+        self.assertEqual([item["kind"] for item in walk(bob, b)["items"]], ["recalled"])
+        self.assertFalse(walk(self.client_a, delta["next_cursor"])["items"])
 
     def test_sync_hides_personally_deleted_messages(self):
         from chat.models import UserMessageDeletion

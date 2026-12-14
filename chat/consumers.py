@@ -275,7 +275,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
                     raise ClientPayloadError('invalid_payload', 'conversation_type must be single or group')
                 result = await database_sync_to_async(messaging.recall_message)(
                     self.scope['user'].pk, messaging.require_positive_integer(data, 'message_id'),
-                    self.session_context, conversation_type=kind, channel_layer=self.channel_layer,
+                    self.session_context, conversation_type=kind, channel_layer=self.channel_layer, origin=self.channel_name,
                 )
                 await self.send_event('message.recalled', request_id=request_id, data=result)
                 return
@@ -460,7 +460,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         access = await self._authorize(event=name)
         if not access:
             return
-        if name == 'message.receipt.updated' and event.get('origin') and event['origin'] == self.channel_name:
+        if name in ('message.receipt.updated', 'message.recalled') and event.get('origin') and event['origin'] == self.channel_name:
             return
         if name == 'pairing.updated' and self.session_context.key not in event['session_keys']:
             return

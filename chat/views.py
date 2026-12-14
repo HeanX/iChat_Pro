@@ -505,6 +505,7 @@ def conversations_list_view(request, *, preview=False):
                 gm = last_msg.group_message
                 last_message_data = {
                     'id': gm.id,
+                    'recalled_at': gm.recalled_at,
                     'read_expires_at': last_msg.read_expires_at,
                     'group_id': conversation.id,
                     'sender_id': gm.sender_id,
@@ -1124,6 +1125,10 @@ def delete_message_view(request, conversation_id, message_id):
                 user=request.user, message_type=message_type, message_id=message_id,
                 defaults={'conversation': conversation},
             )
+            if created:
+                messaging.record_message_mutation(
+                    conversation, ConversationEvent.Kind.DELETED, message_id, target_user_id=request.user.pk,
+                )
             messaging.publish_message_event('message.deleted', {
                 'conversation_id': conversation_id,
                 'message_id': message_id,
@@ -1981,6 +1986,8 @@ def group_messages_view(request, conversation_id):
     messages_data = [
         {
             "id": r.group_message.id,
+            **({"client_message_id": r.group_message.client_message_id}
+               if r.group_message.sender_id == request.user.pk else {}),
             "group_id": conversation_id,
             "sender_id": r.group_message.sender_id,
             "receiver_id": r.receiver_id,
@@ -3811,10 +3818,25 @@ def conversation_sync_view(request, conversation_id):
     items = []
     device_id = _request_device_id(request)
     for event in events:
+        if event.kind == ConversationEvent.Kind.DELETED:
+            if event.target_user_id == request.user.pk:
+                items.append({
+                    'sequence': event.sequence, 'kind': event.kind, 'created_at': event.created_at.isoformat(),
+                    'mutation': {'conversation_id': conversation.pk, 'message_id': event.message_id},
+                })
+            continue
         visible_item = visible.get(event.message_id)
         if visible_item is None:
             # filtered out by cleared_at / auto-delete / personal deletion,
             # or (group) not distributed to this member
+            continue
+        if event.kind == ConversationEvent.Kind.RECALLED:
+            original = visible_item if conversation.type == Conversation.Type.SINGLE else visible_item.group_message
+            items.append({
+                'sequence': event.sequence, 'kind': event.kind, 'created_at': event.created_at.isoformat(),
+                'mutation': {'conversation_id': conversation.pk, 'message_id': event.message_id,
+                             'sender_id': original.sender_id, 'recalled_at': event.created_at.isoformat()},
+            })
             continue
         if conversation.type == Conversation.Type.SINGLE:
             payload = ChatConsumer.serialize_private_message(visible_item, viewer_id=request.user.pk, device_id=device_id)
@@ -4052,6 +4074,9 @@ def _private_message_payload_for_viewer(message, viewer_id, request=None, file_o
     if message.algorithm == V3_MESSAGE_ALGORITHM:
         payload.update(messaging.v3_message_envelope(message, viewer_id, device_id))
     if request is not None:
+        # Legacy history also needs the sender's correlation ID for a lost ACK.
+        if message.sender_id == viewer_id:
+            payload["client_message_id"] = message.client_message_id
         payload.update({
             "sender_initials": _initials(_display_name(message.sender)),
             "sender_avatar_color": _avatar_color(_display_name(message.sender)),

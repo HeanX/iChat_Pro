@@ -690,21 +690,34 @@ def lock_message_mutation(conversation_id, user_id, session):
     return conversation, member
 
 
-def publish_message_event(event, data, user_ids, *, channel_layer=None):
+def publish_message_event(event, data, user_ids, *, channel_layer=None, origin=None):
     recipients = tuple(user_ids)
 
     def publish():
         layer = channel_layer or get_channel_layer()
         if layer is not None:
             for uid in recipients:
-                async_to_sync(layer.group_send)(f"user_{uid}", {"type": event, "data": data})
+                packet = {"type": event, "data": data}
+                if origin:
+                    packet["origin"] = origin
+                async_to_sync(layer.group_send)(f"user_{uid}", packet)
 
     transaction.on_commit(publish, robust=True)
 
 
+def record_message_mutation(conversation, kind, message_id, *, target_user_id=None):
+    """Caller holds the conversation row lock in the mutation transaction."""
+    conversation.sync_sequence += 1
+    conversation.save(update_fields=["sync_sequence"])
+    ConversationEvent.objects.create(
+        conversation=conversation, sequence=conversation.sync_sequence, kind=kind,
+        message_id=message_id, target_user_id=target_user_id,
+    )
+
+
 @transaction.atomic
 def recall_message(user_id, message_id, session, *, conversation_id=None, conversation_type=None,
-                   channel_layer=None):
+                   channel_layer=None, origin=None):
     http = conversation_id is not None
     if not http:
         model = EncryptedMessage if conversation_type == Conversation.Type.SINGLE else GroupMessage
@@ -727,6 +740,7 @@ def recall_message(user_id, message_id, session, *, conversation_id=None, conver
     message.status = model.Status.RECALLED
     message.recalled_at = timezone.now()
     message.save(update_fields=["status", "recalled_at", "updated_at"])
+    record_message_mutation(conversation, ConversationEvent.Kind.RECALLED, message.pk)
 
     data = {
         "conversation_type": conversation.type, "message_id": message.pk, "conversation_id": conversation.pk,
@@ -734,11 +748,11 @@ def recall_message(user_id, message_id, session, *, conversation_id=None, conver
     }
     if single:
         data["other_user_id"] = message.receiver_id
-        recipients = (user_id, message.receiver_id) if http else (message.receiver_id,)
+        recipients = (user_id, message.receiver_id)
     else:
         message.recipients.update(status=GroupMessageRecipient.Status.RECALLED)
-        recipients = (members if http else members.exclude(user_id=user_id)).values_list("user_id", flat=True)
-    publish_message_event("message.recalled", data, recipients, channel_layer=channel_layer)
+        recipients = members.values_list("user_id", flat=True)
+    publish_message_event("message.recalled", data, recipients, channel_layer=channel_layer, origin=origin)
     return data
 
 

@@ -61,7 +61,7 @@ class ConversationEvent(models.Model):
     """Durable per-conversation sync event (P4 T34).
 
     One row per committed conversation mutation that clients must learn
-    about. P0 records message creations only (recalls/deletes are P1).
+    about. Personal deletions are projected to their owner only.
     Stores references and metadata — never plaintext or ciphertext.
 
     ``sequence`` is unique per conversation and allocated by the messaging
@@ -70,6 +70,12 @@ class ConversationEvent(models.Model):
 
     class Kind(models.TextChoices):
         MESSAGE = "message", "Message"
+        RECALLED = "recalled", "Recalled"
+        DELETED = "deleted", "Deleted"
+
+    target_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
 
     conversation = models.ForeignKey(
         Conversation, on_delete=models.CASCADE, related_name="events"

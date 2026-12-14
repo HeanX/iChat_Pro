@@ -63,6 +63,10 @@
   let receivingPair = false;
   let bindingCode = '';
   let pendingCode = '';
+  let pollingPair = false;
+  let cancelRequested = false;
+  let progressDeadline = 0;
+  let lastProgress;
   let pairDeadline;
   let countdownTimer;
   const codeInput = find('[data-vault-code]');
@@ -96,6 +100,8 @@
   }
   const qr = window.iChatBindingQR;
   function clearBinding() {
+    progressDeadline = 0;
+    lastProgress = undefined;
     qr?.stop();
     clearTimeout(countdownTimer);
     pendingCode = bindingCode = '';
@@ -437,8 +443,10 @@
     busy = true;
     const controls = [...panel.querySelectorAll('button:not(:disabled)')];
     // Disabling between pointerdown and pointerup suppresses the click.
-    const match = work === updatePair ? button('pair-match') : null;
-    controls.forEach(control => { if (control !== match) control.disabled = true; });
+    for (const control of controls) {
+      if (work === updatePair && ['pair-match', 'pair-cancel', 'digits', 'scan'].includes(control.dataset.vaultAction)) continue;
+      control.disabled = true;
+    }
     panel.setAttribute('aria-busy', 'true');
     try {
       await work();
@@ -456,14 +464,14 @@
           if (refreshError.code === 'device_revoked') void vault.onDeviceRevoked();
         }
       }
-      if (['pair_wrong', 'pairing_expired', 'pairing_cancelled'].includes(error.code) && showing === 'pair') {
+      if (['pair_wrong', 'pairing_expired', 'pairing_cancelled', 'manual_pair_stalled'].includes(error.code) && showing === 'pair') {
         clearTimeout(pairTimer);
         pairId = null;
         const message = error.code === 'pair_wrong' ? t('pair_wrong') : status.textContent;
         await client.cancelPairing().catch(() => {});
         if (receivingPair) {
           clearBinding();
-          view('pair-error', error.code === 'pairing_cancelled' ? t('bind_ended') : message);
+          view('pair-error', ['pairing_cancelled', 'manual_pair_stalled'].includes(error.code) ? t('bind_ended') : message);
         } else {
           await openState().catch(() => view('retry'));
           status.textContent = message;
@@ -500,6 +508,7 @@
     button('pair-match').hidden = !isNew;
     mode(false);
     view('pair');
+    button('pair-cancel').disabled = false;
     if (!isNew) {
       let n;
       do { n = window.crypto.getRandomValues(new Uint32Array(1))[0]; } while (n >= 4294000000);
@@ -509,6 +518,8 @@
       qr?.draw(find('[data-bind-qr]'), bindingCode);
     } else {
       button('pair-match').disabled = false;
+      button('scan').disabled = false;
+      button('digits').disabled = false;
       codeInput.readOnly = false;
       codeInput.focus?.();
     }
@@ -516,30 +527,51 @@
   }
 
   async function updatePair() {
+    pollingPair = true;
     try {
       if (Date.now() >= pairDeadline) throw new vault.VaultError('pairing_expired');
+      if (progressDeadline && Date.now() >= progressDeadline) throw new vault.VaultError('manual_pair_stalled');
       if (!receivingPair && !pairId) {
         pairId = await client.acceptManualRequest();
-        if (!pairId) return;
+        if (!pairId || cancelRequested) return;
       }
       if (!pairConfirmed) {
         // Poll even before submission to detect cancellation. The code can
         // arrive while the status request is pending.
-        if (!await client.sasDisplay()) return;
+        if (!await client.sasDisplay() || cancelRequested) return;
         if (receivingPair && !pendingCode) return;
         await client.confirmSas(receivingPair ? pendingCode : bindingCode);
+        if (cancelRequested) return;
         pairConfirmed = true;
       }
-      const result = await client.advancePairing();
+      const result = await client.advancePairing(() => {
+        if (cancelRequested) return false;
+        // Registration or delivery is about to commit. It can no longer be cancelled.
+        button('pair-cancel').disabled = true;
+        return true;
+      });
+      if (cancelRequested) return;
       if (result === 'unlocked') return finish();
       if (result === 'delivered') {
         forms.manage.reset();
         return manage(t('pair_delivered'));
       }
       if (result === 'attached_locked') return openState();
-      if (receivingPair) status.textContent = t('pair_wait_delivery');
+      if (receivingPair) {
+        if (result !== lastProgress) {
+          lastProgress = result;
+          progressDeadline = Date.now() + 15000;
+        }
+        status.textContent = t('pair_wait_delivery');
+      }
+    } catch (error) {
+      if (!cancelRequested || error.code === 'device_revoked') throw error;
     } finally {
-      if (showing === 'pair') pairPoll();
+      pollingPair = false;
+      if (cancelRequested) {
+        cancelRequested = false;
+        await clicks['pair-cancel']();
+      } else if (showing === 'pair') pairPoll();
     }
   }
 
@@ -729,9 +761,10 @@
       if (canPreview()) {
         showing = null;
         panel.close();
-        manual = false;
+        // An explicit cancellation must not start a new automatic offer
+        // on the next network wake, even after an eligible QR login.
+        manual = true;
         previewStatus();
-        wake();
       } else await openState();
     },
     'pin-change': () => pinSettings(false),
@@ -771,13 +804,15 @@
   };
 
   function submitPairCode() {
-    if (!receivingPair || pairConfirmed || pendingCode || showing !== 'pair' || button('pair-match').disabled) return;
+    if (cancelRequested || !receivingPair || pairConfirmed || pendingCode || showing !== 'pair' || button('pair-match').disabled) return;
     const entered = codeInput.value.trim();
     if (!/^[0-9]{6}$/.test(entered)) {
       status.textContent = t('pair_id_entry');
       return;
     }
     pendingCode = entered;
+    // Allow time to type or scan. Only a submitted code starts the stall clock.
+    progressDeadline = Date.now() + 15000;
     codeInput.readOnly = true;
     button('pair-match').disabled = true;
     qr?.stop();
@@ -792,16 +827,29 @@
       submitPairCode();
     }
   });
+  function cancelManualPair() {
+    if (button('pair-cancel').disabled || cancelRequested) return;
+    if (!pollingPair) return void action(clicks['pair-cancel']);
+    // Stop local capture immediately; serialize the server cancel behind the poll.
+    cancelRequested = true;
+    clearBinding();
+    button('pair-cancel').disabled = true;
+    button('pair-match').disabled = true;
+  }
+
   panel.addEventListener('click', event => {
     const name = event.target.closest('[data-vault-action]')?.dataset.vaultAction;
     if (name === 'pair-match') return submitPairCode();
+    if (name === 'pair-cancel') return cancelManualPair();
+    if ((name === 'digits' || name === 'scan') && showing === 'pair' && !cancelRequested && !pendingCode) {
+      return clicks[name]();
+    }
     if (clicks[name]) void action(clicks[name]);
   });
   panel.addEventListener('cancel', event => {
     event.preventDefault();
-    if (busy) return;
-    if (showing === 'pair') void action(clicks['pair-cancel']);
-    else clicks.close();
+    if (showing === 'pair') return cancelManualPair();
+    if (!busy) clicks.close();
   });
   forms.setup.elements.setup_method.addEventListener('change', event => {
     setField(forms.setup, '[data-vault-setup-pin]', event.target.value === 'pin');

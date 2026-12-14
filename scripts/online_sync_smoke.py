@@ -44,7 +44,133 @@ def exercise(url, password, secondary_url):
                 if held:
                     held[0].continue_()
 
-        def login(name, first=False, page=None, recover=False, resume=None, manual=None, entry=url):
+        def scan_race(page, provider, case):
+            def click(name):
+                page.click(f'[data-vault-action="{name}"]')
+
+            def open_receiver():
+                page.click('#sidebar-chat-view [data-key-restore]')
+                page.wait_for_selector('[data-vault-code]:visible')
+
+            def scan():
+                click("scan")
+                page.wait_for_function("window.cameraPending")
+
+            def start_video():
+                scan()
+                page.evaluate("deliverCamera()")
+                page.wait_for_selector("[data-bind-camera]:visible")
+
+            def lose_accept(route):
+                assert route.fetch().ok
+                route.abort("connectionclosed")
+
+            if case == "lost-accept":
+                provider.route("**/api/keys/pairing/*/accept/", lose_accept, times=1)
+            image = provider.evaluate("document.querySelector('[data-bind-qr]').toDataURL()")
+            page.evaluate("""async src => {
+                const img = new Image();
+                img.src = src;
+                await img.decode();
+                navigator.mediaDevices.getUserMedia = () => new Promise(resolve => {
+                    window.cameraPending = true;
+                    window.deliverCamera = () => {
+                        window.cameraPending = false;
+                        const canvas = document.createElement('canvas');
+                        canvas.width = canvas.height = img.width;
+                        const stream = canvas.captureStream(10);
+                        window.track = stream.getVideoTracks()[0];
+                        const ctx = canvas.getContext('2d');
+                        ctx.fillRect(0, 0, canvas.width, canvas.height);
+                        window.presentQR = () => {
+                            ctx.drawImage(img, 0, 0);
+                            const timer = setInterval(() => {
+                                if (stream.active) ctx.drawImage(img, 0, 0);
+                                else clearInterval(timer);
+                            }, 80);
+                        };
+                        resolve(stream);
+                    };
+                });
+            }""", image)
+            if case in ("reload", "lost-accept"):
+                if case == "reload":
+                    with provider.expect_response("**/api/keys/pairing/*/key/") as keyed:
+                        open_receiver()
+                    assert keyed.value.ok
+                    provider.reload(wait_until="domcontentloaded")
+                else:
+                    with provider.expect_request("**/api/keys/pairing/*/accept/"):
+                        open_receiver()
+                start_video()
+                page.evaluate("presentQR()")
+                page.wait_for_function("document.querySelector('[data-vault-code]').readOnly")
+                page.wait_for_selector('[data-vault-view=pair-error]:visible', timeout=25000)
+                assert not page.evaluate("!!iChatKeyVault.current()")
+                provider.goto(url, wait_until="domcontentloaded")
+                provider.wait_for_function("!!iChatKeyVault.current()")
+                provider.evaluate("document.querySelector('[data-open-key-vault]').click()")
+                provider.click('[data-vault-view=manage] button[type=submit]')
+                code = provider.locator('[data-vault-sas-digits]:visible').inner_text()
+                click("bind-retry")
+                page.fill("[data-vault-code]", code)
+                click("pair-match")
+                page.wait_for_function("!!iChatKeyVault.current()")
+                received(page, "before-join")
+                print(case, "stalled pairing recovered with fresh code and history OK")
+                return
+
+            def press_during_poll(target):
+                if target != "escape":
+                    page.hover(f'[data-vault-action="{target}"]')
+                    page.mouse.down()
+                held = []
+                page.route("**/api/keys/pairing/*/status/", lambda route: held.append(route), times=1)
+                try:
+                    deadline = time.monotonic() + 10
+                    while not held and time.monotonic() < deadline:
+                        page.wait_for_timeout(25)
+                    assert held and page.locator('#key-vault-dialog').get_attribute('aria-busy')
+                    if target == "escape":
+                        page.keyboard.press("Escape")
+                    else:
+                        page.mouse.up()
+                    if target == "scan":
+                        page.wait_for_function("window.cameraPending", timeout=1500)
+                        print("Switch to scanner during poll OK")
+                        return
+                    page.evaluate("presentQR()")
+                    page.wait_for_function("track.readyState === 'ended'", timeout=1500)
+                finally:
+                    if held:
+                        held[0].continue_()
+
+            open_receiver()
+            if case == "camera":
+                press_during_poll("scan")
+                click("pair-cancel")
+                page.wait_for_selector("#key-vault-dialog", state="hidden")
+                open_receiver()
+                page.evaluate("deliverCamera(); presentQR()")
+                page.wait_for_function("track.readyState === 'ended'")
+                assert not page.locator("[data-vault-code]").input_value()
+                start_video()
+                page.evaluate("track.stop()")
+                page.wait_for_selector('[data-vault-code]:visible', timeout=3000)
+                assert page.locator("[data-vault-code]").is_editable()
+                print("Late camera discarded and ended camera returned to digits OK")
+            start_video()
+            target = "digits" if case == "camera" else "pair-cancel"
+            press_during_poll("escape" if case == "escape" else target)
+            if case == "camera":
+                page.wait_for_selector('[data-vault-code]:visible')
+                assert not page.locator("[data-vault-code]").input_value()
+                click("pair-cancel")
+            page.wait_for_selector("#key-vault-dialog", state="hidden")
+            assert not page.evaluate("!!iChatKeyVault.current()")
+            print(case, "scanner stopped during poll, no unlock OK")
+
+        def login(name, first=False, page=None, recover=False, resume=None, manual=None, entry=url, scan_case=None):
             page = page or browser.new_page()
             page.set_default_timeout(28000)
             page.on("console", lambda msg: print(msg.text[:120]) if "OnlineSync" in msg.text else None)
@@ -79,6 +205,10 @@ def exercise(url, password, secondary_url):
                 provider.click('[data-vault-view=manage] button[type=submit]')
                 digits = provider.locator('[data-vault-sas-digits]:visible').inner_text()
                 assert len(digits) == 6 and digits.isdigit()
+                if scan_case:
+                    scan_race(page, provider, scan_case)
+                    page.close()
+                    return
                 page.click('#sidebar-chat-view [data-key-restore]')
                 page.wait_for_selector('[data-vault-code]:visible')
                 assert not page.locator('[data-vault-view=unlock]').is_visible()
@@ -142,6 +272,41 @@ def exercise(url, password, secondary_url):
         send(peer, "before-join")
         received(a, "before-join")
         print("First contact OK")
+        if "--scan-races" in sys.argv:
+            for case in ("mouse", "escape", "camera", "reload", "lost-accept"):
+                login("syncAlice", manual=a, scan_case=case)
+            # A QR login can still request automatic enrollment. Interrupt
+            # that first attempt so the user can switch to manual and cancel.
+            qr = browser.new_page()
+            with qr.expect_response(secondary_url + "/login/qr/start/") as challenge:
+                qr.goto(secondary_url + "/login/", wait_until="domcontentloaded")
+            a.goto(url + "/login/qr/confirm/" + challenge.value.json()["token"] + "/",
+                   wait_until="domcontentloaded")
+            starts = []
+
+            def handle_start(route):
+                online = route.request.post_data_json.get("online", False)
+                starts.append(online)
+                if online and len(starts) == 1:
+                    route.abort("internetdisconnected")
+                else:
+                    route.continue_()
+
+            qr.route("**/api/keys/pairing/start/", handle_start)
+            with qr.expect_request("**/api/keys/pairing/start/"):
+                a.click("#qr-confirm-submit")
+            qr.click("#sidebar-chat-view [data-key-restore]")
+            qr.click("[data-vault-action=pair-cancel]")
+            qr.wait_for_selector("#key-vault-dialog", state="hidden")
+            assert starts[0] and not starts[-1]
+            count = len(starts)
+            qr.evaluate("window.dispatchEvent(new Event('online'))")
+            qr.wait_for_timeout(2500)
+            assert len(starts) == count and not qr.evaluate("!!iChatKeyVault.current()")
+            print("QR login manual cancellation survived network wake OK")
+            assert not errors, errors
+            browser.close()
+            return
         # Same browser and hostname, distinct ports. IndexedDB differs, cookies do not.
         second = a.context.new_page()
         second.goto(secondary_url + "/", wait_until="domcontentloaded")

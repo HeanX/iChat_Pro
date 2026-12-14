@@ -1152,7 +1152,16 @@
         const committed = await commitment(ephemeral.public, start);
         await this.#pairRequest(sid, 'accept', { commitment: committed, ...(online ? { online } : {}) });
         this.#pairing = { sid, start, ephemeral, device, online, shortCode, side: 'old', committed };
-        await this.#pairRequest(sid, 'key', { pk_old_b64: ephemeral.public });
+        try {
+          await this.#pairRequest(sid, 'key', { pk_old_b64: ephemeral.public });
+        } catch (error) {
+          // The manual offer loop has no sid until this method returns.
+          if (shortCode) {
+            await this.#pairRequest(sid, 'cancel', {}).catch(() => {});
+            this.#forgetPairing();
+          }
+          throw error;
+        }
         return sid;
       });
     }
@@ -1248,7 +1257,7 @@
       });
     }
 
-    advancePairing() {
+    advancePairing(beforeCommit = () => true) {
       return this.run(async () => {
         let state = await this.#pairState();
         const pair = this.#pairing;
@@ -1277,10 +1286,12 @@
           if (state.status !== 'complete' && state.status !== 'consumed') {
             await this.#refresh();
             this.#requireUnlocked();
-            await this.#pairRequest(pair.sid, 'complete', {
+            const delivery = {
               ...await sasDelivery(pair.material, this.#vmk, this.#epoch),
               ...await this.#certificate(pair.device, this.#vault.ssk)
-            });
+            };
+            if (!beforeCommit()) return 'cancelled';
+            await this.#pairRequest(pair.sid, 'complete', delivery);
           }
           this.#forgetPairing();
           return 'delivered';
@@ -1292,6 +1303,7 @@
           requireValue(vmk.length === 32 && vmk.some(byte => byte !== 0), 'invalid_vault_proof');
           const { device, existing } = pair;
           const sealed = await protectVMK(this.store, this.uid, device, vmk, delivery.vmk_epoch);
+          if (!beforeCommit()) return 'cancelled';
           if (existing) {
             if (sealed) await this.store.writeSlots(this.uid, { vmk_sealed: sealed });
             await this.request('devices/' + encodeURIComponent(device.device_id) + '/confirm-unlock/', {

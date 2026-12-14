@@ -1,10 +1,11 @@
 // Pairing QR data stays on this device. Only parse our versioned six-digit format.
 (() => {
   const prefix = 'ichat:bind:1:';
-  let generation = 0, stream, timer, video;
+  let generation = 0, stream, timer, startupTimer, video;
   function stop() {
     generation++;
     clearTimeout(timer);
+    clearTimeout(startupTimer);
     stream?.getTracks().forEach(track => track.stop());
     stream = null;
     if (video) {
@@ -41,6 +42,7 @@
     }
     function tick() {
       if (generation !== current) return;
+      if (!stream.getVideoTracks().some(track => track.readyState === 'live')) return fail();
       try {
         if (video.readyState >= 2 && video.videoWidth) {
           const scale = Math.min(1, 720 / Math.max(video.videoWidth, video.videoHeight));
@@ -59,12 +61,16 @@
       } catch { fail(); }
     }
     try {
+      startupTimer = setTimeout(fail, 20000);
       const camera = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
       if (generation !== current) return camera.getTracks().forEach(track => track.stop());
       stream = camera;
+      for (const track of stream.getVideoTracks()) track.addEventListener('ended', fail, { once: true });
       video.srcObject = stream;
       video.hidden = false;
       await video.play();
+      if (generation !== current) return;
+      clearTimeout(startupTimer);
       tick();
     } catch { fail(); }
   }

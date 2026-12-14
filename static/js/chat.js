@@ -2106,7 +2106,10 @@ function connectWebSocket() {
   const reconnect = () => { if (!vaultSocket.isStopped()) chatConn.networkUp(); };
   window.addEventListener("online", reconnect);
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") reconnect();
+    if (document.visibilityState === "visible") {
+      reconnect();
+      if (chatStartupComplete && vaultSocket.canChat()) void syncCatchUp();
+    }
   });
 
   wsClient = {
@@ -2214,6 +2217,7 @@ function handleVaultUpdate(payload) {
       if (typeof clearE2EEKeyError === 'function') clearE2EEKeyError();
       if (payload.compat_rollback) window.showE2EECompatibilityNotice?.(activeChatId, true);
       await retryCurrentVaultFailures();
+      if (chatStartupComplete && vaultSocket?.canChat()) void syncCatchUp();
       const conv = conversationsById[activeChatId];
       if (conv && !payload.compat_rollback) await window.refreshE2EECompatibilityNotice?.(conv);
     }).catch(error => logToCryptoConsole('[Vault refresh] ' + (error.code || error.message)));

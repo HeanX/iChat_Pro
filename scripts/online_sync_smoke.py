@@ -18,7 +18,7 @@ def exercise(url, password):
         recovery = {}
         errors = []
 
-        def login(name, first=False, page=None, recover=False, resume=None):
+        def login(name, first=False, page=None, recover=False, resume=None, manual=None):
             page = page or browser.new_page()
             page.set_default_timeout(28000)
             page.on("console", lambda msg: print(msg.text[:120]) if "OnlineSync" in msg.text else None)
@@ -35,6 +35,18 @@ def exercise(url, password):
                 recovery[name] = page.locator('[data-vault-view=backup] output').text_content()
                 assert recovery[name]
                 page.click('[data-vault-action=saved]')
+            if manual:
+                page.click('[data-vault-action=manual]')
+                page.click('[data-vault-action=pair-start]')
+                page.wait_for_selector('[data-vault-view=pair]')
+                manual.goto(url, wait_until="domcontentloaded")
+                manual.wait_for_function("!!window.iChatKeyVault?.current()")
+                manual.evaluate("document.querySelector('[data-open-key-vault]').click()")
+                manual.click('[data-vault-view=manage] button[type=submit]')
+                digits = page.locator('[data-vault-sas-digits]:visible').inner_text()
+                assert len(digits) == 6 and digits.isdigit()
+                manual.fill('[data-vault-code]', digits)
+                manual.click('[data-vault-action=pair-match]')
             if recover:
                 page.click('[data-vault-action=manual]')
                 page.wait_for_selector('#key-vault-dialog:not([aria-busy]) [data-vault-view=unlock]:visible')
@@ -121,6 +133,16 @@ def exercise(url, password):
         assert qr.evaluate("iChatKeyVault.current().messageDevice().device_id") == follower.evaluate(
             "iChatKeyVault.current().messageDevice().device_id")
         print("QR authorization and two tabs OK")
+        qr.close()
+        follower.close()
+        fallback.goto("about:blank")
+        sender = login("syncAlice", manual=fallback)
+        received(sender, "before-join")
+        await_version = "iChatKeyVault.current()?.compatSyncStatus().activeKeyVersion"
+        version = sender.evaluate(await_version)
+        sender.evaluate("iChatKeyVault.current().rotateCompatKey()")
+        fallback.wait_for_function(await_version + " > " + str(version))
+        print("Manual six digits and post-pairing rotation OK")
         browser.close()
         assert not errors, errors
 
@@ -156,7 +178,15 @@ def main():
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
         address = f"127.0.0.1:{port}"
-        server = subprocess.Popen([sys.executable, "manage.py", "runserver", address, "--noreload"],
+        # The browser fixture uses file SQLite, whose deferred read-to-write
+        # upgrades fail immediately under concurrent read receipts. Serialize
+        # transactions only in this temporary server, not in production/tests.
+        (Path(temp) / "sync_fixture_settings.py").write_text(
+            "from ichat_pro.settings import *\n"
+            "DATABASES['default']['OPTIONS']['transaction_mode'] = 'IMMEDIATE'\n", encoding="utf8")
+        env = dict(os.environ, DJANGO_SETTINGS_MODULE="sync_fixture_settings",
+                   PYTHONPATH=temp + os.pathsep + os.environ.get("PYTHONPATH", ""))
+        server = subprocess.Popen([sys.executable, "manage.py", "runserver", address, "--noreload"], env=env,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             for _ in range(100):

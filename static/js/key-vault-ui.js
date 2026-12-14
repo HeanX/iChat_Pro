@@ -49,6 +49,8 @@
   let waitForUnlock;
   let pairId;
   let pairConfirmed = false;
+  let receivingPair = false;
+  let expectedDigits = '';
   let pairTimer;
   let pinTimer;
   let pinState;
@@ -65,7 +67,7 @@
 
   const localizedErrors = new Set([
     'invalid_pin_format', 'weak_pin', 'invalid_recovery_key', 'invalid_vault_proof', 'pin_locked', 'pin_frozen',
-    'slot_unavailable', 'pairing_expired', 'pairing_cancelled', 'invalid_sas_mac', 'vault_version_conflict',
+    'pairing_not_found', 'slot_unavailable', 'pairing_expired', 'pairing_cancelled', 'invalid_sas_mac', 'vault_version_conflict',
     'invalid_password', 'invalid_legacy_backup', 'device_list_changed', 'requires_other_device',
     'android_keystore_unavailable'
   ]);
@@ -302,7 +304,7 @@
     }
     if (client.state === 'unlocked') return manage();
     const info = await client.status();
-    view('unlock');
+    view('unlock', online && !info.online_sync ? t('online_expired') : '');
     configureUnlock(info);
     if (online) button('online').hidden = !client.onlineEligible;
   }
@@ -310,8 +312,10 @@
   function clearInputs() {
     for (const form of Object.values(forms)) if (form.tagName === 'FORM') form.reset();
     setupBackups = [];
+    expectedDigits = '';
+    find('[data-vault-code]').value = '';
     recoveryKey = undefined;
-    for (const output of panel.querySelectorAll('[data-vault-recovery], [data-vault-sas-digits], [data-vault-sas-emoji], [data-vault-pair-id]')) {
+    for (const output of panel.querySelectorAll('[data-vault-recovery], [data-vault-sas-digits]')) {
       output.textContent = '';
     }
     setField(forms.setup, '[data-vault-setup-pin]', true);
@@ -368,7 +372,7 @@
     } finally {
       controls.forEach(control => { control.disabled = false; });
       button('tier2').disabled = !!selectedDevice?.is_current;
-      button('pair-match').disabled = pairConfirmed || !find('[data-vault-sas-digits]').textContent;
+      button('pair-match').disabled = pairConfirmed || !expectedDigits || receivingPair;
       panel.removeAttribute('aria-busy');
       busy = false;
       if (showing === 'unlock') updatePinStatus();
@@ -380,15 +384,18 @@
     if (showing === 'pair') pairTimer = setTimeout(() => {
       if (busy) pairPoll();
       else void action(updatePair);
-    }, 1800);
+    }, expectedDigits ? 5000 : 1800);
   }
 
   async function showPair(id, isNew) {
     pairId = id;
     pairConfirmed = false;
-    find('[data-vault-pair-id]').textContent = isNew ? id : '';
+    receivingPair = isNew;
+    expectedDigits = '';
+    find('[data-vault-code]').value = '';
+    find('[data-vault-code-entry]').hidden = isNew;
+    button('pair-match').hidden = isNew;
     find('[data-vault-sas-digits]').textContent = '';
-    find('[data-vault-sas-emoji]').textContent = '';
     view('pair', isNew ? t('pair_share') : '');
     await updatePair();
   }
@@ -403,14 +410,20 @@
           return manage(t('pair_delivered'));
         }
         if (result === 'attached_locked') return openState();
+        if (receivingPair && result === 'waiting_for_peer') return;
         status.textContent = t(result === 'waiting_for_delivery' ? 'pair_wait_delivery' : 'pair_wait_peer');
         return;
       }
       const display = await client.sasDisplay();
       if (display) {
-        find('[data-vault-sas-digits]').textContent = display.digits;
-        find('[data-vault-sas-emoji]').textContent = display.emoji.join(' ');
-        status.textContent = t('pair_compare');
+        if (receivingPair) {
+          find('[data-vault-sas-digits]').textContent = display.digits;
+          status.textContent = t('pair_compare');
+          await client.confirmSas();
+          pairConfirmed = true;
+        } else {
+          expectedDigits = display.digits;
+        }
       }
     } finally {
       if (showing === 'pair' && pairId) pairPoll();
@@ -538,13 +551,26 @@
       return openState();
     },
     'pair-start': async () => {
-      const sid = await client.startPairing();
+      const sid = await client.startPairing(false, true);
       if (client.state === 'unlocked') return finish();
       return showPair(sid, true);
     },
-    'pair-refresh': updatePair,
     'pair-match': async () => {
-      if (!find('[data-vault-sas-digits]').textContent || pairConfirmed) return;
+      if (receivingPair || !expectedDigits || pairConfirmed) return;
+      const entered = find('[data-vault-code]').value.trim();
+      if (!/^[0-9]{6}$/.test(entered)) {
+        status.textContent = t('pair_id_entry');
+        return;
+      }
+      if (entered !== expectedDigits) {
+        expectedDigits = '';
+        find('[data-vault-code]').value = '';
+        await client.cancelPairing();
+        pairId = null;
+        return manage(t('pair_wrong'));
+      }
+      expectedDigits = '';
+      find('[data-vault-code]').value = '';
       await client.confirmSas();
       pairConfirmed = true;
       await updatePair();
@@ -586,6 +612,12 @@
     }
   };
 
+  find('[data-vault-code]').addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      void action(clicks['pair-match']);
+    }
+  });
   panel.addEventListener('click', event => {
     const name = event.target.closest('[data-vault-action]')?.dataset.vaultAction;
     if (clicks[name]) void action(clicks[name]);
@@ -639,7 +671,7 @@
           break;
         }
         case 'manage':
-          await showPair(await client.acceptPairing(values.get('pair_id').trim()), false);
+          await showPair(await client.acceptManualRequest(), false);
           break;
         case 'pin':
           if (disablePin) await client.disablePin(values.get('recovery'));
@@ -748,7 +780,7 @@
   };
   vault.onPairingUpdated = event => {
     if (event.online || client.onlinePairing) wake(100);
-    if (showing === 'pair' && event.session_id === pairId) void action(updatePair);
+    if (showing === 'pair' && !expectedDigits && event.session_id === pairId) void action(updatePair);
   };
   vault.onVaultUpdated = async (scope, onTransientFailure) => {
     if (signingOut || !client.matchesRefreshScope(scope)) return false;

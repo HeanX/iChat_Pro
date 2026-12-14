@@ -661,11 +661,16 @@ def can_receive_sync(request, access):
 def online(request, data, vault, access):
     enrolled(vault)
     device = active_device(request, access)
-    require(settings.E2EE_ONLINE_SYNC, 'pairing_not_found')
+    manual = request.GET.get('manual') == '1'
+    require(manual or settings.E2EE_ONLINE_SYNC, 'pairing_not_found')
     offers = DevicePairingSession.objects.filter(
-        user=request.user, status=vault_ops.PAIR.STARTED, exchange__online=True,
+        user=request.user, status=vault_ops.PAIR.STARTED,
         expires_at__gt=timezone.now(), vmk_epoch=vault.vmk_epoch,
     ).exclude(initiator_session_key=request.session.session_key).order_by('expires_at')
+    if manual:
+        offers = offers.filter(exchange__short_code=True).order_by('-expires_at')
+    else:
+        offers = offers.filter(exchange__online=True)
     # Discovery is a hint only. Accept and delivery independently recheck both sessions.
     return JsonResponse({
         'offers': [p.pk for p in offers[:16] if p.exchange['device'][0] != device.device_id],
@@ -686,7 +691,8 @@ def pairing_start(request, data, vault, access):
         require(not UserDevice.objects.filter(user=request.user, device_id=pending[0]).exists(),
                 'device_already_registered')
     automatic = data.get('online', False)
-    require(type(automatic) is bool)
+    short_code = data.get('short_code', False)
+    require(type(automatic) is bool and type(short_code) is bool and not (automatic and short_code))
     if automatic:
         require(can_receive_sync(request, access) and request_session(request).v3, 'invalid_vault_proof')
         previous = DevicePairingSession.objects.filter(
@@ -704,6 +710,12 @@ def pairing_start(request, data, vault, access):
         exchange={'device': pending, 'pk_new_b64': pk_new},
         expires_at=timezone.now() + timedelta(seconds=vault_ops.GRANT_TTL),
     )
+    if short_code:
+        pairing.exchange['short_code'] = True
+        DevicePairingSession.objects.filter(
+            user=request.user, initiator_session_key=request.session.session_key,
+            status=vault_ops.PAIR.STARTED, exchange__short_code=True,
+        ).exclude(pk=pairing.pk).update(status=vault_ops.PAIR.CANCELLED)
     if automatic:
         pairing.exchange['online'] = True
         recipients = UserDeviceSession.objects.filter(

@@ -565,6 +565,7 @@
     }
 
     async #setOpen(vmk, envelope, vault) {
+      requireValue(vmk.length === 32 && vmk.some(byte => byte !== 0), 'invalid_vault_proof');
       const history = await this.history();
       const records = Object.values(vault.legacy_identity_keys);
       const roaming = {};
@@ -1092,7 +1093,14 @@
       return { offers, stale: vault_version > this.#version };
     }
 
-    startPairing(online = false) {
+    async acceptManualRequest() {
+      this.#requireUnlocked();
+      const { offers } = await this.request('pairing/online/?manual=1');
+      requireValue(offers?.length, 'pairing_not_found');
+      return this.acceptPairing(offers[0], false, true);
+    }
+
+    startPairing(online = false, shortCode = false) {
       return this.run(async () => {
         requireValue(!this.#pairing, 'pairing_already_started');
         await this.#beforeNewAuthorization();
@@ -1101,7 +1109,8 @@
         const existing = this.state === 'attached_locked';
         const device = existing ? this.#device : await this.#pendingDevice();
         const ephemeral = await this.#ephemeral();
-        const result = await this.request('pairing/start/', { ...deviceFields(device), pk_new_b64: ephemeral.public, ...(online ? { online } : {}) });
+        const result = await this.request('pairing/start/', { ...deviceFields(device), pk_new_b64: ephemeral.public,
+          ...(online ? { online } : {}), ...(shortCode ? { short_code: true } : {}) });
         const start = startPayload(result.session_id, this.uid, device, ephemeral.public);
         requireValue(JSON.stringify(start) === JSON.stringify(result.start_payload), 'invalid_sas_start');
         this.#pairing = { sid: result.session_id, start, ephemeral, device, existing, online, side: 'new' };
@@ -1109,12 +1118,13 @@
       });
     }
 
-    acceptPairing(sid, online = false) {
+    acceptPairing(sid, online = false, shortCode = false) {
       return this.run(async () => {
         this.#requireUnlocked();
         requireValue(!this.#pairing, 'pairing_already_started');
         const state = await this.#pairRequest(sid, 'status');
         requireValue((state.exchange?.online === true) === online, 'pairing_state_conflict');
+        if (shortCode) requireValue(state.exchange.short_code === true, 'pairing_state_conflict');
         const start = state.exchange?.start_payload;
         requireValue(state.status === 'started' && start?.length === 7 && start[0] === 'ichat-sas-start-v2' &&
           state.session_id === sid && start[1] === sid && start[2] === Number(this.uid) &&
@@ -1241,6 +1251,7 @@
         const delivery = await this.#pairRequest(pair.sid, 'secret');
         const vmk = await openDelivery(pair.material, delivery);
         try {
+          requireValue(vmk.length === 32 && vmk.some(byte => byte !== 0), 'invalid_vault_proof');
           const { device, existing } = pair;
           const sealed = await protectVMK(this.store, this.uid, device, vmk, delivery.vmk_epoch);
           if (existing) {
@@ -1271,7 +1282,8 @@
           const bound = await protectVMK(this.store, this.uid, device, vmk, envelope.vmk_epoch, vault.master);
           if (!existing) await this.#promote(device, bound);
           else if (bound) await this.store.writeSlots(this.uid, { vmk_sealed: bound });
-          return this.#setOpen(vmk, envelope, vault);
+          // #setOpen awaits storage before copying vmk. Keep it alive until the copy is complete.
+          return await this.#setOpen(vmk, envelope, vault);
         } finally {
           vmk.fill(0);
         }

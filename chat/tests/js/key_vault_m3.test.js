@@ -525,6 +525,12 @@ test('online enrollment discovers only automatic offers and cannot silently appr
   assert.deepEqual(fresh.compatSyncStatus(), old.compatSyncStatus());
   assert.equal(fresh.onlinePairing, false);
   assert.equal(old.onlinePairing, false);
+  await fresh.rotateCompatKey();
+  await old.refresh();
+  assert.deepEqual(fresh.compatSyncStatus(), old.compatSyncStatus());
+  const recovered = server.client('recovered');
+  await recovered.connect();
+  assert.equal(await recovered.unlock(RECOVERY, recovery), 'unlocked');
 });
 
 test('full six-step SAS registers and re-unlocks a locked device while delivering only VMK and epoch', async () => {

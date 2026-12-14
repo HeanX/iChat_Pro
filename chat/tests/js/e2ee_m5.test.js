@@ -135,7 +135,7 @@ function uiFixture({ state = 'legacy_v2', mandatory = true, enabled = [PIN, RECO
     initialize: async (...parameters) => { calls.push(['initialize', ...parameters]); client.state = 'unlocked'; },
     unlock: async (...parameters) => { calls.push(['unlock', ...parameters]); client.state = 'unlocked'; },
     startPairing: async () => 'pair-id',
-    acceptPairing: async id => { calls.push(['approve', id]); return id; },
+    acceptManualRequest: async () => { calls.push(['approve']); return 'pair-id'; },
     sasDisplay: async () => ({ digits: '023416', emoji: ['🐶', '🐱', '🐘', '🌙'] }),
     confirmSas: async () => { calls.push(['sas-match']); },
     advancePairing: async () => client.state === 'unlocked' ? 'delivered' : (client.state = 'unlocked'),
@@ -265,30 +265,29 @@ test('recovery-only setup sends no PIN and the disabled rollout preserves legacy
   assert.match(f.window.t('vault_recovery_only'), /復旧キーのみ/);
 });
 
-test('both locked states offer PIN, recovery, and online-device SAS with a 6-digit and 4-emoji comparison on both sides', async () => {
+test('manual pairing displays six digits only on the new device, preserving leading zeros', async () => {
   for (const state of ['attached_locked', 'unbound']) {
     const f = uiFixture({ state, mandatory: false });
     await flush();
-    assert.equal(f.form('unlock').hidden, false);
     assert.deepEqual(f.form('unlock').elements.credential_type.options.map(el => el.value), [PIN, RECOVERY]);
     const ready = f.window.iChatKeyVault.beforeChat();
     await f.click('pair-start');
-    assert.equal(f.find('[data-vault-pair-id]').textContent, 'pair-id');
     assert.equal(f.find('[data-vault-sas-digits]').textContent, '023416');
-    assert.equal(f.find('[data-vault-sas-emoji]').textContent.split(' ').length, 4);
-    await f.click('pair-match');
+    assert.equal(f.button('pair-match').hidden, true);
+    f.window.iChatKeyVault.onPairingUpdated({session_id: 'pair-id'});
     assert.equal(await ready, 'unlocked');
   }
-
-  const old = uiFixture({ state: 'unlocked' });
-  await old.open();
-  old.form('manage').elements.pair_id.value = 'pair-id';
-  await old.submit('manage');
-  assert.deepEqual(old.calls[0], ['approve', 'pair-id']);
-  assert.equal(old.find('[data-vault-sas-digits]').textContent, '023416');
-  assert.equal(old.find('[data-vault-sas-emoji]').textContent, '🐶 🐱 🐘 🌙');
-  await old.click('pair-match');
-  assert.equal(old.form('manage').hidden, false);
+  for (const code of ['023416', '023415']) {
+    const old = uiFixture({ state: 'unlocked' });
+    await old.open();
+    await old.submit('manage');
+    assert.deepEqual(old.calls[0], ['approve']);
+    assert.equal(old.find('[data-vault-sas-digits]').textContent, '');
+    old.find('[data-vault-code]').value = code;
+    await old.click('pair-match');
+    assert.equal(old.calls[1][0], code === '023416' ? 'sas-match' : 'cancel-pairing');
+    assert.equal(old.form('manage').hidden, false);
+  }
 });
 
 test('PIN UI renders attempts and both server lock windows, then permits recovery after freeze', async () => {
@@ -562,6 +561,8 @@ test('vault.updated installs scoped decrypt context before retrying visible fail
   const failed = { decryptError: true, rawPayload: { id: 8 } };
   const context = {
     window: f.window, vaultUpdateQueue: Promise.resolve(), activeChatId: 17,
+    chatStartupComplete: true, vaultSocket: { canChat: () => true },
+    syncCatchUp: async () => f.calls.push(['catch-up']),
     conversationsById: {}, messages: [failed, { decryptError: false, rawPayload: { id: 9 } }],
     retryFailedDecrypt: async (item, raw) => { assert.equal(item, failed); f.calls.push(['decrypt', raw.id]); },
     logToCryptoConsole: message => assert.fail(message)
@@ -571,7 +572,7 @@ test('vault.updated installs scoped decrypt context before retrying visible fail
     'function handleIncomingMessage', 'handleVaultUpdate');
   handleVaultUpdate({ compat_rollback: true });
   await flush();
-  assert.deepEqual(f.calls, [['refresh'], ['banner', 17, true], ['decrypt', 8]]);
+  assert.deepEqual(f.calls, [['refresh'], ['banner', 17, true], ['decrypt', 8], ['catch-up']]);
   const banner = { classList: { toggle: (name, on) => { banner.hidden = on; } } };
   const bannerContext = { window: {}, activeChatId: 17, document: { getElementById: () => banner },
     vaultText: (_, text) => text };
@@ -635,7 +636,9 @@ test('an authenticated WS rebind resumes a failed vault.updated and installs the
   const f = uiFixture({ liveClient: client, liveVault: { VaultError: vault.VaultError }, timers });
   const master = client.messageTrust(42);
   const context = {
-    window: f.window, vaultUpdateQueue: Promise.resolve(), activeChatId: 17, conversationsById: {},
+    window: f.window, vaultUpdateQueue: Promise.resolve(), activeChatId: 17,
+    chatStartupComplete: true, vaultSocket: { canChat: () => true },
+    syncCatchUp: async () => f.calls.push(['catch-up']), conversationsById: {},
     messages: [], logToCryptoConsole: message => { if (!message.startsWith('[WebSocket]')) assert.fail(message); }
   };
   const socket = vaultChatSocket(f, context);

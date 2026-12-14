@@ -67,12 +67,9 @@
     <p data-vault-compat-status role="status"></p>
     <h3 data-i18n="vault_devices">Encryption devices</h3>
     <ul data-vault-device-list></ul>
+    <button type="submit" data-vault-primary data-i18n="vault_pair_approve">Connect a new device</button>
     <details>
       <summary data-i18n="vault_advanced">Advanced and legacy keys</summary>
-      <label><span data-i18n="vault_pair_id_entry">Pairing ID from your other device</span>
-        <input name="pair_id" required autocomplete="off" maxlength="96">
-      </label>
-      <button type="submit" data-vault-primary data-i18n="vault_pair_approve">Approve pairing</button>
       <div class="vault-actions">
         <button type="button" data-vault-action="pin-change" data-i18n="vault_pin_change">Change sync PIN</button>
         <button type="button" data-vault-action="pin-enable" data-i18n="vault_pin_enable">Turn sync PIN on</button>
@@ -84,21 +81,12 @@
   </form>
 
   <section data-vault-view="pair" hidden>
-    <ol class="vault-steps">
-      <li data-i18n="vault_sas_1">Start pairing on the device you want to unlock.</li>
-      <li data-i18n="vault_sas_2">On an unlocked device, open the vault and enter the pairing ID.</li>
-      <li data-i18n="vault_sas_3">Wait for the same verification codes to appear on both devices.</li>
-      <li data-i18n="vault_sas_4">Compare all six digits and all four emoji.</li>
-      <li data-i18n="vault_sas_5">Confirm the match on both devices. Cancel if any symbol differs.</li>
-      <li data-i18n="vault_sas_6">Wait for the requesting device to finish unlocking.</li>
-    </ol>
-    <output data-vault-pair-id class="vault-secret"></output>
-    <div class="vault-sas" aria-live="polite">
-      <output data-vault-sas-digits></output>
-      <output data-vault-sas-emoji></output>
-    </div>
-    <button type="button" data-vault-action="pair-refresh" data-i18n="vault_pair_refresh">Check pairing</button>
-    <button type="button" data-vault-action="pair-match" data-vault-primary data-i18n="vault_pair_match" disabled>Codes match</button>
+    <output data-vault-sas-digits class="vault-sas vault-secret" aria-live="polite"></output>
+    <label data-vault-code-entry hidden>
+      <span data-i18n="vault_pair_id_entry">Enter the six digits shown on the new device</span>
+      <input data-vault-code type="text" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="off">
+    </label>
+    <button type="button" data-vault-action="pair-match" data-vault-primary data-i18n="vault_pair_match" disabled>Confirm and sync</button>
     <button type="button" data-vault-action="pair-cancel" data-i18n="vault_pair_cancel">Cancel pairing</button>
   </section>
 

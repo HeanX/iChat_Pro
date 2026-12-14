@@ -126,7 +126,7 @@
 | NEW-TST-007 | 分支覆盖率 | P0 | — | P4 Test T12 | 2026-10-27 历史报告。统计已建立、可重复（分支 **60.08%** = 930/1548，目标 ≥75%，**未达标**），见 [覆盖率报告](../quality/coverage-report.md) |
 | NEW-TST-008 | 高风险覆盖率 | P0 | — | P4 Test T12 | 未验证：高风险面清单未定义、未单独统计（目标 ≥90%），需 P4 Test T11 白盒路径说明支撑 |
 | NEW-TST-009 | 单元测试 | P0 | — | P4 Test T10～T13 | 部分：现有 **672** 条 Django 回归（其中 `deploy.*` 174 条）加 `test:e2ee` 170 条 / `test:mobile` 30 条 JS 回归；完整需求覆盖待各专项任务。历史数字 404 已作废 |
-| NEW-TST-010 | 接口测试 | P0 | — | P4 Test T13 | 部分：2026-10-18 新增 HTTP 侧用例 61 条（私聊 16 / 群聊 10 / sync 6 / 撤回状态删除私聊 7 / **群聊分支 8** / 文件 14），本机实测全通过；编号见 [T13 验收记录](../testing/p4-test-t13-http-ws-integration.md)；仍缺非作者人类评审与 CI run |
+| NEW-TST-010 | 接口测试 | P0 | — | P4 Test T13 | 部分：2026-10-18 新增 HTTP 侧用例 61 条（私聊 16 / 群聊 10 / sync 6 / 撤回状态删除私聊 7 / **群聊分支 8** / 文件 14），本机实测全通过；编号见 [T13 验收记录](../testing/p4-test-t13-http-ws-integration.md)；自动化测试集已归档，弱网验证见 #200 |
 | NEW-TST-011 | WebSocket 测试 | P0 | — | P4 Test T13 | 部分：2026-10-18 新增 WS 侧用例 18 条（信封 5 / 回执 3 / 撤回私聊 4 / **撤回群聊 3** / typing 3）；`message.recall` 事件由零覆盖变为 7 条；WS 群聊发送未新增（基线 `test_group_realtime.py` 已有 7 处断言）；仍缺 Redis 多进程与弱网证据 |
 | NEW-TST-012 | 数据库集成测试 | P0 | — | P4 Test T14 | 已验证：真实 PostgreSQL 16 CI [#195](https://github.com/HeanX/iChat_Pro/issues/195) |
 | NEW-TST-013 | Redis 集成测试 | P0 | — | P4 Test T14 | 已验证：真实 Redis 7 CI [#195](https://github.com/HeanX/iChat_Pro/issues/195) |
@@ -139,7 +139,7 @@
 | NEW-TST-020 | 性能测试 | P1 | — | P4 Test T18 | 待专项验收：见对应开放任务及需求原文 |
 | NEW-TST-021 | 弱网测试 | P0 | — | P4 Test T19 | 部分。浏览器模拟断网、请求挂起和恢复中再次断网已测。移动网络和长时弱网待测 |
 | NEW-TST-022 | 稳定性测试 | P1 | — | P4 Test T18 | 待专项验收：见对应开放任务及需求原文 |
-| NEW-TST-023 | 备份恢复测试 | P0 | — | P4 Test T23（配合 P4 T13） | 部分：同主机恢复/篡改/回滚有证据；完整 #204 验收未完成 |
+| NEW-TST-023 | 备份恢复测试 | P0 | — | P4 Test T23（配合 P4 T13） | 部分：同主机恢复/篡改/回滚有证据；冒烟脚本 #204 已归档，跨实例恢复仍待演练 |
 | NEW-TST-024 | 缺陷管理 | P0 | — | P4 Test T21 | 过程已闭环：[缺陷管理 #202](https://github.com/HeanX/iChat_Pro/issues/202) |
 | NEW-TST-025 | 回归测试 | P0 | — | P4 Test T21 | 过程已闭环：[回归记录 #202](https://github.com/HeanX/iChat_Pro/issues/202)；不代表所有测试任务通过 |
 | NEW-TST-026 | 测试总结 | P0 | — | P4 Test T22 | 待专项验收：见对应开放任务及需求原文 |

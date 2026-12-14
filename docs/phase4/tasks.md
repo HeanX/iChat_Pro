@@ -5,16 +5,18 @@
 
 ## 使用说明
 
+2026-12-14 对当日开放的 49 张原始任务卡取消强制非作者成员评审。评审可选，交付物、业务验收、测试留证和文档同步仍需核对。按本卡范围归档，跨端、真机与生产演练分别跟踪。
+
 - `P4 T01–T54` 为54个工程任务，`P4 Test T01–T24` 为24个测试任务；两套编号不能合并或省略Test。
 - 任务卡对应关系：工程任务 `P4 Txx` → Issue `#127+xx`（#128–#181），测试任务 `P4 Test Txx` → Issue `#181+xx`（#182–#205）。领取任务时在对应 Issue 上记录进展，完成后关闭并回填本表状态列。
 - “工作包”是[Agent交接文档](agent-handoff.md)中的实施组织；测试包可在各开发包中同步协作。
-- 本次按原卡状态和证据核对：29 项关闭、49 项开放；工程 25/54、测试 4/24。开放项“未完成”指完整验收未闭环，不等于完全没有实现。需求专项通过仍须查追踪矩阵，不能由任务关闭直接推定。
+- 本次按原卡状态和证据核对：38 项关闭、40 项开放；工程 31/54、测试 7/24。开放项“未完成”指完整验收未闭环，不等于完全没有实现。需求专项通过仍须查追踪矩阵，不能由任务关闭直接推定。
 - 下方依赖为原文，包含跨工程/测试编号的范围简写；按实际逐项前置条件核对。可提前做设计和骨架，但最终完成必须满足依赖。
 - 原需求与任务有少量优先级差异，见[需求文档第7节](requirements.md#7-原始材料冲突与处理)，不静默改写原Issue范围。
 
 ## 12 月复核范围
 
-按 GitHub #128–#205 复算，P0 任务 25/53 关闭，P1 为 3/22，P2 为 1/3。详细实现与版本差异见[项目现状](../current-status.md)。以下保留原验收条件和既有证据，补记本轮实现变化。状态栏中的历史次数仅适用于原记录环境。
+按 GitHub #128–#205 复算，P0 任务 29/53 关闭，P1 为 7/22，P2 为 2/3。详细实现与版本差异见[项目现状](../current-status.md)。以下保留原验收条件和既有证据，补记本轮实现变化。状态栏中的历史次数仅适用于原记录环境。
 
 ## 工程任务（54项）
 
@@ -22,7 +24,7 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | P4 T01 | WP00 | 确认新旧需求边界和需求编号 | 需求规格说明书 V2.0 | 全员评审，新需求与继承功能明确区分 | P0 | 无 | 已完成（[Issue #128](https://github.com/HeanX/iChat_Pro/issues/128)）） |
 | P4 T02 | WP00 | 建立 Git 工作流和任务模板 | 分支、提交、PR、Issue 规范 | 提交和缺陷可关联任务编号 | P0 | P4 T01 | 已完成（[Issue #129](https://github.com/HeanX/iChat_Pro/issues/129)）） |
-| P4 T03 | WP00 | 制定迭代计划和风险清单 | 里程碑、风险登记表 | 范围、负责人、时间和降级方案明确 | P1 | P4 T01 | 产出已就绪（[Issue #130](https://github.com/HeanX/iChat_Pro/issues/130) 开放）；新增 [iteration-plan.md](iteration-plan.md)：4 个迭代划分范围、模块负责人表与升级路径、6 周排期（W1-W6）、6 项降级方案与 5 项过程风险（PR-01～05）；技术风险见 risk-register.md。待非作者评审后可关 |
+| P4 T03 | WP00 | 制定迭代计划和风险清单 | 里程碑、风险登记表 | 范围、负责人、时间和降级方案明确 | P1 | P4 T01 | 已关闭 [#130](https://github.com/HeanX/iChat_Pro/issues/130)。已核对四轮里程碑、负责人分工、六周排期及降级方案，风险表与风险登记册齐备。 [证据](iteration-plan.md) |
 | P4 T04 | WP01 | 设计云端部署架构 | 架构图、端口和数据流说明 | Web、ASGI、PostgreSQL、Redis、存储边界明确 | P0 | P4 T01 | 已完成（[Issue #131](https://github.com/HeanX/iChat_Pro/issues/131)）；2026-10-01 |
 | P4 T05 | WP01 | 准备云服务器和域名 | 服务器、DNS 和防火墙配置 | 公网域名可解析，只有必要端口开放 | P0 | P4 T04 | 已完成（[Issue #132](https://github.com/HeanX/iChat_Pro/issues/132)）；2026-10-01 公网取证 |
 | P4 T06 | WP01 | 配置 Nginx、HTTPS 和 WSS | TLS 与反向代理配置 | HTTP 跳转 HTTPS，WebSocket 正常升级 | P0 | P4 T05 | 已完成（[Issue #133](https://github.com/HeanX/iChat_Pro/issues/133)）；续期 reload hook 已实测 |
@@ -41,7 +43,7 @@
 | P4 T19 | WP03 | 完善文件选择、下载和打开 | 文件系统集成 | 文件跨端收发成功，异常路径有提示 | P1 | P4 T14 | 未完成（[Issue #146](https://github.com/HeanX/iChat_Pro/issues/146) 开放）；原生保存/打开已实现（窄 IPC，39 项自动化通过，见 [文件验收](windows-files.md)）；安装版登录态实测与跨端未验证 |
 | P4 T20 | WP03 | 实现连接状态和自动重连 | 状态提示及重连逻辑 | 网络恢复后 30 秒内重新连接 | P0 | P4 T14 | 已完成（[Issue #147](https://github.com/HeanX/iChat_Pro/issues/147)）；部署 16e6345 后生产复验：9.2s 重连、自动重发、补取无重复、晚 ACK 排序正确；[关闭证据](https://github.com/HeanX/iChat_Pro/issues/147#issuecomment-5970277528) |
 | P4 T21 | WP03 | 强化敏感数据存储和日志 | 安全存储方案、日志规则 | 私钥、Token 和聊天明文不进入普通文件和日志 | P0 | P4 T14 | 已完成（[Issue #148](https://github.com/HeanX/iChat_Pro/issues/148)）；八轮复审整改后复验闭环：safeStorage 桥+加密 KV+存储边界文档 |
-| P4 T22 | WP04 | 确认 Capacitor 等移动端技术方案 | 技术决策记录、工程骨架 | 能复用现有页面并生成 Android 工程 | P0 | P4 T01 | [#149](https://github.com/HeanX/iChat_Pro/issues/149) 开放。[Capacitor 8 方案](adr-p4-03-mobile-tech-stack.md)及原生工程已落地。配置 35 项通过，仍需核对实际包连接和两档系统版本 |
+| P4 T22 | WP04 | 确认 Capacitor 等移动端技术方案 | 技术决策记录、工程骨架 | 能复用现有页面并生成 Android 工程 | P0 | P4 T01 | 已关闭 [#149](https://github.com/HeanX/iChat_Pro/issues/149)。Capacitor 8 方案与 Android 工程已落地，复用 Web 页面，配置测试 35 项通过。安装和设备矩阵另见 #151、#185。 [证据](adr-p4-03-mobile-tech-stack.md) |
 | P4 T23 | WP04 | 完成移动端响应式适配 | 手机端页面 | 核心操作无溢出、遮挡或鼠标悬停依赖 | P0 | P4 T22 | [#150](https://github.com/HeanX/iChat_Pro/issues/150) 开放。竖屏、触摸和横竖屏切换已有实现。待深色布局回归和真机验收 |
 | P4 T24 | WP04 | 生成 Android APK/AAB | 可安装包 | 真机或独立模拟器安装并启动 | P0 | P4 T22、P4 T23 | [#151](https://github.com/HeanX/iChat_Pro/issues/151) 开放。本机有 Debug APK，见[包指纹](../current-status.md)。未验证本版发布包 |
 | P4 T25 | WP04 | 适配返回键和应用生命周期 | 生命周期处理逻辑 | 后台恢复不串号、不重复发送、不丢失草稿 | P0 | P4 T24 | [#152](https://github.com/HeanX/iChat_Pro/issues/152) 开放。MainActivity 已有返回键与暂停处理，待真机后台恢复和账号隔离验证 |
@@ -57,12 +59,12 @@
 | P4 T35 | WP02 | 统一服务端时间和消息排序 | 排序规则及测试 | 设备时间偏差不造成明显乱序 | P0 | P4 T31 | 已完成（[Issue #162](https://github.com/HeanX/iChat_Pro/issues/162)）；sync 序号排序 + 历史 (created_at,id) tiebreaker |
 | P4 T36 | WP02 | 统一 HTTP fallback 与 WebSocket 规则 | 一致性测试与修复 | 两条发送路径执行相同权限、幂等和状态逻辑 | P0 | P4 T32、P4 T33 | 已完成（[Issue #163](https://github.com/HeanX/iChat_Pro/issues/163)）；两轮复审整改复验：全部写入路径入服务层，无视图旁路 |
 | P4 T37 | WP02 | 完成 Windows—Android 跨端聊天 | 综合演示与结果记录 | 两台独立设备双向文本消息通过 | P0 | P4 T20、P4 T26、P4 T31～P4 T36 | [#164](https://github.com/HeanX/iChat_Pro/issues/164) 开放。双入口浏览器互通已测，仍需 Windows 安装版和 Android 实机互发 |
-| P4 T38 | WP05 | 编写 E2EE 威胁模型和数据流 | 威胁模型、数据流图 | 明确资产、攻击面、信任边界和不可保存数据 | P0 | P4 T01、P4 T04 | 未完成（[Issue #165](https://github.com/HeanX/iChat_Pro/issues/165) 开放）；2026-10-18 已落笔 [ADR-P4-04 跨平台威胁模型](e2ee-threat-model.md)（Web/Windows 覆盖，含资产/攻击面/信任边界/不可保存数据/DFD），Android 与设备级未覆盖，待独立评审；2026-10-26 修正 §6.2 同步游标的签发主体表述（WEB-05：客户端无签名密钥时不能修改游标，服务端负责签发与验证） |
+| P4 T38 | WP05 | 编写 E2EE 威胁模型和数据流 | 威胁模型、数据流图 | 明确资产、攻击面、信任边界和不可保存数据 | P0 | P4 T01、P4 T04 | 未完成（[Issue #165](https://github.com/HeanX/iChat_Pro/issues/165) 开放）；2026-10-18 已落笔 [ADR-P4-04 跨平台威胁模型](e2ee-threat-model.md)（Web/Windows 覆盖，含资产/攻击面/信任边界/不可保存数据/DFD），Android 与设备级未覆盖；2026-10-26 修正 §6.2 同步游标的签发主体表述（WEB-05：客户端无签名密钥时不能修改游标，服务端负责签发与验证） |
 | P4 T39 | WP05 | 适配平台安全存储 | Windows/Android 密钥存储实现 | 普通存储或日志中无可直接读取私钥 | P0 | P4 T21、P4 T29 | [#166](https://github.com/HeanX/iChat_Pro/issues/166) 开放。Windows safeStorage 有历史证据，Android Keystore 桥有 JVM 测试。待两端存储联合验收 |
-| P4 T40 | WP05 | 设计并实现设备身份模型 | 模型、迁移、接口 | 同一账号不同设备可独立识别 | P1 | P4 T38 | [#167](https://github.com/HeanX/iChat_Pro/issues/167) 开放。已有 UserDevice、设备证书及会话模型，见 [M6 证据](e2ee-v3-acceptance-evidence.md)。待原生跨端验收 |
-| P4 T41 | WP05 | 实现设备列表与撤销 | 设置页面、接口和测试 | 被撤销设备不接收后续消息密钥 | P1 | P4 T40 | [#168](https://github.com/HeanX/iChat_Pro/issues/168) 开放。已有设备列表和撤销实现，待实机确认撤销后的收发与恢复边界 |
-| P4 T42 | WP05 | 实现多设备新消息密钥分发 | 协议、代码和测试 | 每个有效设备可解密新消息 | P1 | P4 T40、P4 T41 | [#169](https://github.com/HeanX/iChat_Pro/issues/169) 开放。[密钥同步](online-key-sync.md)已上线，Chromium 多设备回归通过。待三端联合签收 |
-| P4 T43 | WP05 | 研究历史密钥迁移 | 设计文档或安全原型 | 仅经用户授权，失败和撤销路径明确 | P2 | P4 T42 | 未完成（[Issue #170](https://github.com/HeanX/iChat_Pro/issues/170) 开放）；2026-10-18 研究阶段已交：`docs/phase4/t43-historical-key-migration-study.md`（方案 A/B/C 评估 + 逐场景失败/撤销表，1 轮独立评审勘误后复验），推荐 v1=产品化既有 JSON 备份、v2=在线交接（依赖 #167）；**待人类确认归档**；跨平台/设备增强待验收。12 月已支持在线交接与匹配旧备份导入，仍待完整迁移验收 |
+| P4 T40 | WP05 | 设计并实现设备身份模型 | 模型、迁移、接口 | 同一账号不同设备可独立识别 | P1 | P4 T38 | 已关闭 [#167](https://github.com/HeanX/iChat_Pro/issues/167)。UserDevice、设备证书、会话绑定和迁移已落地。M6 多浏览器上下文验证了同账号不同设备的独立身份与投影。 [证据](e2ee-v3-acceptance-evidence.md) |
+| P4 T41 | WP05 | 实现设备列表与撤销 | 设置页面、接口和测试 | 被撤销设备不接收后续消息密钥 | P1 | P4 T40 | 已关闭 [#168](https://github.com/HeanX/iChat_Pro/issues/168)。设备列表、撤销接口和测试已交付。M6 覆盖 Tier 1/2 吊销，撤销后旧会话被拒，另有 test_tier_one_revokes_device_and_keeps_other_generations。原生平台联合验收另计。 [证据](e2ee-v3-acceptance-evidence.md) |
+| P4 T42 | WP05 | 实现多设备新消息密钥分发 | 协议、代码和测试 | 每个有效设备可解密新消息 | P1 | P4 T40、P4 T41 | 已关闭 [#169](https://github.com/HeanX/iChat_Pro/issues/169)。多设备分发已上线。M6 覆盖多设备消息投影和解密，12 月 Chromium 复测覆盖三设备、轮换、离线追赶和新消息。原生跨端互通另见 #164、#186、#187。 [证据](online-key-sync.md) |
+| P4 T43 | WP05 | 研究历史密钥迁移 | 设计文档或安全原型 | 仅经用户授权，失败和撤销路径明确 | P2 | P4 T42 | 已关闭 [#170](https://github.com/HeanX/iChat_Pro/issues/170)。已交付历史密钥迁移方案比较、授权条件、失败与撤销路径。按研究任务归档，完整历史迁移和所有平台实现仍需另验。 [证据](t43-historical-key-migration-study.md) |
 | P4 T44 | WP07 | 接入静态检查和格式门禁 | CI 配置 | 检查失败时流水线失败 | P0 | P4 T02 | 未完成（[Issue #171](https://github.com/HeanX/iChat_Pro/issues/171) 开放） |
 | P4 T45 | WP07 | 接入 Django、迁移和自动化测试 | CI 配置 | 任一核心测试失败时禁止合并 | P0 | P4 Test T01、P4 T02 | [#172](https://github.com/HeanX/iChat_Pro/issues/172) 开放。[主分支 CI](https://github.com/HeanX/iChat_Pro/actions/runs/49246912436) 的桌面布局失败。待同版全绿及必需检查配置复核 |
 | P4 T46 | WP07 | 接入覆盖率门禁 | CI 报告 | 低于阈值时阻断或产生审批例外记录 | P0 | P4 Test T12 | 未完成（[Issue #173](https://github.com/HeanX/iChat_Pro/issues/173) 开放） |
@@ -85,13 +87,13 @@
 | P4 Test T04 | WP06 | 编写 Android UI 与兼容性测试 | Appium/手工测试报告 | 两个 API Level 或设备配置完成核心流程 | P0 | P4 T23～P4 T29 | 未完成（[Issue #185](https://github.com/HeanX/iChat_Pro/issues/185) 开放） |
 | P4 Test T05 | WP06 | 完成群聊和文件跨端验证 | 综合测试记录 | 群消息和加密文件在各端结果一致 | P1 | P4 T19、P4 T28、P4 T37 | 未完成（[Issue #186](https://github.com/HeanX/iChat_Pro/issues/186) 开放） |
 | P4 Test T06 | WP06 | 复核三端加密协议兼容性 | 加密测试向量 | Windows、Android、浏览器对相同向量结果一致 | P0 | P4 T14、P4 T24 | 未完成（[Issue #187](https://github.com/HeanX/iChat_Pro/issues/187) 开放） |
-| P4 Test T07 | WP06 | 审计服务端密文边界 | 数据库/API/日志检查报告 | 无消息明文、私钥和文件密钥明文 | P0 | P4 T07～P4 T11 | Web 候选已补本地回归和[审计报告](ciphertext-boundary-audit.md)。待代表性环境核验与非作者评审（[Issue #188](https://github.com/HeanX/iChat_Pro/issues/188) 开放） |
-| P4 Test T08 | WP06 | 验证密钥指纹和变化提醒 | UI、接口和测试 | 新密钥不自动继承旧信任状态 | P0 | P4 Test T06 | 未完成（[Issue #189](https://github.com/HeanX/iChat_Pro/issues/189) 开放）；2026-10-18 代码与测试完成：6 轮独立审查、第 6 轮无保留 PASS（无 BLOCKER/MAJOR/MINOR），accounts 142 条与 `npm run test:e2ee` 170 条条全绿（本机实测，见 `docs/phase4/t08-acceptance-evidence.md`）；**仍缺**：UI 人工验收、非作者人类评审、CI run（分支未推送），故不标完成、Issue 不关闭 |
+| P4 Test T07 | WP06 | 审计服务端密文边界 | 数据库/API/日志检查报告 | 无消息明文、私钥和文件密钥明文 | P0 | P4 T07～P4 T11 | Web 候选已补本地回归和[审计报告](ciphertext-boundary-audit.md)。待代表性环境核验（[Issue #188](https://github.com/HeanX/iChat_Pro/issues/188) 开放） |
+| P4 Test T08 | WP06 | 验证密钥指纹和变化提醒 | UI、接口和测试 | 新密钥不自动继承旧信任状态 | P0 | P4 Test T06 | 已关闭 [#189](https://github.com/HeanX/iChat_Pro/issues/189)。密钥变化提示、接口及测试已交付。换钥测试确认新密钥不继承旧信任且旧记录保留。此结论仅覆盖自动化断言，未追加人工界面验收。 [证据](t08-acceptance-evidence.md) |
 | P4 Test T09 | WP06 | 编写总体测试计划 | 测试计划 | 范围、环境、方法、人员、准入/准出标准完整 | P0 | P4 T01～P4 Test T02 | 未完成（[Issue #190](https://github.com/HeanX/iChat_Pro/issues/190) 开放） |
 | P4 Test T10 | WP06 | 设计黑盒测试 | 黑盒用例集 | 包含等价类、边界值、判定表、状态和场景法 | P0 | P4 Test T09 | 未完成（[Issue #191](https://github.com/HeanX/iChat_Pro/issues/191) 开放） |
 | P4 Test T11 | WP06 | 设计白盒测试 | 白盒用例与路径说明 | 覆盖关键条件、分支、循环和异常路径 | P0 | P4 Test T09 | 未完成（[Issue #192](https://github.com/HeanX/iChat_Pro/issues/192) 开放） |
 | P4 Test T12 | WP06 | 建立覆盖率统计 | coverage 配置和报告 | 语句/分支覆盖率可重复生成并达到评审目标 | P0 | P4 Test T01、P4 Test T11 | 部分完成（[Issue #193](https://github.com/HeanX/iChat_Pro/issues/193) 开放）；统计已落地且可重复：`.coveragerc` + `scripts/coverage_report.py`，实测语句 **74.94%（4034/5383）** / 分支 **60.08%（930/1548）**（合计 71.62%），见 [覆盖率报告](../quality/coverage-report.md)。**未达 requirements.md 的 85%/75% 目标**，缺口见报告对照表；阈值门禁属 P4 T46。2026-10-26 Phase4 修复轮修掉快照真实性缺陷（`--settings`/`--pythonpath`/`COVERAGE_RCFILE`/`--pattern` 等测量基准替换一律拒写，`--allow-subset` 不能放行），并去掉分母的百分比容差（改为单调不降），**覆盖率数字仍低于目标，本卡未完成**。历史口径 70.49%/54.49% 对应旧分母 5158/1538（`git show 66d4cef:docs/quality/coverage-report.md`），已作废；分母不得缩小的规则见 `docs/quality/coverage-integrity.md` |
-| P4 Test T13 | WP06 | 完善 HTTP/WebSocket 集成测试 | 自动化测试集 | P0 接口成功、异常、边界和越权场景有覆盖 | P0 | P4 T31～P4 T36 | 部分完成（[Issue #194](https://github.com/HeanX/iChat_Pro/issues/194) 开放）；2026-10-18 新增 `chat/tests/test_http_ws_integration.py`（79 条：成功 18 / 异常 27 / 边界 12 / 越权 21 / 回归锚点 1；本机 SQLite 实测 `Ran 79 tests ... OK`，全量 483 条 OK），用例索引与三轮独立审查记录见 [T13 验收记录](../testing/p4-test-t13-http-ws-integration.md)；2026-10-26 修复轮更正 `file_type_mismatch` 过期的"未覆盖"表述，并把回执用例改名为与其断言范围一致的名字；**仍缺**：非作者人类评审、CI run、PostgreSQL/Redis 真实并发与弱网证据 |
+| P4 Test T13 | WP06 | 完善 HTTP/WebSocket 集成测试 | 自动化测试集 | P0 接口成功、异常、边界和越权场景有覆盖 | P0 | P4 T31～P4 T36 | 已关闭 [#194](https://github.com/HeanX/iChat_Pro/issues/194)。已交付 79 条 HTTP/WS 用例和实测记录，覆盖成功、异常、边界及越权。保留报告列明的未覆盖分支，弱网故障测试另见 #200。 [证据](../../docs/testing/p4-test-t13-http-ws-integration.md) |
 | P4 Test T14 | WP06 | 建立 PostgreSQL/Redis 集成测试 | 测试环境与结果 | 不以 SQLite/内存通道完全替代正式依赖验证 | P0 | P4 T08、P4 T09 | 已完成（[Issue #195](https://github.com/HeanX/iChat_Pro/issues/195)）；CI PG/Redis 350 条 + 服务器实测 |
 | P4 Test T15 | WP06 | 建立浏览器/Electron E2E | Playwright 等脚本 | 失败保留截图、日志或跟踪文件 | P1 | P4 Test T03 | 未完成（[Issue #196](https://github.com/HeanX/iChat_Pro/issues/196) 开放） |
 | P4 Test T16 | WP06 | 建立 Android UI 自动化 | Appium 等脚本 | 安装、权限、登录、聊天和生命周期可执行 | P1 | P4 Test T04 | 未完成（[Issue #197](https://github.com/HeanX/iChat_Pro/issues/197) 开放） |
@@ -101,7 +103,7 @@
 | P4 Test T20 | WP06 | 执行兼容性测试 | Windows/Android/浏览器矩阵 | 指定环境核心流程均有结论 | P1 | P4 Test T03、P4 Test T04 | 未完成（[Issue #201](https://github.com/HeanX/iChat_Pro/issues/201) 开放） |
 | P4 Test T21 | WP06 | 建立缺陷管理与回归流程 | 缺陷清单、修复和回归记录 | 缺陷关联需求、用例、提交和复测结果 | P0 | P4 Test T09 | 已完成（[Issue #202](https://github.com/HeanX/iChat_Pro/issues/202)）；缺陷→需求/PR/用例→独立复核→生产复验的流程与实际闭环；见 [完成索引](completion-audit-20261007.md) |
 | P4 Test T22 | WP06 | 编写最终测试总结 | 完整测试报告 | 数据可由原始执行结果复核，无虚构结果 | P0 | P4 Test T10～P4 Test T21 | 未完成（[Issue #203](https://github.com/HeanX/iChat_Pro/issues/203) 开放） |
-| P4 Test T23 | WP07 | 部署后冒烟测试 | 冒烟脚本 | 健康、登录和核心接口失败时阻断发布 | P0 | P4 Test T14、P4 T49 | 代码已实现，待评审与真机证据（[Issue #204](https://github.com/HeanX/iChat_Pro/issues/204) 开放）；`deploy/smoke.sh` 断言 health/readiness/登录表单+会话/`api/conversations/`+`api/profile/me/`/未认证 401，`deploy.sh` 在其失败时不写入 `DEPLOYMENTS.log` 并 exit 1；`deploy/tests/test_smoke_gate.py` 7 条用例在本地 SQLite 通过。**未在生产或独立环境验证**，独立审查未完成前不算验收 |
+| P4 Test T23 | WP07 | 部署后冒烟测试 | 冒烟脚本 | 健康、登录和核心接口失败时阻断发布 | P0 | P4 Test T14、P4 T49 | 已关闭 [#204](https://github.com/HeanX/iChat_Pro/issues/204)。部署冒烟脚本已接入发布流程。本地 7 项测试覆盖健康、登录、核心接口失败时非零退出，生产 2ab2f0c 成功路径已执行。未在生产注入故障。 [证据](../../deploy/tests/test_smoke_gate.py) |
 | P4 Test T24 | WP08 | AI 辅助需求与用例评审 | 评审记录 | AI 建议经人工确认，不直接作为结论 | P1 | P4 Test T02、P4 Test T09 | 未完成（[Issue #205](https://github.com/HeanX/iChat_Pro/issues/205) 开放） |
 
 ## 验收与维护

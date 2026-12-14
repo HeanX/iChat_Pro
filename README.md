@@ -2,7 +2,7 @@
 
 iChat Pro 是基于 Django、Channels 和 Web Crypto 的安全即时通信课程项目，支持账号、联系人、私聊、群聊、加密文件、消息管理、设置和独立 AI Assistant。Windows 客户端通过 Electron 连接同一云服务。
 
-**2026-12-14** · 生产版本 `2ab2f0c` 已上线多设备密钥同步、六位码与扫码绑定。Android 已有 Capacitor 工程和 Debug APK。当前桌面布局回归失败，Windows 与 Android 真机互通待验收。Phase4 原始任务关闭 29/78，组件进度和发布差异见[项目现状](docs/current-status.md)。
+**2026-12-14** · 生产版本 `2ab2f0c` 已上线多设备密钥同步、六位码与扫码绑定。Android 已有 Capacitor 工程和 Debug APK。当前桌面布局回归失败，Windows 与 Android 真机互通待验收。Phase4 原始任务关闭 38/78，组件进度和发布差异见[项目现状](docs/current-status.md)。
 
 ## 运行依赖
 

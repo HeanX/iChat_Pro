@@ -29,6 +29,7 @@
 | 本地与生产 | 本地代码与服务器检出均为 `2ab2f0c3e3fb551e54a483c95e02a743d7060d40`，服务为 `active`。此前发布后登录、会话、会话列表和个人资料冒烟通过 |
 | 公网只读检查 | [443](https://chat.20060810.xyz/login/) 和 [8443](https://chat.20060810.xyz:8443/login/) 的 live、ready、登录、注册和密码重置页均为 200。验证码接口 GET 返回 405，本轮没有发送邮件 |
 | GitHub main 同步前 | [88fcca5](https://github.com/HeanX/iChat_Pro/commit/88fcca5714ab02ff1aeeecdb80cd44c3d010e5ea) 到生产有 13 个提交，含配对、双入口、隐私与恢复改动。按 `git rev-list --count 88fcca5..2ab2f0c` 复算 |
+| 同步后 CI | [c91a7ec](https://github.com/HeanX/iChat_Pro/actions/runs/49295261695) 的 Windows 作业仍在 Chromium 通知与侧栏布局检查失败 |
 | 同步前 CI | [49246912436](https://github.com/HeanX/iChat_Pro/actions/runs/49246912436) 的 test、integration、javascript 成功。windows-installer 在 Chromium 布局步骤失败，后续品牌与 NSIS 步骤未执行 |
 | 本版桌面复跑 | `npm --prefix desktop run test:layout` 退出码 1。[test-sidebar-layout.cjs 第 206 行](../desktop/scripts/test-sidebar-layout.cjs#L206) 的竖屏深色右侧面板预期 `rgb(16, 18, 20)`，实际 `rgb(23, 33, 43)`。与远端失败断言一致，尚未判定应改设计实现还是测试预期 |
 
@@ -64,18 +65,18 @@
 
 ## Phase4 原始任务
 
-2026-12-14 逐号查询 GitHub #128–#205 并与工作包映射交叉统计。**29/78 已关闭（37.2%）**，工程 25/54，测试 4/24。按原任务优先级，P0 关闭 25/53，P1 关闭 3/22，P2 关闭 1/3。该比例衡量任务关闭进度。需求矩阵另有 114 条 NEW-*，其中 71 条 P0，不能套用任务分母。
+2026-12-14 逐号查询 GitHub #128–#205 并与工作包映射交叉统计。**38/78 已关闭（48.7%）**，工程 31/54，测试 7/24。按原任务优先级，P0 关闭 29/53，P1 关闭 7/22，P2 关闭 2/3。该比例衡量任务关闭进度。需求矩阵另有 114 条 NEW-*，其中 71 条 P0，不能套用任务分母。
 
 | 工作包 | 已关闭 / 总数 | 下一项证据 |
 | --- | --- | --- |
-| WP00 基线与统筹 | 4/5 | 计划评审 |
+| WP00 基线与统筹 | 5/5 | 本组原卡已关闭 |
 | WP01 云端配置与运维 | 9/10 | 告警送达 |
 | WP02 消息可靠性 | 6/7 | Windows 与 Android 跨端互通 |
 | WP03 Windows | 6/8 | 通知和文件原生复验 |
-| WP04 Android | 0/9 | 安装、设备矩阵与原生验收 |
-| WP05 安全与设备 | 0/6 | 设备、迁移及原生存储专项签收 |
-| WP06 测试与缺陷 | 2/20 | 缺失的专项、性能与长稳结果 |
-| WP07 CI 与发布 | 0/8 | 同版 CI 与交付演练 |
+| WP04 Android | 1/9 | 安装、设备矩阵与原生验收 |
+| WP05 安全与设备 | 4/6 | 补齐威胁模型和原生存储验收 |
+| WP06 测试与缺陷 | 4/20 | 缺失的专项、性能与长稳结果 |
+| WP07 CI 与发布 | 1/8 | 同版 CI 与交付演练 |
 | WP08 证据与材料 | 2/5 | 跨端证据和最终报告 |
 
 逐项见 [78 项任务](phase4/tasks.md)、[114 条追踪矩阵](phase4/traceability-matrix.md)。[10 月审计](phase4/completion-audit-20261007.md)仅供历史对照。

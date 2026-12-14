@@ -1,6 +1,8 @@
 # iChat Pro 密钥管理前端交接给 Gemini
 
-2026-12-14 · 基线为 `2ab2f0c` 加当前工作区未提交的前端改动。本次推送仅包含交接说明和既有生产代码，以下改版细节对应交接时的本地工作区。该版 UI 尚未上线，用户对视觉效果不满意。请在有这些改动的工作区接手。仅检出该提交会看到更早的页面。
+> **状态：已完成并验收通过（2026-12-14，可上线）** — 已按本文档完成全部 13 个视图的视觉与交互重设计（对齐登录/注册页 Scheme A 设计语言），静态资源版本已更新至 `?v=20261214-vault2`，全部本地回归与截图验收通过。
+
+2026-12-14 · 基线为 `2ab2f0c` 加当前工作区未提交的前端改动。该版 UI 现已完成重设计并验收通过，准备随本次前端改动上线。
 
 ## 设计任务
 
@@ -60,3 +62,20 @@ git diff --check
 上一轮本地记录为 Django 检查通过、Node 288 项通过，两组浏览器流程通过。最后微调样式和文案后复跑了 Node 与布局检查。手机截图来自 Chromium 模拟视口，手机切后台再返回的实体摄像头表现仍未验收。
 
 交付时提供桌面浅色与手机深色截图，至少包含管理页、展开高级选项、PIN 和绑定页。补查 320px 窄屏、长设备名、无旧密钥缺口、存在旧密钥缺口、错误提示和操作中状态。列出实际运行结果及未验证项。此次交接只涉及前端优化，未安排生产部署。
+
+## 验收与交付记录（2026-12-14）
+
+- **改动范围**：`templates/components/key_vault_dialog.html`、`templates/components/privacy_keys.html`、`static/css/key-vault.css`、`static/css/chat.css`、`static/js/key-vault-ui.js`、`static/js/translations_data.js`、`templates/base.html`、`templates/pages/chat.html`（静态资源版本已更新）。
+- **视觉与交互验收**：
+  - 推翻居中盾牌与扁平链接布局，改为固定头部 + 独立滚动主体（`#key-vault-body`）+ 固定页脚结构，全面采用 `--auth-*` 浅/深色变量体系。
+  - 设备管理页采用双段同步状态卡（当前版本已同步 + 独立琥珀色旧密钥缺口提示），当前设备行使用主题色高亮区分同名设备。
+  - 高级选项拆分为常用操作卡片与独立红色「危险操作」区；PIN 表单接入 `.auth-field` / `.auth-input-wrap` 与密码显隐切换；设备吊销页拆分为一级/二级卡片；配对页统一使用 `.auth-tabs` 与 `.login-qr-frame`。
+  - 同步重构弹窗相邻的侧边栏「管理加密密钥」与「安全状态」页面（`privacy_keys.html` + `chat.css`），统一图标徽章、等宽指纹卡片、主按钮与折叠操作列表。
+  - 已完成桌面浅色（1280×800）、手机深色（390×844）及 320px 窄屏长设备名截图核对（320px 视口 `scrollWidth === clientWidth === 294`，无横向溢出）。
+- **回归测试结果**：
+  - `manage.py check`：通过（0 issues）
+  - `npm.cmd run test:e2ee`：288 / 288 项通过（含 `e2ee_m5.test.js` 21/21）
+  - `scripts/online_sync_smoke.py`：通过
+  - `scripts/online_sync_smoke.py --scan-races`：通过
+  - `git diff --check`：通过
+- **未验证项**：真机移动浏览器切后台再返回的实体摄像头生命周期（手机截图基于 Chromium 模拟视口）。

@@ -133,11 +133,57 @@
     'android_keystore_unavailable'
   ]);
 
-  function view(name, message = '') {
+  function setStatus(message = '', tone = '') {
+    status.textContent = message;
+    if (message && tone) status.dataset.tone = tone;
+    else delete status.dataset.tone;
+  }
+
+  function resetPasswordToggles() {
+    for (const toggle of panel.querySelectorAll('[data-vault-pw-toggle]')) {
+      const wrap = toggle.parentElement;
+      const input = wrap?.querySelector('input');
+      if (input) input.type = 'password';
+      toggle.setAttribute('aria-pressed', 'false');
+      toggle.textContent = t('show');
+    }
+  }
+
+  function view(name, message = '', tone = '') {
     if (showing === 'pair' && name !== 'pair') clearBinding();
     panel.dataset.screen = showing = name;
+    const title = find('#key-vault-title');
+    const titles = {
+      manage: 'manage_vault', pin: disablePin ? 'pin_disable' : client.enabledSlots?.includes(vault.PIN) ? 'pin_change' : 'pin_enable',
+      backup: 'recovery', revoke: 'manage_device', tier2: 'tier2', root: 'reset_confirm',
+      'root-warning': 'reset_confirm', setup: 'create', unlock: 'backup_title'
+    };
+    const titleKey = titles[name] || 'title';
+    title.dataset.i18n = 'vault_' + titleKey;
+    title.textContent = t(titleKey);
+    const subtitle = find('#key-vault-subtitle');
+    if (subtitle) {
+      const subs = {
+        manage: 'manage_sub',
+        pin: disablePin ? 'pin_disable_sub' : client.enabledSlots?.includes(vault.PIN) ? 'pin_change_sub' : 'pin_enable_sub',
+        revoke: 'revoke_sub',
+        'root-warning': 'root_warning_sub'
+      };
+      const subKey = subs[name];
+      subtitle.hidden = !subKey;
+      if (subKey) {
+        subtitle.dataset.i18n = 'vault_' + subKey;
+        subtitle.textContent = t(subKey);
+      } else {
+        subtitle.textContent = '';
+      }
+    }
+    const body = find('#key-vault-body');
+    if (body) body.scrollTop = 0;
+    panel.scrollTop = 0;
+    resetPasswordToggles();
     for (const [id, element] of Object.entries(forms)) element.hidden = id !== name;
-    status.textContent = message;
+    setStatus(message, tone);
     button('close').hidden = (blocked() && !canPreview()) || name === 'pair' || name === 'backup';
     if (name !== 'pair') clearTimeout(pairTimer);
     if (name !== 'unlock') clearTimeout(pinTimer);
@@ -204,16 +250,15 @@
     const el = find('[data-vault-compat-status]');
     if (!el || typeof client.compatSyncStatus !== 'function') return;
     const info = client.compatSyncStatus();
-    if (!info.activeKeyVersion) {
-      el.textContent = '';
-      return;
-    }
-    el.textContent = info.hasActiveRoamingKey
+    el.hidden = !info.activeKeyVersion;
+    if (el.hidden) return;
+    el.dataset.synced = String(info.hasActiveRoamingKey);
+    find('[data-vault-sync-summary]').textContent = info.hasActiveRoamingKey
       ? t('compat_synced', info.activeKeyVersion)
       : t('compat_unsynced', info.activeKeyVersion);
-    if (client.missingVersions?.length) {
-      el.textContent += ' ' + t('history_gap', client.missingVersions.map(v => 'v' + v).join(', '));
-    }
+    const gap = find('[data-vault-history-gap]');
+    gap.hidden = !client.missingVersions?.length;
+    gap.textContent = gap.hidden ? '' : t('history_gap', client.missingVersions.map(v => 'v' + v).join(', '));
   }
 
   function syncRoamingCompat() {
@@ -238,35 +283,55 @@
     return compatSyncInFlight;
   }
 
-  async function manage(message) {
+  async function manage(message, tone = message ? 'success' : '') {
     await client.status();
     const devices = await client.listDevices();
     const list = find('[data-vault-device-list]');
     list.replaceChildren();
-    for (const device of devices.filter(item => !item.is_revoked)) {
+    const visible = devices.filter(item => !item.is_revoked).sort((a, b) => Number(!!b.is_current) - Number(!!a.is_current));
+    find('[data-device-count]').textContent = String(visible.length);
+    for (const device of visible) {
       const row = document.createElement('li');
+      row.dataset.current = String(!!device.is_current);
+      const label = deviceLabel(device);
+      const mark = document.createElement('span');
+      mark.className = 'vault-platform';
+      mark.setAttribute('aria-hidden', 'true');
+      const icon = /android|iphone|mobile/i.test(label) ? 'Smartphone' : /ipad|tablet/i.test(label) ? 'Tablet' : 'Monitor';
+      if (window.lucide?.createElement && window.lucide[icon]) mark.append(window.lucide.createElement(window.lucide[icon]));
       const details = document.createElement('span');
-      details.textContent = [
-        deviceLabel(device), device.is_current ? t('current_device') : '',
-        t(device.vmk_storage_mode), t(device.is_active ? 'active' : 'inactive')
-      ].filter(Boolean).join(' · ');
+      details.className = 'vault-device-info';
+      const name = document.createElement('strong');
+      name.textContent = label;
+      details.append(name);
+      if (device.is_current) {
+        const badge = document.createElement('span');
+        badge.className = 'vault-current';
+        badge.textContent = t('current_device');
+        details.append(badge);
+      }
+      const meta = document.createElement('small');
+      meta.dataset.active = String(!!device.is_active);
+      meta.textContent = [t(device.vmk_storage_mode), t(device.is_active ? 'active' : 'inactive')].join(' · ');
+      details.append(meta);
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.textContent = t('manage_device');
+      remove.setAttribute('aria-label', t('manage_device') + ' ' + label);
       remove.addEventListener('click', () => void action(() => {
         selectedDevice = device;
         for (const heading of panel.querySelectorAll('[data-vault-target]')) heading.textContent = deviceLabel(device);
         button('tier2').disabled = !!device.is_current;
-        view('revoke', device.is_current ? t('requires_other_device') : '');
+        view('revoke', device.is_current ? t('requires_other_device') : '', device.is_current ? 'info' : '');
       }));
-      row.append(details, remove);
+      row.append(mark, details, remove);
       list.append(row);
     }
     const hasPin = client.enabledSlots.includes(vault.PIN);
     button('pin-change').hidden = button('pin-disable').hidden = !hasPin;
     button('pin-enable').hidden = hasPin;
     updateCompatStatus();
-    view('manage', message);
+    view('manage', message, tone);
   }
 
   // A single timer drives both sides. WS wakes it early, polling also covers
@@ -347,7 +412,7 @@
         delay = 1000;
         return;
       }
-      if (receive && result === 'waiting_for_delivery') status.textContent = t('online_busy');
+      if (receive && result === 'waiting_for_delivery') setStatus(t('online_busy'), 'info');
       delay = serving || result === 'waiting_for_delivery' ? 550 : 2500;
     } catch (error) {
       if (error.code === 'device_revoked') return void vault.onDeviceRevoked();
@@ -373,7 +438,7 @@
         previewStatus();
         if (panel.open) {
           await openState().catch(() => view('retry'));
-          status.textContent = t('operation_failed');
+          setStatus(t('operation_failed'), 'error');
         }
       }
     } finally {
@@ -385,7 +450,7 @@
 
   async function openState() {
     if (online && locked() && client.onlineEligible && !manual) {
-      view('online', t('online_wait'));
+      view('online', t('online_wait'), 'info');
       wake();
       return;
     }
@@ -456,7 +521,7 @@
         return;
       }
       if (!panel.open) view('retry');
-      status.textContent = t(localizedErrors.has(error.code) ? error.code : 'operation_failed');
+      setStatus(t(localizedErrors.has(error.code) ? error.code : 'operation_failed'), 'error');
       if (['invalid_vault_proof', 'pin_locked', 'pin_frozen'].includes(error.code) && showing === 'unlock') {
         try {
           pinState = (await client.status()).slots?.[vault.PIN];
@@ -471,10 +536,10 @@
         await client.cancelPairing().catch(() => {});
         if (receivingPair) {
           clearBinding();
-          view('pair-error', ['pairing_cancelled', 'manual_pair_stalled'].includes(error.code) ? t('bind_ended') : message);
+          view('pair-error', ['pairing_cancelled', 'manual_pair_stalled'].includes(error.code) ? t('bind_ended') : message, 'error');
         } else {
           await openState().catch(() => view('retry'));
-          status.textContent = message;
+          setStatus(message, 'error');
         }
       }
     } finally {
@@ -562,7 +627,7 @@
           lastProgress = result;
           progressDeadline = Date.now() + 15000;
         }
-        status.textContent = t('pair_wait_delivery');
+        setStatus(t('pair_wait_delivery'), 'info');
       }
     } catch (error) {
       if (!cancelRequested || error.code === 'device_revoked') throw error;
@@ -687,7 +752,7 @@
     saved: finish,
     copy: async () => {
       await navigator.clipboard.writeText(forms.backup.querySelector('[data-vault-recovery]').textContent);
-      status.textContent = t('copied');
+      setStatus(t('copied'), 'success');
     },
     manual: async () => {
       manual = true;
@@ -732,21 +797,21 @@
     },
     digits: () => {
       mode(false);
-      if (!pendingCode) status.textContent = '';
+      if (!pendingCode) setStatus('');
       codeInput.focus?.();
     },
     scan: () => {
       if (pendingCode || pairConfirmed) return;
       if (!find('[data-bind-camera]').hidden) return;
       mode(true);
-      status.textContent = '';
+      setStatus('');
       void qr.scan(find('[data-bind-camera]'), code => {
         if (showing !== 'pair' || !receivingPair || pendingCode) return;
         mode(false);
         codeInput.value = code;
         renderCode();
         submitPairCode();
-      }, () => { mode(false); status.textContent = t('camera_failed'); });
+      }, () => { mode(false); setStatus(t('camera_failed'), 'error'); });
     },
     'recover-retry': () => clicks.recover(),
     'bind-retry': () => clicks['pair-start'](),
@@ -807,7 +872,7 @@
     if (cancelRequested || !receivingPair || pairConfirmed || pendingCode || showing !== 'pair' || button('pair-match').disabled) return;
     const entered = codeInput.value.trim();
     if (!/^[0-9]{6}$/.test(entered)) {
-      status.textContent = t('pair_id_entry');
+      setStatus(t('pair_id_entry'), 'error');
       return;
     }
     pendingCode = entered;
@@ -816,7 +881,7 @@
     codeInput.readOnly = true;
     button('pair-match').disabled = true;
     qr?.stop();
-    status.textContent = t('pair_wait_peer');
+    setStatus(t('pair_wait_peer'), 'info');
     // An active poll will consume pendingCode. Never start a second writer.
     if (!busy) void action(updatePair);
   }
@@ -838,6 +903,17 @@
   }
 
   panel.addEventListener('click', event => {
+    const pwToggle = event.target.closest('[data-vault-pw-toggle]');
+    if (pwToggle) {
+      const input = pwToggle.parentElement?.querySelector('input');
+      if (input) {
+        const show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        pwToggle.setAttribute('aria-pressed', String(show));
+        pwToggle.textContent = t(show ? 'hide' : 'show');
+      }
+      return;
+    }
     const name = event.target.closest('[data-vault-action]')?.dataset.vaultAction;
     if (name === 'pair-match') return submitPairCode();
     if (name === 'pair-cancel') return cancelManualPair();

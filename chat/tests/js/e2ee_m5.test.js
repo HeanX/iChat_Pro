@@ -332,8 +332,11 @@ async function selectPhone(f) {
   await f.open();
   const list = f.find('[data-vault-device-list]');
   assert.equal(list.children.length, 2);
-  assert.match(list.children[0].children[0].textContent, /Laptop.*This device.*Persistent storage.*Active session/);
-  assert.match(list.children[1].children[0].textContent, /Phone.*Memory only.*No active session/);
+  assert.equal(f.find('[data-device-count]').textContent, '2');
+  assert.deepEqual(list.children[0].children[1].children.map(el => el.textContent),
+    ['Laptop', 'This device', 'Persistent storage · Active session']);
+  assert.deepEqual(list.children[1].children[1].children.map(el => el.textContent),
+    ['Phone', 'Memory only · No active session']);
   list.children[1].querySelector('button').emit('click');
   await flush();
 }

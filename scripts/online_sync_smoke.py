@@ -18,6 +18,32 @@ def exercise(url, password, secondary_url):
         recovery = {}
         errors = []
 
+        def submit_during_poll(page, *, keyboard):
+            # Hold a real status poll across pointer release or Enter. A
+            # normal Playwright click can silently wait out a disabled button.
+            match = page.locator('[data-vault-action=pair-match]')
+            page.wait_for_selector('#key-vault-dialog:not([aria-busy]) [data-vault-action=pair-match]:enabled')
+            if not keyboard:
+                match.hover()
+                page.mouse.down()
+            held = []
+            page.route("**/api/keys/pairing/*/status/", lambda route: held.append(route), times=1)
+            try:
+                deadline = time.monotonic() + 10
+                while not held and time.monotonic() < deadline:
+                    page.wait_for_timeout(25)
+                assert held and page.locator('#key-vault-dialog').get_attribute('aria-busy')
+                if keyboard:
+                    page.press('[data-vault-code]', 'Enter')
+                else:
+                    page.mouse.up()
+                assert page.locator('[data-vault-code]').evaluate("input => input.readOnly")
+                assert match.is_disabled()
+                print("Submitted during status poll OK", "Enter" if keyboard else "pointer")
+            finally:
+                if held:
+                    held[0].continue_()
+
         def login(name, first=False, page=None, recover=False, resume=None, manual=None, entry=url):
             page = page or browser.new_page()
             page.set_default_timeout(28000)
@@ -76,7 +102,7 @@ def exercise(url, password, secondary_url):
                     if entry == secondary_url:
                         wrong = str((int(digits) + 1) % 1000000).zfill(6)
                         page.fill('[data-vault-code]', wrong)
-                        page.click('[data-vault-action=pair-match]')
+                        submit_during_poll(page, keyboard=False)
                         page.wait_for_selector('[data-vault-view=pair-error]')
                         assert not page.evaluate("!!iChatKeyVault.current()")
                         assert "before-join" not in page.locator("body").inner_text()
@@ -85,7 +111,7 @@ def exercise(url, password, secondary_url):
                         page.click('[data-vault-action=bind-retry]')
                         print("Wrong binding code rejected, retry started OK")
                     page.fill('[data-vault-code]', digits)
-                    page.click('[data-vault-action=pair-match]')
+                    submit_during_poll(page, keyboard=entry == secondary_url)
             if recover:
                 page.click('#sidebar-chat-view [data-key-restore]')
                 page.click('[data-vault-action=recover]')

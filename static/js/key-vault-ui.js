@@ -436,7 +436,9 @@
     if (busy || signingOut) return;
     busy = true;
     const controls = [...panel.querySelectorAll('button:not(:disabled)')];
-    controls.forEach(control => { control.disabled = true; });
+    // Disabling between pointerdown and pointerup suppresses the click.
+    const match = work === updatePair ? button('pair-match') : null;
+    controls.forEach(control => { if (control !== match) control.disabled = true; });
     panel.setAttribute('aria-busy', 'true');
     try {
       await work();
@@ -506,6 +508,8 @@
       countdown();
       qr?.draw(find('[data-bind-qr]'), bindingCode);
     } else {
+      button('pair-match').disabled = false;
+      codeInput.readOnly = false;
       codeInput.focus?.();
     }
     await updatePair();
@@ -519,11 +523,10 @@
         if (!pairId) return;
       }
       if (!pairConfirmed) {
-        if (receivingPair && !pendingCode) {
-          await client.sasDisplay(); // Detect cancellation even before the user enters a code.
-          return;
-        }
+        // Poll even before submission to detect cancellation. The code can
+        // arrive while the status request is pending.
         if (!await client.sasDisplay()) return;
+        if (receivingPair && !pendingCode) return;
         await client.confirmSas(receivingPair ? pendingCode : bindingCode);
         pairConfirmed = true;
       }
@@ -695,18 +698,6 @@
       if (client.state === 'unlocked') return finish();
       return showPair(sid, true);
     },
-    'pair-match': async () => {
-      if (!receivingPair || pairConfirmed || pendingCode || showing !== 'pair') return;
-      const entered = find('[data-vault-code]').value.trim();
-      if (!/^[0-9]{6}$/.test(entered)) {
-        status.textContent = t('pair_id_entry');
-        return;
-      }
-      qr?.stop();
-      pendingCode = entered;
-      status.textContent = t('pair_wait_peer');
-      await updatePair();
-    },
     digits: () => {
       mode(false);
       if (!pendingCode) status.textContent = '';
@@ -722,10 +713,7 @@
         mode(false);
         codeInput.value = code;
         renderCode();
-        if (busy) {
-          pendingCode = code;
-          pairPoll();
-        } else void action(clicks['pair-match']);
+        submitPairCode();
       }, () => { mode(false); status.textContent = t('camera_failed'); });
     },
     'recover-retry': () => clicks.recover(),
@@ -782,14 +770,31 @@
     }
   };
 
-  find('[data-vault-code]').addEventListener('keydown', event => {
+  function submitPairCode() {
+    if (!receivingPair || pairConfirmed || pendingCode || showing !== 'pair' || button('pair-match').disabled) return;
+    const entered = codeInput.value.trim();
+    if (!/^[0-9]{6}$/.test(entered)) {
+      status.textContent = t('pair_id_entry');
+      return;
+    }
+    pendingCode = entered;
+    codeInput.readOnly = true;
+    button('pair-match').disabled = true;
+    qr?.stop();
+    status.textContent = t('pair_wait_peer');
+    // An active poll will consume pendingCode. Never start a second writer.
+    if (!busy) void action(updatePair);
+  }
+
+  codeInput.addEventListener('keydown', event => {
     if (event.key === 'Enter') {
       event.preventDefault();
-      void action(clicks['pair-match']);
+      submitPairCode();
     }
   });
   panel.addEventListener('click', event => {
     const name = event.target.closest('[data-vault-action]')?.dataset.vaultAction;
+    if (name === 'pair-match') return submitPairCode();
     if (clicks[name]) void action(clicks[name]);
   });
   panel.addEventListener('cancel', event => {

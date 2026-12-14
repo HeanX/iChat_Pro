@@ -2385,25 +2385,6 @@ body.sidebar-resizing .sidebar-resize-handle::after {
   justify-content: center;
 }
 
-/* Settings view block in Sidebar */
-.settings-panel {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background-color: var(--color-sidebar-bg);
-  z-index: 20;
-  display: flex;
-  flex-direction: column;
-  transform: translateX(-100%);
-  transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-.settings-panel.active {
-  transform: translateX(0);
-}
-
 .settings-header {
   height: var(--header-height);
   padding: 0 16px;
@@ -10056,7 +10037,6 @@ input:checked + .slider:before {
 
   /* Glossy iOS 26 Squircle Icon Badges */
   #sidebar-view-settings-home .settings-template-menu .settings-template-row-icon,
-  #sidebar-view-settings-home .settings-template-danger .settings-template-row-icon,
   #sidebar-view-settings-home .settings-template-account .settings-template-row-icon {
     width: 30px !important;
     height: 30px !important;
@@ -10070,7 +10050,6 @@ input:checked + .slider:before {
   }
 
   #sidebar-view-settings-home .settings-template-menu .settings-template-row-icon svg,
-  #sidebar-view-settings-home .settings-template-danger .settings-template-row-icon svg,
   #sidebar-view-settings-home .settings-template-account .settings-template-row-icon svg {
     width: 17px !important;
     height: 17px !important;
@@ -10110,13 +10089,9 @@ input:checked + .slider:before {
   #sidebar-view-settings-home .settings-template-menu .settings-template-row:nth-child(10) .settings-template-row-icon {
     background: linear-gradient(180deg, #7472ea 0%, #5250ce 100%);
   }
-  #sidebar-view-settings-home .settings-template-danger .settings-template-row-icon {
-    background: linear-gradient(180deg, #42dc6a 0%, #24b64c 100%);
-  }
 
   /* ── Unified Settings Subpages, Profile Edit, Group Creation & Search ─ */
   #sidebar-container > .sidebar-view:not(#sidebar-view-settings-home):not(#sidebar-view-contacts):not(#sidebar-view-groups):not(#sidebar-view-search) > .settings-view-header,
-  #sidebar-view-settings > div:first-child,
   #sidebar-view-settings-profile > div:first-child,
   #sidebar-view-accounts-switcher > div:first-child {
     position: sticky !important;
@@ -10132,7 +10107,6 @@ input:checked + .slider:before {
   }
 
   #sidebar-container > .sidebar-view:not(#sidebar-view-settings-home):not(#sidebar-view-contacts):not(#sidebar-view-groups):not(#sidebar-view-search) > .settings-view-header::before,
-  #sidebar-view-settings > div:first-child::before,
   #sidebar-view-settings-profile > div:first-child::before,
   #sidebar-view-accounts-switcher > div:first-child::before {
     content: "";
@@ -10148,7 +10122,6 @@ input:checked + .slider:before {
   }
 
   #sidebar-container > .sidebar-view:not(#sidebar-view-settings-home):not(#sidebar-view-contacts):not(#sidebar-view-groups):not(#sidebar-view-search) > .settings-view-header > button,
-  #sidebar-view-settings > div:first-child > button,
   #sidebar-view-settings-profile > div:first-child > button,
   #sidebar-view-accounts-switcher > div:first-child > button:first-child {
     width: 38px !important;
@@ -10168,7 +10141,6 @@ input:checked + .slider:before {
   }
 
   #sidebar-container > .sidebar-view:not(#sidebar-view-settings-home):not(#sidebar-view-contacts):not(#sidebar-view-groups):not(#sidebar-view-search) > .settings-view-header > h2,
-  #sidebar-view-settings > div:first-child > h2,
   #sidebar-view-settings-profile > div:first-child > h2,
   #sidebar-view-accounts-switcher > div:first-child > h2 {
     font-size: 17px !important;
@@ -10266,11 +10238,6 @@ input:checked + .slider:before {
     font-weight: 400 !important;
     color: var(--lg-ink-muted) !important;
     padding: 0 10px 10px !important;
-  }
-
-  #sidebar-view-settings > .overflow-y-auto {
-    background: var(--lg-grouped-bg) !important;
-    padding: 8px 16px calc(32px + env(safe-area-inset-bottom, 0px)) !important;
   }
 
   #sidebar-view-search {
@@ -10640,3 +10607,49 @@ input:checked + .slider:before {
     -webkit-touch-callout: none;
   }
 }
+
+/* Encryption details in the settings sidebar */
+.crypto-hero { text-align: center; padding: 20px 8px 22px; }
+.crypto-symbol {
+  width: 74px; height: 74px; margin: 6px auto 21px;
+  display: grid; place-items: center; position: relative;
+  color: white; border-radius: 25px;
+  background: linear-gradient(145deg, #65ceff, #278df6 58%, #456ced);
+  box-shadow: 0 8px 22px -8px #2086f596, inset 0 1px 2px #ffffff80;
+}
+.crypto-status .crypto-symbol {
+  background: linear-gradient(145deg, #64ebce, #0bb38a 62%, #089c85);
+  box-shadow: 0 8px 22px -8px #0fac8980, inset 0 1px 2px #ffffff80;
+}
+.crypto-symbol svg { width: 39px; height: 39px; stroke-width: 1.85; }
+.crypto-hero h3 { font-size: 19px; font-weight: 650; line-height: 1.4; }
+.crypto-hero p { max-width: 310px; margin: 8px auto 0; font-size: 14px; color: var(--tg-muted); line-height: 1.55; }
+.crypto-page .crypto-row, .crypto-action, .crypto-tools summary, .crypto-primary, .crypto-refresh {
+  display: flex; align-items: center; gap: 10px;
+  min-height: 49px; width: 100%; font-size: 15px; line-height: 1.4;
+}
+.crypto-row + .crypto-row, .crypto-print + .crypto-row, .crypto-action ~ .crypto-action {
+  border-top: 1px solid var(--tg-line);
+}
+.crypto-row span:last-child { margin-left: auto; text-align: right; color: var(--tg-muted); }
+.crypto-row span.crypto-ok { color: #088564; font-weight: 500; }
+[data-theme="dark"] .crypto-row span.crypto-ok { color: #51d8ae; }
+.crypto-row svg, .crypto-tools svg, .crypto-primary svg, .crypto-refresh svg { width: 19px; height: 19px; flex: none; }
+.crypto-row svg { color: var(--tg-muted); }
+.crypto-print { color: var(--tg-muted); font-size: 13px; padding: 3px 0 15px; }
+.crypto-print code {
+  display: block; white-space: pre-wrap; user-select: all; overflow-wrap: anywhere;
+  font: 500 16px/1.7 Consolas, monospace; letter-spacing: .06em; word-spacing: .48em;
+  margin-top: 9px; color: var(--color-text-main, #20232a);
+}
+[data-theme="dark"] .crypto-print code { color: #f0f3f7; }
+.crypto-primary, .crypto-refresh { justify-content: center; font-weight: 500; }
+.crypto-primary { color: white; background: #187de0; border-radius: 15px; padding: 0 12px; }
+.crypto-tools summary { cursor: pointer; color: var(--tg-muted); justify-content: space-between; padding: 0 10px; font-size: 14px; margin-top: 8px; }
+.crypto-tools summary::-webkit-details-marker { display: none; }
+.crypto-tools[open] summary svg { transform: rotate(180deg); }
+.crypto-refresh, .crypto-action { color: var(--tg-blue); }
+.crypto-action:disabled { color: var(--tg-muted); opacity: .65; }
+.crypto-action:hover:not(:disabled), .crypto-refresh:hover, .crypto-primary:hover { filter: brightness(.92); }
+.crypto-empty { color: var(--tg-muted); font-size: 13px; padding: 4px 0 6px 29px; }
+.crypto-page .security-trust-row > div > div { font-size: 13px; }

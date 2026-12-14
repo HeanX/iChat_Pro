@@ -477,7 +477,7 @@ test('realtime, history and the sync walker apply the same authenticated v3 mess
     loadChatFunctions(web, [
         'fetchMessages', 'decryptConversationPayload', 'decryptFailureLabel', 'isPlainSystemMessage',
         'isLegacyMessageEnvelope', 'isPositiveIntegerValue', 'canDecryptMessagePayload', 'messageSenderAuthWarning',
-        'handleGroupMessageReceived', 'retryFailedDecrypt', 'applyDecryptedPlaceholder', 'syncCatchUp',
+        'handleGroupMessageReceived', 'retryFailedDecrypt', 'applyDecryptedPlaceholder', 'syncCatchUp', 'sendReadReceipts',
     ]);
     assert.equal(await web.handleGroupMessageReceived(project(original, f.bob)), true);
     assert.equal(web.messages[0].text, plain);

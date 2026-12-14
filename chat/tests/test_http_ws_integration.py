@@ -1251,6 +1251,60 @@ class WsReceiptTests(MessagingWsBase):
         self.assertEqual(accepted["event"], "message.single.accepted")
         return accepted["data"]["message_id"]
 
+    def test_first_read_timer_is_personal_and_does_not_restart(self):
+        from django.utils import timezone
+        from accounts.models import UserPrivacySettings
+
+        client = Client()
+        client.force_login(self.bob)
+        url = '/api/privacy/settings/'
+        self.assertEqual(client.get(url).json()['settings']['self_destruct_seconds'], 0)
+        for invalid in (-1, True, 10, '60', 60.5):
+            self.assertEqual(client.post(url, {'self_destruct_seconds': invalid},
+                                         content_type='application/json').status_code, 400)
+        for duration in (0, 604800, 86400, 3600, 60):
+            response = client.post(url, {'self_destruct_seconds': duration}, content_type='application/json')
+            self.assertEqual(response.json()['settings']['self_destruct_seconds'], duration)
+
+        async def run():
+            sender = await self.connect(self.alice)
+            receiver = await self.connect(self.bob)
+            message_id = await self.send_message(sender)
+            await receiver.receive_json_from()
+            other_device = await self.connect(self.bob)
+            deadlines = []
+            for status in ('delivered', 'read', 'read'):
+                await receiver.send_json_to({
+                    'event': 'message.receipt.update', 'request_id': 'timer',
+                    'data': {'conversation_type': 'single', 'message_id': message_id,
+                             'status': status, 'message_only': True},
+                })
+                self.assertNotIn('read_expires_at', (await sender.receive_json_from())['data'])
+                ack = await receiver.receive_json_from()
+                self.assertEqual(ack['request_id'], 'timer')
+                deadlines.append(ack['data'].get('read_expires_at'))
+                if deadlines[-1]:
+                    mirrored = await other_device.receive_json_from()
+                    self.assertEqual(mirrored['data']['read_expires_at'], deadlines[-1])
+                    await UserPrivacySettings.objects.filter(user=self.bob).aupdate(self_destruct_seconds=0)
+            self.assertIsNone(deadlines[0])
+            self.assertTrue(deadlines[1])
+            self.assertEqual(deadlines[1], deadlines[2])
+            await other_device.disconnect()
+            await sender.disconnect()
+            await receiver.disconnect()
+            return message_id
+
+        pk = async_to_sync(run)()
+        history = f'/api/conversations/{self.conv.pk}/messages/'
+        sync = f'/api/conversations/{self.conv.pk}/sync/'
+        self.assertTrue(client.get(history).json()['messages'][0]['read_expires_at'])
+        EncryptedMessage.objects.filter(pk=pk).update(read_expires_at=timezone.now())
+        self.assertEqual(client.get(history).json()['messages'], [])
+        self.assertEqual(client.get(sync).json()['items'], [])
+        client.force_login(self.alice)
+        self.assertEqual(client.get(history).json()['messages'][0]['id'], pk)
+
     def test_rcp_01_receipt_for_a_foreign_message_is_not_found(self):
         async def run():
             sender = await self.connect(self.alice)
@@ -1532,6 +1586,37 @@ class WsGroupRecallTests(MessagingWsBase):
         pushed = await comm.receive_json_from()
         self.assertEqual(pushed["event"], "message.group.new")
         return accepted["data"]["message_id"]
+
+    def test_group_read_timer_expires_only_this_recipient(self):
+        from django.utils import timezone
+        from accounts.models import UserPrivacySettings
+
+        UserPrivacySettings.objects.update_or_create(user=self.bob, defaults={'self_destruct_seconds': 60})
+
+        async def run():
+            sender = await self.connect(self.alice)
+            receiver = await self.connect(self.bob)
+            pk = await self.send_group_message(sender)
+            await receiver.receive_json_from()
+            await receiver.send_json_to({
+                'event': 'message.receipt.update', 'data': {
+                    'conversation_type': 'group', 'message_id': pk, 'status': 'read', 'message_only': True,
+                },
+            })
+            self.assertTrue((await receiver.receive_json_from())['data']['read_expires_at'])
+            self.assertNotIn('read_expires_at', (await sender.receive_json_from())['data'])
+            await sender.disconnect()
+            await receiver.disconnect()
+            return pk
+
+        pk = async_to_sync(run)()
+        history = f'/api/groups/{self.group.pk}/messages/'
+        self.client.force_login(self.bob)
+        self.assertTrue(self.client.get(history).json()['messages'][0]['read_expires_at'])
+        GroupMessageRecipient.objects.filter(group_message_id=pk, receiver=self.bob).update(read_expires_at=timezone.now())
+        self.assertEqual(self.client.get(history).json()['messages'], [])
+        self.client.force_login(self.alice)
+        self.assertEqual(self.client.get(history).json()['messages'][0]['id'], pk)
 
     def test_gops_ws_01_recall_group_message_over_websocket(self):
         async def run():

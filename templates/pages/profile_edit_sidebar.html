@@ -270,7 +270,7 @@
     var usernameInput = document.getElementById('profile-username-input');
     if (usernameInput) usernameInput.value = profile.username || '';
 
-    var avatarButtons = document.querySelectorAll('.settings-template-avatar-wrap, .profile-edit-avatar, .settings-panel-avatar-wrap, .drawer-avatar-wrap, .main-menu-avatar-wrap');
+    var avatarButtons = document.querySelectorAll('.settings-template-avatar-wrap, .profile-edit-avatar, .drawer-avatar-wrap, .main-menu-avatar-wrap');
     avatarButtons.forEach(function(el) {
       var overlay = el.querySelector('.settings-template-avatar-overlay, .profile-edit-avatar-icon, .absolute.inset-0');
       if (profile.avatar) {
@@ -282,8 +282,6 @@
         img.alt = displayName;
         if (el.classList.contains('settings-template-avatar-wrap')) {
           img.className = 'settings-template-avatar-image';
-        } else if (el.classList.contains('settings-panel-avatar-wrap')) {
-          img.className = 'w-20 h-20 rounded-full object-cover shadow-md transition-all group-hover:opacity-90';
         } else if (el.classList.contains('drawer-avatar-wrap')) {
           img.className = 'w-full h-full object-cover';
         } else if (el.classList.contains('main-menu-avatar-wrap')) {
@@ -304,19 +302,7 @@
           child.remove();
         });
         
-        if (el.classList.contains('settings-panel-avatar-wrap')) {
-          var fallback = el.querySelector('.settings-template-avatar-fallback');
-          if (fallback) {
-            fallback.textContent = initials;
-            fallback.style.backgroundColor = bgVal;
-          } else {
-            fallback = document.createElement('div');
-            fallback.className = 'settings-template-avatar-fallback w-20 h-20 rounded-full text-white flex items-center justify-center font-bold text-3xl shadow-md transition-all group-hover:opacity-90';
-            fallback.style.backgroundColor = bgVal;
-            fallback.textContent = initials;
-            el.insertBefore(fallback, overlay || null);
-          }
-        } else if (el.classList.contains('drawer-avatar-wrap')) {
+        if (el.classList.contains('drawer-avatar-wrap')) {
           el.style.backgroundColor = bgVal;
           var fallback = el.querySelector('.settings-template-avatar-fallback');
           if (fallback) {

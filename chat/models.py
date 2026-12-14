@@ -270,6 +270,8 @@ class EncryptedMessage(models.Model):
     receiver_key_version = models.IntegerField(null=True, blank=True)
     client_message_id = models.CharField(max_length=64, null=True, blank=True)
     reply_to_message_id = models.BigIntegerField(null=True, blank=True, help_text="ID of the message being replied to.")
+    # Personal visibility deadline, fixed by the first read receipt.
+    read_expires_at = models.DateTimeField(null=True, blank=True)
     status = models.CharField(
         max_length=20, choices=Status.choices, default=Status.SENT
     )
@@ -405,6 +407,8 @@ class GroupMessageRecipient(models.Model):
     receiver_key_version = models.IntegerField(null=True, blank=True)
     sender_ephemeral_public_key = models.TextField(null=True, blank=True)
     membership_version = models.IntegerField(null=True, blank=True)
+    # Personal visibility deadline, fixed by the first read receipt.
+    read_expires_at = models.DateTimeField(null=True, blank=True)
     status = models.CharField(
         max_length=20, choices=Status.choices, default=Status.SENT
     )

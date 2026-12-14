@@ -217,22 +217,6 @@
     </div>
   </div>
 
-  <!-- View 3: Settings Panel (Key Management + Privacy) -->
-  <div id="sidebar-view-settings" class="sidebar-view hidden h-full flex flex-col bg-bgSidebar">
-    <div class="px-4 py-3 border-b border-borderColor flex items-center space-x-3 flex-shrink-0" style="min-height: 57px;">
-      <button data-ichat-onclick="navigateSidebar('chat')" class="p-1.5 rounded-full hover:bg-bgSearch text-textMain transition-all" title="Back to Chats" data-i18n-title="back_to_sidebar">
-        <i data-lucide="arrow-left" class="w-5 h-5"></i>
-      </button>
-      <h2 class="text-lg font-bold text-textMain flex-1" data-i18n="settings">Settings</h2>
-      <button data-ichat-onclick="navigateSidebar('settings-profile')" class="p-1.5 rounded-full hover:bg-bgSearch text-textMain transition-all" title="Edit Profile" data-i18n-title="menu_profile">
-        <i data-lucide="edit-3" class="w-5 h-5"></i>
-      </button>
-    </div>
-    <div class="flex-1 overflow-y-auto custom-scrollbar divide-y divide-borderColor/60">
-      {% include 'components/settings_panel_body.html' %}
-    </div>
-  </div>
-
   <!-- View 3: Contacts View (P2 T09) -->
   <div id="sidebar-view-contacts" class="sidebar-view hidden h-full flex flex-col bg-bgSidebar relative">
     <div class="mobile-contacts-header px-4 py-3 border-b border-borderColor flex items-center space-x-3 flex-shrink-0" style="min-height: 57px;">
@@ -440,6 +424,8 @@
     </div>
     <div class="flex-1 overflow-y-auto custom-scrollbar">{% include 'pages/privacy_security.html' %}</div>
   </div>
+
+  {% include 'components/privacy_keys.html' %}
 
   <!-- P2 T07: General Settings (Appearance) -->
   <div id="sidebar-view-general-settings" class="sidebar-view settings-view hidden h-full flex flex-col bg-bgSidebar">

@@ -1,0 +1,59 @@
+<div id="sidebar-view-privacy-keys" class="sidebar-view settings-view hidden h-full flex flex-col bg-bgSidebar">
+  <div class="settings-view-header px-4 py-3 flex items-center space-x-3 flex-shrink-0" style="min-height:57px">
+    <button type="button" data-ichat-onclick="navigateSidebar('privacy-security')" class="p-1.5 rounded-full hover:bg-bgSearch text-textMain" title="Back" data-i18n-title="privacy_and_security"><i data-lucide="arrow-left" class="w-5 h-5"></i></button>
+    <h2 class="text-lg font-bold text-textMain flex-1" data-i18n="manage_crypto_keys">Manage Cryptographic Keys</h2>
+  </div>
+  <div class="flex-1 overflow-y-auto custom-scrollbar">
+    <div class="telegram-privacy crypto-page crypto-keys" id="key-mgmt-panel">
+      <div class="crypto-hero">
+        <div class="crypto-symbol"><i data-lucide="key-round"></i></div>
+        <h3 id="key-status-text" aria-live="polite">…</h3>
+        <p {% if e2ee_online_sync %}data-i18n="vault_trust_login"{% else %}data-i18n="manage_keys_desc"{% endif %}></p>
+      </div>
+      <section class="privacy-card" id="key-info-card" hidden>
+        <div class="crypto-print">
+          <div data-i18n="privacy_fingerprint">Key fingerprint</div>
+          <code id="key-fingerprint-display">—</code>
+        </div>
+        <div class="crypto-row"><span data-i18n="privacy_version">Active key version</span><span id="key-version-display">—</span></div>
+        <div class="crypto-row"><span data-i18n="privacy_trusted">Trusted by</span><span id="key-trusted-by-display">—</span></div>
+      </section>
+      <button type="button" data-open-key-vault class="crypto-primary">
+        <i data-lucide="smartphone"></i><span data-i18n="vault_manage_vault">Vault and encryption devices</span>
+      </button>
+      <details class="crypto-tools" {% if not e2ee_online_sync %}open{% endif %}>
+        <summary><span data-i18n="vault_advanced">Advanced and legacy keys</span><i data-lucide="chevron-down"></i></summary>
+        <div class="privacy-card">
+          <button type="button" class="crypto-action" id="btn-key-export" data-ichat-onclick="keyMgrExport()" data-i18n="privacy_export">Export Backup</button>
+          <button type="button" class="crypto-action" data-ichat-onclick="chooseKeyBackup()" data-i18n="privacy_import">Import Backup</button>
+          <input type="file" id="key-import-input" accept=".json" hidden data-ichat-onchange="keyMgrImport(event)">
+          <button type="button" class="crypto-action" id="btn-key-upload" data-ichat-onclick="keyMgrUpload()" data-i18n="privacy_upload">Upload to Server</button>
+          <button type="button" class="crypto-action" id="btn-key-generate" data-ichat-onclick="keyMgrGenerate()" data-i18n="privacy_generate">Generate Keys</button>
+        </div>
+      </details>
+      <div id="key-mgmt-message" role="status" class="hidden"></div>
+    </div>
+  </div>
+</div>
+
+<div id="sidebar-view-privacy-status" class="sidebar-view settings-view hidden h-full flex flex-col bg-bgSidebar">
+  <div class="settings-view-header px-4 py-3 flex items-center space-x-3 flex-shrink-0" style="min-height:57px">
+    <button type="button" data-ichat-onclick="navigateSidebar('privacy-security')" class="p-1.5 rounded-full hover:bg-bgSearch text-textMain" title="Back" data-i18n-title="privacy_and_security"><i data-lucide="arrow-left" class="w-5 h-5"></i></button>
+    <h2 class="text-lg font-bold text-textMain flex-1" data-i18n="privacy_security_status">Security Status</h2>
+  </div>
+  <div class="flex-1 overflow-y-auto custom-scrollbar">
+    <div class="telegram-privacy crypto-page crypto-status" id="security-status-panel">
+      <div class="crypto-hero">
+        <div class="crypto-symbol"><i data-lucide="shield-check"></i></div>
+        <h3 data-i18n="privacy_security_hint">Keys and verified contacts</h3>
+      </div>
+      <section class="privacy-card">
+        <div class="crypto-row"><i data-lucide="key-round"></i><span data-i18n="privacy_local">Local Keys</span><span id="sec-keys-status">…</span></div>
+        <div class="crypto-row"><i data-lucide="cloud"></i><span data-i18n="privacy_synced">Server sync</span><span id="sec-server-status">…</span></div>
+        <div class="crypto-row"><i data-lucide="users"></i><span data-i18n="privacy_verified">Verified Contacts</span><span id="sec-trust-status">…</span></div>
+        <div id="security-trust-list"></div>
+      </section>
+      <button type="button" class="crypto-refresh" data-ichat-onclick="refreshSecurityStatus()"><i data-lucide="refresh-cw"></i><span data-i18n="privacy_refresh">Refresh status</span></button>
+    </div>
+  </div>
+</div>

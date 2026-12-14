@@ -103,6 +103,8 @@ function setupDesktopNotificationBridge() {
 
 let isSelectingMessages = false;
 let selectedMessageIds = [];
+const readTimers = new Map();
+let readPreviewRefresh;
 let messages = [];               // Decrypted messages for the currently active conversation
 let chatSelectionVersion = 0;
 let aiMessages = [];            // AI assistant conversation turns (separate from chat messages)
@@ -309,7 +311,8 @@ function applyDecryptedPlaceholder(existing, payload, plaintext) {
   const fileId = payload.file_id || payload.file?.file_id;
   existing.fileKeyAlgorithm = fileId && payload.algorithm &&
     (payload.algorithm === auth?.algorithm || payload.algorithm === auth?.v3Algorithm) ? payload.algorithm : null;
-  if (messages.includes(existing)) patchMessageRowInPlace(existing);
+  patchMessageRowInPlace(existing);
+  if (!existing.isSelf) sendReadReceipts(conversationsById[conversationId], [existing]);
   return true;
 }
 
@@ -1511,8 +1514,9 @@ function renderSidebarPreview(conv, text, senderId) {
   return escapeHtml(`${prefix}: `) + previewHtml;
 }
 
-function updateSidebarPreview(conv, text, time, senderId) {
+function updateSidebarPreview(conv, text, time, senderId, previewId = null) {
   if (!conv) return;
+  conv.previewId = previewId;
   conv.last_message_preview = text || "";
   conv.last_message_sender_id = senderId;
   const lastMsgEl = document.getElementById(`last-msg-${conv.id}`);
@@ -1542,6 +1546,7 @@ async function fetchConversations() {
         try {
           let plaintext = '';
           const msg = conv.last_message_data;
+          if (msg.read_expires_at) trackReadExpiry(conv.id, msg.id, msg.read_expires_at);
           const isFileMsg = msg.file_id || (msg.file && msg.file.file_id);
           if (isPlainSystemMessage(msg)) {
             plaintext = msg.ciphertext || '';
@@ -1690,6 +1695,9 @@ async function fetchMessages(conversationId, page = 1) {
       timeline.splice(ChatConnection.timelineInsertIndex(timeline, message), 0, message);
     }
     messages = timeline;
+    for (const msg of data.messages) {
+      if (msg.read_expires_at) trackReadExpiry(conversationId, msg.id, msg.read_expires_at);
+    }
     return { newestId: data.messages[0]?.id };
   } catch (err) {
     console.error('Failed to fetch messages:', err);
@@ -2012,6 +2020,7 @@ function createVaultSocketState(send, onAccess) {
 function resumeVaultChat() {
   if (!chatStartupComplete || !vaultSocket?.canChat()) return;
   chatOutbox?.resendPending();
+  sendReadReceipts(conversationsById[activeChatId]);
   void syncCatchUp();
 }
 
@@ -2115,6 +2124,7 @@ function connectWebSocket() {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
       reconnect();
+      sendReadReceipts(conversationsById[activeChatId]);
       if (chatStartupComplete && vaultSocket.canChat()) void syncCatchUp();
     }
   });
@@ -2174,6 +2184,7 @@ async function syncCatchUp() {
         // Dedupe within the ITEM's own conversation: `messages` holds the
         // ACTIVE conversation only, so a cross-conversation id collision
         // must not hide a real message (review round 2).
+        if (payload.read_expires_at) trackReadExpiry(itemConvId, payload.message_id, payload.read_expires_at);
         if (itemConvId === Number(activeChatId)) {
           const existing = messages.find((m) => m.id === payload.message_id);
           if (existing) {
@@ -2440,7 +2451,7 @@ async function handlePrivateMessageReceived(data, meta) {
     sender: payload.sender_id,
     sender_name: conv ? conv.name : undefined,
     sender_avatar_url: payload.sender_avatar_url || '',
-    status: 'received',
+    status: payload.status === 'read' ? 'read' : 'received',
     senderAuthWarning: !decryptError && messageSenderAuthWarning(payload),
     isSystem,
     decryptError: !!decryptError,
@@ -2467,7 +2478,7 @@ async function handlePrivateMessageReceived(data, meta) {
         ? senderAuthWarningLabel(newMsg.senderAuthWarning)
         : (isFileMsg ? ('[' + (payload.message_type || 'file') + ']') : plaintext),
       newMsg.time,
-      decryptError || isSystem ? null : payload.sender_id
+      decryptError || isSystem ? null : payload.sender_id, newMsg.id
     );
   } else {
     ensureNotificationConversation(convId).catch(() => {});
@@ -2487,7 +2498,9 @@ async function handlePrivateMessageReceived(data, meta) {
     }
     patchMessageRowInPlace(newMsg);
     scrollToBottom();
-    if (!decryptError && !newMsg.isSelf && wsClient) {
+    if (wsClient && !document.hidden && isVisibleChatSelection(convId, chatSelectionVersion)) {
+      sendReadReceipts(conv, [newMsg]);
+    } else if (!decryptError && !newMsg.isSelf && wsClient) {
       wsClient.sendPayload({
         event: 'message.receipt.update',
         data: {
@@ -2596,7 +2609,7 @@ async function handleGroupMessageReceived(data, meta) {
     sender: payload.sender_id,
     sender_name: payload.sender_name || (getGroupMemberInfo(convId, payload.sender_id) || {}).display_name,
     sender_avatar_url: payload.sender_avatar_url || '',
-    status: 'received',
+    status: payload.status === 'read' ? 'read' : 'received',
     senderAuthWarning: !decryptError && messageSenderAuthWarning(payload),
     isSystem,
     decryptError: !!decryptError,
@@ -2620,7 +2633,7 @@ async function handleGroupMessageReceived(data, meta) {
       : newMsg.senderAuthWarning
         ? senderAuthWarningLabel(newMsg.senderAuthWarning)
         : (isFileMsg ? ('[' + (payload.message_type || 'file') + ']') : plaintext);
-    updateSidebarPreview(conv, preview, newMsg.time, decryptError || isSystem ? null : payload.sender_id);
+    updateSidebarPreview(conv, preview, newMsg.time, decryptError || isSystem ? null : payload.sender_id, newMsg.id);
   }
 
   if (isActive) {
@@ -2634,6 +2647,7 @@ async function handleGroupMessageReceived(data, meta) {
     }
     patchMessageRowInPlace(newMsg);
     scrollToBottom();
+    if (!decryptError && !newMsg.isSelf) sendReadReceipts(conv, [newMsg]);
   } else if (conv) {
     if (!decryptError) {
       backgroundMark(Number(convId), payload.message_id);
@@ -2670,15 +2684,48 @@ async function handleGroupMessageReceived(data, meta) {
   return !decryptError;
 }
 
+// A deadline is scoped to one conversation and one incoming message.
+// Keep it across chat switches so an expired preview is refreshed too.
+function trackReadExpiry(conversationId, messageId, deadline) {
+  const expires = Date.parse(deadline);
+  if (!Number.isFinite(expires)) return;
+  const key = conversationId + ':' + messageId;
+  if (readTimers.has(key)) return;
+  const timer = setTimeout(() => {
+    readTimers.delete(key);
+    if (Number(activeChatId) === Number(conversationId)) {
+      const index = messages.findIndex(m => !m.isSelf && m.id === messageId);
+      if (index !== -1) {
+        messages.splice(index, 1);
+        renderMessages();
+      }
+    }
+    // Clear the local preview even if the history refresh is offline.
+    const conv = conversationsById[conversationId];
+    if (conv && (conv.previewId === undefined ? conv.last_message_id : conv.previewId) === messageId) {
+      conv.last_message_data = null;
+      updateSidebarPreview(conv, '', '', null);
+    }
+    // Refresh once for a batch of messages read together.
+    clearTimeout(readPreviewRefresh);
+    readPreviewRefresh = setTimeout(fetchConversations, 250);
+  }, Math.max(0, expires - Date.now()));
+  readTimers.set(key, timer);
+}
+
 function handleMessageStatusUpdate(data) {
   const payload = data.data || data;
+  if (payload.read_expires_at) {
+    trackReadExpiry(payload.conversation_id, payload.message_id, payload.read_expires_at);
+  }
   if (payload.conversation_id != null && Number(payload.conversation_id) !== Number(activeChatId)) return;
   const msg = messages.find(m => m.id === payload.message_id);
   if (msg) {
     // T33: receipts are forward-only (sending/sent/delivered/read never
     // downgrade; failed is not reachable after server persistence).
     const next = payload.status;
-    if (!chatOutbox || chatOutbox.canTransitionMessage(msg.status, next)) {
+    if ((!msg.isSelf && msg.status === 'received' && next === 'read') ||
+        !chatOutbox || chatOutbox.canTransitionMessage(msg.status, next)) {
       msg.status = next;
       patchMessageStatusInPlace(msg);
     }
@@ -2813,9 +2860,10 @@ async function deriveActiveSessionKey(convId) {
 // ============================================================================
 // T14 Helper: send read receipts for undelivered messages in active chat
 // ============================================================================
-function sendReadReceipts(conv) {
-  if (!wsClient || !wsClient.sendPayload) return;
-  messages.forEach(function(msg) {
+function sendReadReceipts(conv, batch = messages) {
+  if (!wsClient || !wsClient.sendPayload || document.hidden || !conv ||
+      (conv.id != null && !isVisibleChatSelection(conv.id, chatSelectionVersion))) return;
+  batch.forEach(function(msg) {
     if (msg.isSelf || msg.isDeleted || msg.decryptError) return;
     if (msg.status === 'delivered' || msg.status === 'sent' || msg.status === 'received') {
       wsClient.sendPayload({
@@ -3919,7 +3967,6 @@ function runChatSearch(activateFirst) {
 // 6. Mobile Layout Back Button Handler & Unified Portrait State Machine
 const MOBILE_DOCK_TABS = ['chat', 'contacts', 'groups', 'settings-home'];
 const MOBILE_SETTINGS_SUBVIEWS = [
-  'settings',
   'settings-profile',
   'notifications',
   'data-storage',
@@ -4181,6 +4228,10 @@ function handleMobileBack() {
     const view = typeof lastSidebarView === 'string' ? lastSidebarView : 'chat';
     if (view === 'settings-birthday') {
       navigateSidebar('settings-profile');
+      return 'handled';
+    }
+    if (view === 'privacy-keys' || view === 'privacy-status') {
+      navigateSidebar('privacy-security');
       return 'handled';
     }
     if (MOBILE_SETTINGS_SUBVIEWS.includes(view)) {
@@ -8296,7 +8347,6 @@ function navigateSidebar(viewName) {
   var views = [
     'chat',
     'settings-home',
-    'settings',
     'settings-profile',
     'contacts',
     'groups',
@@ -8304,6 +8354,8 @@ function navigateSidebar(viewName) {
     'notifications',
     'data-storage',
     'privacy-security',
+    'privacy-keys',
+    'privacy-status',
     'general-settings',
     'chat-folders',
     'stickers-emoji',
@@ -8348,6 +8400,8 @@ function navigateSidebar(viewName) {
   if (viewName === 'data-storage' && typeof renderStorageUsage === 'function') {
     setTimeout(function() { renderStorageUsage(); }, 150);
   }
+  if (viewName === 'privacy-keys') refreshKeyUI();
+  if (viewName === 'privacy-status') refreshSecurityStatus();
   // Refresh privacy settings when navigating to that view
   if (viewName === 'privacy-security' && typeof refreshPrivacySecurity === 'function') {
     setTimeout(function() { refreshPrivacySecurity(); }, 150);
@@ -8999,67 +9053,53 @@ function setTextById(id, value) {
   if (el) el.textContent = value;
 }
 
-function setStatusGlyph(el, ok, missingLabel = '-') {
-  if (!el) return;
-  el.textContent = ok ? 'OK' : missingLabel;
-  el.classList.remove('text-green-500', 'text-red-400', 'text-gray-400', 'text-amber-500');
-  el.classList.add(ok ? 'text-green-500' : missingLabel === '!' ? 'text-amber-500' : 'text-red-400');
+function chooseKeyBackup() {
+  document.getElementById('key-import-input').click();
 }
 
-function toggleKeyManagement() {
-  const panel = document.getElementById('key-mgmt-panel');
-  const chevron = document.getElementById('key-mgmt-chevron');
-  if (!panel) return;
-  const isHidden = panel.classList.contains('hidden');
-  panel.classList.toggle('hidden', !isHidden);
-  if (chevron) chevron.style.transform = isHidden ? 'rotate(180deg)' : 'rotate(0deg)';
-  if (isHidden) refreshKeyUI();
+function displayKeyFingerprint(value) {
+  const groups = formatFingerprint(value).split(' ');
+  return groups.map((group, index) => (index && index % 4 === 0 ? '\n' : index ? ' ' : '') + group).join('');
 }
 
 async function refreshKeyUI() {
   const kmgr = _kmgr();
   const record = kmgr ? kmgr.loadCurrentRecord() : null;
   const fpEl = document.getElementById('key-fingerprint-display');
-  const statusDot = document.querySelector('#key-status-badge span.w-2');
   const statusText = document.getElementById('key-status-text');
-  const subtitle = document.getElementById('key-mgmt-subtitle');
   const genBtn = document.getElementById('btn-key-generate');
   const uploadBtn = document.getElementById('btn-key-upload');
 
-  if (fpEl) fpEl.textContent = record && record.key_fingerprint ? formatFingerprint(record.key_fingerprint) : '-';
+  const infoCard = document.getElementById('key-info-card');
+  if (infoCard) infoCard.hidden = !record?.key_fingerprint;
+  if (fpEl) fpEl.textContent = record?.key_fingerprint ? displayKeyFingerprint(record.key_fingerprint) : '';
   if (record && record.key_fingerprint) {
-    if (subtitle) subtitle.textContent = 'ECDH P-256 keys stored locally';
-    if (statusDot) {
-      statusDot.classList.remove('bg-gray-400', 'bg-red-400');
-      statusDot.classList.add('bg-green-500');
-    }
-    if (statusText) statusText.textContent = record.key_version ? `Keys synced (v${record.key_version})` : 'Keys ready';
+    if (statusText) statusText.textContent = window.t('privacy_ready');
     if (genBtn) {
       genBtn.disabled = false;
-      genBtn.textContent = 'Re-initialize Keys';
+      genBtn.textContent = window.t('privacy_reinit');
     }
     if (uploadBtn) uploadBtn.disabled = false;
-    window.iChatKeyVault?.renderSyncStatus?.(subtitle, statusText);
+    window.iChatKeyVault?.renderSyncStatus?.(null, statusText);
   } else {
-    if (subtitle) subtitle.textContent = 'No key pair found. Initialize one to enable E2EE.';
-    if (statusDot) {
-      statusDot.classList.remove('bg-green-500', 'bg-red-400');
-      statusDot.classList.add('bg-gray-400');
-    }
-    if (statusText) statusText.textContent = 'No local keys';
+    if (statusText) statusText.textContent = window.t('privacy_empty');
     if (genBtn) {
       genBtn.disabled = false;
-      genBtn.textContent = 'Initialize Keys';
+      genBtn.textContent = window.t('privacy_init');
     }
     if (uploadBtn) uploadBtn.disabled = true;
   }
 
   try {
     const data = await apiFetch('/api/keys/fingerprints/');
-    const activeKey = (data.keys || []).find(key => key.is_active) || (data.keys || [])[0];
+    const activeKey = (data.keys || []).find(key => key.is_active);
     if (activeKey) {
+      if (infoCard) infoCard.hidden = false;
+      if (record?.key_fingerprint && activeKey.key_fingerprint !== record.key_fingerprint && statusText) {
+        statusText.textContent = window.t('key_mismatch');
+      }
       setTextById('key-version-display', `v${activeKey.key_version}`);
-      if (fpEl) fpEl.textContent = formatFingerprint(activeKey.key_fingerprint);
+      if (fpEl) fpEl.textContent = displayKeyFingerprint(activeKey.key_fingerprint);
     } else {
       setTextById('key-version-display', '-');
     }
@@ -9104,7 +9144,7 @@ async function keyMgrGenerate() {
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = 'Initialize Keys';
+      btn.textContent = window.t('privacy_init');
     }
   }
 }
@@ -9131,17 +9171,38 @@ async function keyMgrUpload() {
   }
 }
 
+let keyMgrExportInFlight = false;
+
 async function keyMgrExport() {
+  const btn = document.getElementById('btn-key-export');
+  const label = btn ? btn.textContent.trim() : '';
+  if (keyMgrExportInFlight) return;
+  keyMgrExportInFlight = true;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Exporting…';
+  }
   try {
     const kmgr = _kmgr();
-    if (!kmgr || !kmgr.loadCurrentRecord()) {
-      _showKeyMsg('No keys to export. Initialize them first.', true);
+    if (!kmgr || typeof kmgr.exportBackup !== 'function') {
+      _showKeyMsg('Key manager is not available on this page. Reload and try again.', true);
       return;
     }
     await kmgr.exportBackup();
-    _showKeyMsg('Backup downloaded. Keep it safe.');
+    _showKeyMsg('Backup downloaded. Keep it safe!');
   } catch (err) {
-    _showKeyMsg(`Export failed: ${err.message}`, true);
+    const reason = err && err.message ? err.message : String(err);
+    _showKeyMsg(
+      'Export failed: ' + reason +
+      ' No backup file was created. Keep this device signed in, or use the backup you saved when the key was created.',
+      true,
+    );
+  } finally {
+    keyMgrExportInFlight = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = label || 'Export Backup';
+    }
   }
 }
 
@@ -9160,16 +9221,6 @@ async function keyMgrImport(event) {
   } finally {
     event.target.value = '';
   }
-}
-
-function toggleSecurityStatus() {
-  const panel = document.getElementById('security-status-panel');
-  const chevron = document.getElementById('security-status-chevron');
-  if (!panel) return;
-  const isHidden = panel.classList.contains('hidden');
-  panel.classList.toggle('hidden', !isHidden);
-  if (chevron) chevron.style.transform = isHidden ? 'rotate(180deg)' : 'rotate(0deg)';
-  if (isHidden) refreshSecurityStatus();
 }
 
 async function fetchKeyTrustList({ force = false } = {}) {
@@ -9218,7 +9269,7 @@ function renderTrustList(trusts) {
   if (!list) return;
   list.innerHTML = '';
   if (!trusts.length) {
-    list.innerHTML = '<div class="text-[10px] text-textSecondary text-center py-2">No verified contact keys yet.</div>';
+    list.innerHTML = '<div class="crypto-empty">' + window.t('privacy_no_contacts') + '</div>';
     return;
   }
   trusts.forEach(trust => {
@@ -9242,25 +9293,37 @@ async function refreshSecurityStatus() {
   const trustEl = document.getElementById('sec-trust-status');
   const kmgr = _kmgr();
   const record = kmgr ? kmgr.loadCurrentRecord() : null;
-  setStatusGlyph(keysEl, Boolean(record && record.key_fingerprint));
+  const local = record?.key_fingerprint;
+  if (keysEl) {
+    keysEl.textContent = window.t(local ? 'privacy_ready' : 'privacy_empty');
+    keysEl.classList.toggle('crypto-ok', Boolean(local));
+  }
+  if (serverEl) {
+    serverEl.textContent = '…';
+    serverEl.classList.remove('crypto-ok');
+  }
 
   try {
     const data = await apiFetch('/api/keys/fingerprints/');
     const activeKey = (data.keys || []).find(key => key.is_active);
-    setStatusGlyph(serverEl, Boolean(activeKey));
+    if (serverEl) {
+      const matches = local && activeKey?.key_fingerprint === local;
+      serverEl.textContent = window.t(matches ? 'key_match' : local && activeKey ? 'key_mismatch' : 'key_not_synced');
+      serverEl.classList.toggle('crypto-ok', Boolean(matches));
+    }
     if (activeKey) {
       setTextById('key-version-display', `v${activeKey.key_version}`);
       setTextById('key-trusted-by-display', String(data.trusted_by_count || 0));
     }
   } catch (err) {
-    setStatusGlyph(serverEl, false);
+    if (serverEl) serverEl.textContent = window.t('key_unknown');
   }
 
   try {
     const trusts = await fetchKeyTrustList({ force: true });
     const changedCount = trusts.filter(trust => trust.key_changed).length;
     if (trustEl) {
-      trustEl.textContent = changedCount > 0 ? '!' : String(trusts.length);
+      trustEl.textContent = changedCount > 0 ? '!' : String(trusts.filter(t => isEndorsedTrustStatus(t.trust_status)).length);
       trustEl.classList.remove('text-green-500', 'text-red-400', 'text-gray-400', 'text-amber-500');
       trustEl.classList.add(changedCount > 0 ? 'text-amber-500' : trusts.length > 0 ? 'text-green-500' : 'text-gray-400');
     }

@@ -1,10 +1,3 @@
-// P4 T43/T08 follow-up (#170) remediation -- WEB-04: the standalone settings
-// page must not claim a backup exists when the export never happened.
-//
-// The code under test is read out of templates/components/settings_panel.html
-// at runtime and executed as-is; nothing here re-implements the handler. The
-// real `_kmgr()` / `_showKeyMsg()` of that template block are used, so a fake
-// success message cannot be produced by this test file.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -12,40 +5,14 @@ const vm = require('node:vm');
 const { test } = require('node:test');
 
 const root = path.resolve(__dirname, '../../..');
-const templatePath = path.join(root, 'templates/components/settings_panel.html');
-const templateSource = fs.readFileSync(templatePath, 'utf8').replace(/\r\n/g, '\n');
-const chatSource = fs.readFileSync(path.join(root, 'static/js/chat.js'), 'utf8').replace(/\r\n/g, '\n');
+const templatePath = path.join(root, 'static/js/chat.js');
+const source = fs.readFileSync(templatePath, 'utf8');
+const panelScript = source.slice(source.indexOf('function _kmgr()'), source.indexOf('async function fetchKeyTrustList'));
 
-// The standalone settings page (templates/pages/settings.html) includes this
-// component and never loads chat.js, so this inline block is the handler that
-// actually runs for the user.
-const inlineScripts = [...templateSource.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)]
-  .map(match => match[1]);
-const panelScript = inlineScripts.find(script => /function\s+keyMgrExport\s*\(/.test(script));
-
-test('the export handler is extracted from the real settings component', () => {
-  assert.ok(
-    panelScript,
-    'templates/components/settings_panel.html must declare keyMgrExport in an inline script'
-  );
-  assert.match(panelScript, /function\s+_kmgr\s*\(/, 'the extracted block is the real component script');
-  assert.match(panelScript, /key-mgmt-message/, 'the extracted block owns the real message element');
-  assert.match(panelScript, /function\s+keyMgrImport\s*\(/, 'the extracted block is the full key-management UI');
-
-  // Guard against silently testing the chat.js copy instead: that one already
-  // awaited, and it is not loaded on the standalone page.
-  const successCopy = panelScript.match(/_showKeyMsg\('Backup downloaded\. Keep it safe!?'\)/);
-  assert.ok(successCopy, 'the component keeps its own success wording');
-  assert.equal(
-    successCopy[0].includes("Keep it safe!'"),
-    true,
-    'the standalone component wording (with !) is the one under test'
-  );
-  assert.equal(
-    /_showKeyMsg\('Backup downloaded\. Keep it safe\.'\)/.test(chatSource),
-    true,
-    'chat.js keeps the separate variant that a standalone page never loads'
-  );
+test('privacy and security uses the tested chat export handler', () => {
+  const panel = fs.readFileSync(path.join(root, 'templates/components/privacy_keys.html'), 'utf8');
+  assert.match(panel, /data-ichat-onclick="keyMgrExport\(\)"/);
+  assert.match(panelScript, /async function keyMgrExport/);
 });
 
 const SUCCESS_TEXT = 'Backup downloaded. Keep it safe!';

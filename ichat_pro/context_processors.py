@@ -36,7 +36,6 @@ def settings_sidebar(request):
     from django.utils import timezone
 
     from accounts.e2ee_vault import revocation_scope
-    from accounts.models import BlockedUser
     from chat.models import Conversation, ConversationMember, UserPresence
 
     user = request.user
@@ -66,7 +65,6 @@ def settings_sidebar(request):
         conversation__status=Conversation.Status.ACTIVE,
         unread_count__gt=0,
     ).count()
-    blocked_count = BlockedUser.objects.filter(blocker=user).count()
 
     active_sessions = []
     # Count total active sessions belonging to this user (scalar query, not per-session decode)
@@ -124,7 +122,6 @@ def settings_sidebar(request):
         "settings_phone_display": phone_number or "Not set",
         "settings_email": email,
         "settings_email_display": email or "Not set",
-        "settings_username_display": f"@{user.username.lower()}",
         "settings_presence_label": status_label,
         "settings_is_online": is_online,
         "settings_chat_count": active_chat_count,
@@ -136,11 +133,4 @@ def settings_sidebar(request):
         "settings_active_sessions": active_sessions,
         "settings_active_sessions_count": len(active_sessions),
         "settings_active_sessions_label": f"{len(active_sessions)} active",
-        "settings_active_sessions_title": f"Active Sessions ({len(active_sessions)})",
-        "settings_blocked_count": blocked_count,
-        "settings_blocked_label": (
-            "No users currently blocked"
-            if blocked_count == 0
-            else f"{blocked_count} blocked user" + ("" if blocked_count == 1 else "s")
-        ),
     }

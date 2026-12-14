@@ -1239,6 +1239,14 @@ class PrivacySecurityAPITests(TestCase):
         self.client = Client()
         self.client.login(username='privacy_alice', password='pass1234')
 
+    def test_settings_uses_only_new_privacy_controls(self):
+        response = self.client.get('/settings/')
+        self.assertContains(response, 'id="privacy-read-timer"', count=1)
+        self.assertContains(response, 'id="key-mgmt-panel"', count=1)
+        self.assertContains(response, 'id="security-status-panel"', count=1)
+        self.assertNotContains(response, 'id="sidebar-view-settings"')
+        self.assertNotContains(response, "navigateSidebar('settings')")
+
     def test_extended_privacy_settings_are_persisted(self):
         response = self.client.post(
             '/api/privacy/settings/',

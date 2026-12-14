@@ -411,6 +411,7 @@ test('M0-4: live group decrypt failure renders placeholder, supports in-place re
     messages: [],
     pendingOutgoingMessages: {},
     conversationsById: { 7: activeConv, 8: bgConv },
+    sendReadReceipts: () => {},
     ChatConnection: {
       timelineInsertIndex: arr => arr.length,
       repositionMessageRow: () => {},

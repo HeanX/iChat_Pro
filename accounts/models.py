@@ -101,6 +101,8 @@ class UserPrivacySettings(models.Model):
     who_can_add_me_to_groups = models.CharField(max_length=20, default='everyone')
 
     # ── Auto-delete messages: 0=off, 1, 7, 30 days ──
+    READ_TIMER_SECONDS = (0, 60, 3600, 86400, 604800)
+    self_destruct_seconds = models.PositiveIntegerField(default=0)
     auto_delete_messages_days = models.PositiveSmallIntegerField(default=0)
 
     # ── Toggles ──

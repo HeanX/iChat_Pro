@@ -81,7 +81,7 @@ function fixture(options = {}) {
   for (const name of [
     'isLegacyMessageEnvelope', 'isPlainSystemMessage', 'messageSenderAuthWarning',
     'isPositiveIntegerValue', 'isVisibleChatSelection',
-    'applyDecryptedPlaceholder', 'handlePrivateMessageReceived', 'handleGroupMessageReceived',
+    'sendReadReceipts', 'applyDecryptedPlaceholder', 'handlePrivateMessageReceived', 'handleGroupMessageReceived',
   ]) {
     vm.runInContext(functionSource(name), context, { filename: 'chat.js:' + name });
   }
@@ -455,3 +455,42 @@ test('notification click contains refresh/selection failures instead of rejectin
   h.setup();
   await assert.doesNotReject(async () => h.click({ conversationId: 7, conversationType: 'single' }));
 });
+
+test('read timer removes only the incoming message in its original conversation', () => {
+  const h = fixture({ activeChatId: 7 });
+  const tasks = [];
+  h.state.setTimeout = fn => tasks.push(fn);
+  h.state.clearTimeout = () => {};
+  h.state.fetchConversations = () => {};
+  h.state.renderMessages = () => {};
+  h.state.messages = [{ id: 10 }, { id: 11, isSelf: true }];
+  h.state.readTimers = new Map();
+  h.state.readPreviewRefresh = null;
+  vm.runInContext(functionSource('trackReadExpiry'), h.context);
+  const deadline = new Date(Date.now() + 60000).toISOString();
+  for (const id of [10, 10, 11]) h.context.trackReadExpiry(7, id, deadline);
+  assert.equal(tasks.length, 2);
+  tasks.shift()();
+  tasks.shift()();
+  assert.deepEqual(h.state.messages, [{ id: 11, isSelf: true }]);
+  h.context.trackReadExpiry(7, 12, deadline);
+  h.state.activeChatId = 8;
+  h.state.messages = [{ id: 12 }];
+  tasks.pop()();
+  assert.equal(h.state.messages.length, 1);
+});
+
+for (const channel of ['private', 'group']) {
+  test(channel + ' live messages start the timer only in a visible chat', async () => {
+    for (const hidden of [true, false]) {
+      const h = fixture({ activeChatId: 7 });
+      await h.load();
+      const sent = [];
+      h.state.document.hidden = hidden;
+      h.state.conversationsById[7].type = channel;
+      h.state.wsClient = { sendPayload: event => sent.push(event.data.status) };
+      await h[channel]();
+      assert.equal(sent.includes('read'), !hidden);
+    }
+  });
+}

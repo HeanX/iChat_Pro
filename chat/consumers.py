@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs
 
 from asgiref.sync import async_to_sync, sync_to_async
@@ -13,7 +13,7 @@ from accounts.e2ee_access import (
 )
 
 from accounts.e2ee_vault import revocation_scope
-from accounts.models import UserDevice, UserDeviceSession
+from accounts.models import UserDevice, UserDeviceSession, UserPrivacySettings
 
 from .errors import (
     PROTOCOL_VERSION,
@@ -37,6 +37,21 @@ from .models import (
 # Historical name for the payload/protocol error; now defined on the errors
 # module next to the registry it indexes.
 ClientPayloadError = messaging.PayloadError
+
+
+def _notify_other_readers(channel_layer, receiver_id, update, origin):
+    # The originating socket already receives the request acknowledgement.
+    if channel_layer:
+        transaction.on_commit(lambda: async_to_sync(channel_layer.group_send)(
+            f'user_{receiver_id}', dict(type='message.receipt.updated', data=update, origin=origin),
+        ), robust=True)
+
+
+def _first_read_deadline(receiver_id):
+    seconds = UserPrivacySettings.objects.filter(user_id=receiver_id).values_list(
+        'self_destruct_seconds', flat=True,
+    ).first()
+    return timezone.now() + timedelta(seconds=seconds) if seconds else None
 
 
 class ChatConsumer(AsyncJsonWebsocketConsumer):
@@ -239,11 +254,11 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
                 conv_type = data.get('conversation_type', 'single')
                 if conv_type == 'single':
                     update = await self.update_private_message_status(
-                        self.scope['user'].pk, data, self.session_context, self.channel_layer,
+                        self.scope['user'].pk, data, self.session_context, self.channel_layer, self.channel_name,
                     )
                 elif conv_type == 'group':
                     update = await self.update_group_message_status(
-                        self.scope['user'].pk, data, self.session_context, self.channel_layer,
+                        self.scope['user'].pk, data, self.session_context, self.channel_layer, self.channel_name,
                     )
                 else:
                     raise ClientPayloadError('invalid_payload', 'conversation_type must be single or group')
@@ -444,6 +459,8 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
     async def _send_channel_event(self, name, event):
         access = await self._authorize(event=name)
         if not access:
+            return
+        if name == 'message.receipt.updated' and event.get('origin') and event['origin'] == self.channel_name:
             return
         if name == 'pairing.updated' and self.session_context.key not in event['session_keys']:
             return
@@ -657,7 +674,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
 
     @classmethod
     @database_sync_to_async
-    def update_private_message_status(cls, receiver_id, data, session, channel_layer):
+    def update_private_message_status(cls, receiver_id, data, session, channel_layer, origin=None):
         if not isinstance(data, dict):
             raise ClientPayloadError('invalid_payload', 'Message payload must be an object.')
         conversation_type = data.get('conversation_type')
@@ -694,7 +711,11 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             status_changed = status_order.get(message.status, -1) < status_order[status]
             if status_changed:
                 message.status = status
-                message.save(update_fields=['status', 'updated_at'])
+                fields = ['status', 'updated_at']
+                if status == 'read' and message.sender_id != receiver_id:
+                    message.read_expires_at = _first_read_deadline(receiver_id)
+                    fields.append('read_expires_at')
+                message.save(update_fields=fields)
             if status == EncryptedMessage.Status.READ and not message_only:
                 if (
                     member.unread_count != 0
@@ -716,13 +737,17 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             messaging.publish_message_event(
                 'message.receipt.updated', update, (update['sender_id'],), channel_layer=channel_layer,
             )
+            if message.read_expires_at:
+                # Send the personal deadline only to this account's devices.
+                update = dict(update, read_expires_at=message.read_expires_at.isoformat())
+                _notify_other_readers(channel_layer, receiver_id, update, origin)
         return update
 
     # ──── T21: Group message receipt updates ──────────────────────────────────────────────────
 
     @classmethod
     @database_sync_to_async
-    def update_group_message_status(cls, receiver_id, data, session, channel_layer):
+    def update_group_message_status(cls, receiver_id, data, session, channel_layer, origin=None):
         if not isinstance(data, dict):
             raise ClientPayloadError('invalid_payload', '消息数据格式错误')
         status = data.get('status')
@@ -759,7 +784,11 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             status_changed = status_order.get(recipient.status, -1) < status_order[status]
             if status_changed:
                 recipient.status = status
-                recipient.save(update_fields=['status'])
+                fields = ['status']
+                if status == 'read' and recipient.group_message.sender_id != receiver_id:
+                    recipient.read_expires_at = _first_read_deadline(receiver_id)
+                    fields.append('read_expires_at')
+                recipient.save(update_fields=fields)
 
             if status == GroupMessageRecipient.Status.READ and not message_only:
                 if (
@@ -783,6 +812,10 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             messaging.publish_message_event(
                 'message.receipt.updated', update, (update['sender_id'],), channel_layer=channel_layer,
             )
+            if recipient.read_expires_at:
+                # Send the personal deadline only to this account's devices.
+                update = dict(update, read_expires_at=recipient.read_expires_at.isoformat())
+                _notify_other_readers(channel_layer, receiver_id, update, origin)
         return update
 
     # ──── Validation helpers (delegating to the service) ──────────────────────────────────

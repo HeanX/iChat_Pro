@@ -362,7 +362,9 @@ def _apply_auto_delete_for_member(member):
 
 
 def _visible_private_messages_queryset(member):
-    queryset = EncryptedMessage.objects.filter(conversation=member.conversation)
+    queryset = EncryptedMessage.objects.filter(conversation=member.conversation).exclude(
+        receiver=member.user, read_expires_at__lte=timezone.now(),
+    )
     if member.cleared_at:
         queryset = queryset.filter(created_at__gte=member.cleared_at)
     cutoff = _auto_delete_cutoff(member)
@@ -383,7 +385,7 @@ def _visible_group_recipients_queryset(member):
         receiver=member.user,
         group_message__conversation=member.conversation,
         group_message__created_at__gte=member.joined_at,
-    )
+    ).exclude(read_expires_at__lte=timezone.now())
     if member.cleared_at:
         queryset = queryset.filter(group_message__created_at__gte=member.cleared_at)
     cutoff = _auto_delete_cutoff(member)
@@ -503,6 +505,7 @@ def conversations_list_view(request, *, preview=False):
                 gm = last_msg.group_message
                 last_message_data = {
                     'id': gm.id,
+                    'read_expires_at': last_msg.read_expires_at,
                     'group_id': conversation.id,
                     'sender_id': gm.sender_id,
                     'receiver_id': request.user.id,
@@ -1999,6 +2002,7 @@ def group_messages_view(request, conversation_id):
                 if r.group_message.file_id_id else None
             ),
             "status": r.status,
+            "read_expires_at": r.read_expires_at,
             "recalled_at": r.group_message.recalled_at.isoformat() if r.group_message.recalled_at else None,
             "created_at": r.group_message.created_at.isoformat(),
         }
@@ -2564,6 +2568,7 @@ _ALLOWED_PRIVACY_FIELDS = (
     | _PRIVACY_PERMISSION_FIELDS
     | _PRIVACY_BOOL_FIELDS
     | _PRIVACY_INT_FIELDS
+    | {'self_destruct_seconds'}
     | _PRIVACY_EMAIL_FIELDS
 )
 
@@ -2582,6 +2587,7 @@ def _serialize_privacy_settings(ps):
         'who_can_add_me_to_groups': ps.who_can_add_me_to_groups,
         'who_can_send_messages': ps.who_can_send_messages,
         'who_can_voice_video_call': ps.who_can_voice_video_call,
+        'self_destruct_seconds': ps.self_destruct_seconds,
         'auto_delete_messages_days': ps.auto_delete_messages_days,
         'sensitive_content_filter': ps.sensitive_content_filter,
         'passcode_lock_enabled': ps.passcode_lock_enabled,
@@ -2630,6 +2636,13 @@ def privacy_settings_view(request):
                 else:
                     continue
                 updated_fields.append(field)
+
+        if 'self_destruct_seconds' in data:
+            seconds = data['self_destruct_seconds']
+            if type(seconds) is not int or seconds not in UserPrivacySettings.READ_TIMER_SECONDS:
+                return JsonResponse({'error': 'invalid_self_destruct_seconds'}, status=400)
+            ps.self_destruct_seconds = seconds
+            updated_fields.append('self_destruct_seconds')
 
         for field in _PRIVACY_INT_FIELDS:
             if field in data:
@@ -3807,6 +3820,8 @@ def conversation_sync_view(request, conversation_id):
             payload = ChatConsumer.serialize_private_message(visible_item, viewer_id=request.user.pk, device_id=device_id)
         else:
             payload = ChatConsumer.serialize_group_recipient(visible_item, viewer_id=request.user.pk, device_id=device_id)
+        if visible_item.read_expires_at and visible_item.receiver_id == request.user.pk:
+            payload['read_expires_at'] = visible_item.read_expires_at.isoformat()
         items.append({
             'sequence': event.sequence,
             'kind': event.kind,
@@ -4009,6 +4024,7 @@ def _private_message_payload_for_viewer(message, viewer_id, request=None, file_o
         else:
             file_obj = _build_file_sub_object(message.file_id, viewer_id, device_id=device_id)
     payload = {
+        "read_expires_at": message.read_expires_at.isoformat() if message.read_expires_at and viewer_id == message.receiver_id else None,
         "id": message.id,
         "message_id": message.id,
         "conversation_id": message.conversation_id,

@@ -280,9 +280,49 @@
     [data-theme="dark"] .telegram-privacy .privacy-option.is-selected .telegram-radio {
       border-color: var(--tg-blue);
     }
+    .telegram-privacy #privacy-read-timer {
+      border: 0;
+      background: var(--tg-card);
+      color: var(--tg-blue);
+      font-size: 14px;
+      max-width: 100%;
+      cursor: pointer;
+    }
+    .telegram-privacy .read-timer-help {
+      margin: -4px 15px 20px;
+      color: var(--tg-muted);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .encryption-menu .privacy-icon { color: var(--tg-blue); }
+    .encryption-menu .privacy-title { white-space: normal; }
   </style>
 
   <section id="privacy-main-view" class="privacy-view is-active">
+    <div class="privacy-card encryption-menu">
+      <button type="button" class="privacy-row" data-ichat-onclick="navigateSidebar('privacy-keys')">
+        <span class="privacy-icon"><i data-lucide="key-round"></i></span>
+        <span class="privacy-title" data-i18n="manage_crypto_keys">Manage Cryptographic Keys</span>
+        <i data-lucide="chevron-right" class="privacy-chevron"></i>
+      </button>
+      <button type="button" class="privacy-row" data-ichat-onclick="navigateSidebar('privacy-status')">
+        <span class="privacy-icon"><i data-lucide="shield-check"></i></span>
+        <span class="privacy-title" data-i18n="privacy_security_status">Security Status</span>
+        <i data-lucide="chevron-right" class="privacy-chevron"></i>
+      </button>
+      <label class="privacy-row" for="privacy-read-timer">
+        <span class="privacy-icon"><i data-lucide="timer"></i></span>
+        <span class="privacy-title" data-i18n="self_destruct_timer">Self-Destruct Timer</span>
+        <select id="privacy-read-timer" aria-describedby="read-timer-help" disabled>
+          <option value="0" data-i18n="off">Off</option>
+          <option value="60" data-i18n="timer_minute">1 minute</option>
+          <option value="3600" data-i18n="timer_1h">1 hour</option>
+          <option value="86400" data-i18n="timer_day">1 day</option>
+          <option value="604800" data-i18n="timer_week">1 week</option>
+        </select>
+      </label>
+    </div>
+    <p id="read-timer-help" class="read-timer-help" data-i18n="read_timer_help">Hide incoming messages for me after first read. Existing timers keep running.</p>
     <div class="privacy-card">
       <button type="button" class="privacy-row" data-action="blocked">
         <span class="privacy-icon"><i data-lucide="user-round-x"></i></span>
@@ -334,7 +374,7 @@
       </button>
     </div>
 
-    <p class="privacy-note">控制您在其它设备上的会话。</p>
+
 
     <div class="privacy-card">
       <h3 class="privacy-section-title" data-i18n="privacy">Privacy</h3>
@@ -550,6 +590,9 @@
       Object.keys(DETAIL_CONFIG).forEach(function(field) {
         setText('privacy-summary-' + field, visibilityLabel(privacySettings[field]));
       });
+      const readTimer = document.getElementById('privacy-read-timer');
+      readTimer.value = String(privacySettings.self_destruct_seconds ?? 0);
+      readTimer.disabled = false;
       setText('privacy-summary-auto_delete_messages_days', autoDeleteLabel(privacySettings.auto_delete_messages_days));
       setText('privacy-summary-login_email', privacySettings.login_email || '未设置');
       setText('privacy-summary-passcode_lock_enabled', boolLabel(privacySettings.passcode_lock_enabled));
@@ -700,6 +743,18 @@
       const root = document.getElementById('privacy-security-settings');
       if (!root || root.dataset.bound === 'true') return;
       root.dataset.bound = 'true';
+
+      root.querySelector('#privacy-read-timer').addEventListener('change', async function() {
+        this.disabled = true;
+        try {
+          await savePrivacy({ self_destruct_seconds: Number(this.value) });
+        } catch (error) {
+          this.value = String(privacySettings.self_destruct_seconds ?? 0);
+          toast('保存失败');
+        } finally {
+          this.disabled = false;
+        }
+      });
 
       root.addEventListener('click', function(event) {
         const detail = event.target.closest('[data-detail]');

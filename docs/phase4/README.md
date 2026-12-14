@@ -1,12 +1,12 @@
 # Phase4 开发与验收入口
 
-> 更新：2026-10-07；核对基线 f2f60ec。本目录用于当前工作交接，历史首次基线 b3d529f/347 测试见 baseline-report 与 Git 历史。
+> 2026-12-14 更新。生产基线 `2ab2f0c`，历史评估按各文件记录日期查阅。
 
 本学期 Phase4 范围是 Windows/Android 产品化、公网云部署、可靠通信、E2EE 增强与软件测试工程。沿用 P4 T01–T54 与 P4 Test T01–T24 共 78 项任务；早期 Channel/Bot/Agent 的同名 Phase4 是独立远期规划。
 
 ## 当前进度
 
-29/78 项闭环：工程 25/54、测试 4/24。云端 M1、可靠消息 M2、Windows P0（T14/T15/T20/T21）以及 P1 品牌 T16、托盘 T17 已有证据；通知 T18 待最终客户端布局复验，文件 T19 已实现待安装版实测。Android 和设备级安全增强未完成，不能宣布全部 P0 完成。
+原始任务 29/78 关闭，工程 25/54、测试 4/24。Android 和设备管理已有实现，WP04、WP05 仍待原生及跨端验收。各组件证据与未决事项见[项目现状](../current-status.md)。
 
 ## 阅读顺序
 
@@ -31,6 +31,6 @@
 
 ## 当前验证
 
-基线 CI run 37630595919 的 test、integration、javascript、windows-installer 全绿；Django 双后端各 404 条，Chromium 布局 36/36，NSIS 24/24。生产 f2f60ec 的 live/ready/login 200。历史“npm 损坏”和“没有生产/PG/Redis 验证”只适用于最初交接快照，现行环境已不适用。
+生产 `2ab2f0c` 发布后冒烟通过。GitHub main `88fcca5` 的[同步前 CI](https://github.com/HeanX/iChat_Pro/actions/runs/49246912436)在桌面布局检查失败，本地生产代码也能复现。详见[本版验证](../current-status.md)及[密钥同步专项](online-key-sync.md)。
 
-尚需完成：#145 最终 UI、#146 文件集成、Android #149–#157、跨端 #164、安全/设备 #165–#170、测试与工程门禁等开放任务。CI 强制合并门禁、覆盖率、登录/业务冒烟阻断和跨实例恢复不能依据现有健康探针宣称完成。
+优先复验布局，再完成通知、文件、Android 原生、设备与跨端验收。发布成功记录尚不能覆盖跨实例恢复与全部 CI 门禁。

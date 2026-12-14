@@ -1,6 +1,6 @@
 # 全部文档维护索引
 
-> 复核日期：2026-10-13（事实快照 2026-10-07）。代码基线 f2f60ec：本地 HEAD 与基线之间只有文档改动与测试隔离修复，无产品代码逻辑差异。所有受版本控制的 Markdown 已复核并更新，原二进制课程归档保留。
+> 2026-12-14 复核当前状态入口、Phase4 任务和需求矩阵。组件进度以[项目现状](current-status.md)为准。专题、设计与课程归档沿用各自的基线日期。
 
 现行事实入口是 [项目现状](current-status.md)。同名旧 PDF/Word 并非 Markdown 本次状态补注的镜像；原需求/实验成果按当时版本归档，新交付状态报告另提供三个同步格式。未核实的姓名、学号、责任与验收不虚填。
 
@@ -84,6 +84,8 @@
 | [docs/phase4/baseline-report.md](phase4/baseline-report.md) | 历史阶段/实测/规划；追加现行结论及日期，保留原结果 |
 | [docs/phase4/completion-audit-20261007.md](phase4/completion-audit-20261007.md) | 历史阶段/实测/规划；追加现行结论及日期，保留原结果 |
 | [docs/phase4/deploy-architecture.md](phase4/deploy-architecture.md) | 现行说明/专题；更新实现、运行/协议/存储/验收边界或文档入口 |
+| [多设备密钥同步](phase4/online-key-sync.md) | 操作、恢复边界及浏览器回归命令 |
+| [E2EE v3 M6 验收](phase4/e2ee-v3-acceptance-evidence.md) | 12 月历史测试基线，环境与样本见原文 |
 | [docs/phase4/e2ee-threat-model.md](phase4/e2ee-threat-model.md) | 现行说明/专题；ADR-P4-04 跨平台 E2EE 威胁模型与数据流（资产/攻击面/信任边界/不可保存数据），2026-10-18 新增 |
 | [docs/phase4/protocol.md](phase4/protocol.md) | 现行说明/专题；更新实现、运行/协议/存储/验收边界或文档入口 |
 | [docs/phase4/requirements.md](phase4/requirements.md) | 现行说明/专题；更新实现、运行/协议/存储/验收边界或文档入口 |

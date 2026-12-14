@@ -2,7 +2,7 @@
 
 iChat Pro 是基于 Django、Channels 和 Web Crypto 的安全即时通信课程项目，支持账号、联系人、私聊、群聊、加密文件、消息管理、设置和独立 AI Assistant。Windows 客户端通过 Electron 连接同一云服务。
 
-截至 2026-10-07，核对基线为 `f2f60ec`：Phase4 原始 78 项任务中 29 项关闭、49 项开放。云端部署、消息可靠性及 Windows 的云模式、安装、品牌、托盘、连接恢复和敏感存储已有验收；通知尚待最后的客户端布局复验，文件桌面集成、Android 和多设备增强仍未完成。详情见 [项目现状](docs/current-status.md) 和 [文档总览](docs/README.md)。
+**2026-12-14** · 生产版本 `2ab2f0c` 已上线多设备密钥同步、六位码与扫码绑定。Android 已有 Capacitor 工程和 Debug APK。当前桌面布局回归失败，Windows 与 Android 真机互通待验收。Phase4 原始任务关闭 29/78，组件进度和发布差异见[项目现状](docs/current-status.md)。
 
 ## 运行依赖
 
@@ -13,8 +13,9 @@ iChat Pro 是基于 Django、Channels 和 Web Crypto 的安全即时通信课程
 | 分发与缓存 | 本地内存；生产 Redis 6 系列、channels-redis 4.3.0；CI Redis 7 |
 | Web | Django 模板、JavaScript、Web Crypto、生产自托管 Tailwind CSS 和 Lucide |
 | Windows | Electron 39 系列、electron-builder 25 系列、NSIS，应用版本 1.0.0 |
+| Android | Capacitor 8.5.3、WebView、原生扫码登录和 Keystore 桥 |
 
-具体 Python 版本锁定见 [requirements.txt](requirements.txt)，Node 依赖以两份 package-lock.json 为准。Python `redis==8.1.0` 是客户端库版本，不是服务器版本。
+具体 Python 版本锁定见 [requirements.txt](requirements.txt)，Node 依赖以根目录、desktop 和 mobile 下的 package-lock.json 为准。Python `redis==8.1.0` 是客户端库版本，不是服务器版本。
 
 ## 本地开发
 
@@ -54,6 +55,8 @@ python manage.py runserver 127.0.0.1:8000
 
 电脑打开登录页，用手机相机扫描页面生成的二维码。手机浏览器未登录时，先用账号密码登录，再核对两端的六位号码并确认。电脑会自动进入聊天。二维码两分钟内有效，过期后可在电脑上刷新。跨设备测试时，手机需要能访问电脑上打开的站点地址。
 
+扫码登录和密钥绑定使用不同的二维码。新设备用密码登录后，可输入旧设备生成的六位绑定码或扫描绑定二维码。已解锁设备批准扫码登录后可自动同步，失败时可切换手动绑定。详见[多设备使用与回归](docs/phase4/online-key-sync.md)。
+
 ## Windows 客户端
 
 ```powershell
@@ -81,6 +84,8 @@ python manage.py makemigrations --check --dry-run
 python manage.py test
 npm ci
 npm run test:e2ee
+npm --prefix mobile ci
+npm --prefix mobile run test:mobile
 ```
 
 Windows 桌面专用检查：
@@ -92,7 +97,7 @@ npm run test:layout
 npm run test:branding
 npm run test:installer
 ```
-
+最后一条需要 NSIS 编译器，可用 MAKENSIS 指定路径。2026-12-14 本地与[远端 CI](https://github.com/HeanX/iChat_Pro/actions/runs/49246912436) 均在竖屏深色面板颜色断言失败。两个版本不同，详见[验证记录](docs/current-status.md)。
 最后一条需要 NSIS 编译器，可用 MAKENSIS 指定路径。基线 [CI run 37630595919](https://github.com/HeanX/iChat_Pro/actions/runs/37630595919) 的 test、integration、javascript、windows-installer 全绿：SQLite 和 PostgreSQL/Redis 各执行 404 条 Django 测试，Chromium 布局 36/36，NSIS 隔离断言 24/24。覆盖率门禁、扫描和强制合并检查仍待实施。
 
 ## 功能与边界
@@ -101,7 +106,7 @@ npm run test:installer
 - ConversationEvent 记录新增消息，sync API 用签名游标补取，按当前权限投影；撤回/删除事件同步和历史事件回填尚未实现。
 - 待发箱位于内存，断网及托盘隐藏/恢复保留；重启、崩溃或页面重载不保证恢复未确认消息。
 - 长期私钥在 IndexedDB 的不可导出 CryptoKey 中；桌面待导出备份、草稿和 AI 历史经 safeStorage 加密，Web 回退限制见 [协议存储边界](docs/phase4/protocol.md#7-敏感数据存储边界)。
-- Android APK、设备级身份/分发/撤销、自动更新及生产监控告警不能作为当前已交付能力。
+- 设备注册、撤销和多设备同步已有实现。发布包、Android 真机行为、生产告警送达及自动更新仍需分别核对。
 
 ## 本地演示数据
 
@@ -116,6 +121,7 @@ ichat_pro/      配置、ASGI、认证中间件、健康检查
 static/         前端、加密与连接模块
 templates/      Django 页面
 desktop/        Windows 桌面壳、IPC、打包及原生测试
+mobile/         Android 工程、Capacitor 配置与测试
 deploy/         云部署、备份、恢复和续期脚本
 docs/           现行说明、课程需求、历史报告及证据
 ```

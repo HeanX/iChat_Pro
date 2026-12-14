@@ -2,8 +2,8 @@
 
 > 生成日期：2026-10-01（修订：测试映射逐行补全）；需求来源：[SRS V2.0 第 3 节](../course-testing/iChat%20Pro%20软件需求规格说明书.md)（114 条 NEW-*）。
 > 任务映射展开自 [requirements.md §3](requirements.md) 的分组映射；测试任务映射（含工程族）为整理口径，依据 requirements.md §3 的配对关系与 [tasks.md](tasks.md) 依赖列推导，非原始拆解原文。
-> 2026-12-14 按 `2ab2f0c` 增量复核 Android、设备、桌面、运维与测试。未重跑的专项沿用原日期证据。[本版证据与限制](../current-status.md)。下列为需求级证据判断；工程卡关闭不自动使其关联需求通过。“部分”须保留未完成范围，详见 current-status.md 和 tasks.md。
-> 优先级为 SRS 原始行值；与任务拆解优先级的少量冲突见 [requirements.md §7](requirements.md#7-原始材料冲突与处理)。
+> 2026-12-15 按生产 `cb3e0d4` 和主分支验收基线 `a36ba94` 更新桌面、Android、测试与 CI 记录。未重跑的专项沿用原日期证据。[本版证据与限制](../current-status.md)。下列为需求级证据判断；工程卡关闭不自动使其关联需求通过。“部分”须保留未完成范围，详见 current-status.md 和 tasks.md。
+> 当前开发顺序见[任务台账](tasks.md#开发优先级)。本矩阵优先级为 SRS 原始行值；与任务拆解优先级的少量冲突见 [requirements.md §7](requirements.md#7-原始材料冲突与处理)。
 
 ## WIN — Windows 客户端（16 条）
 
@@ -16,9 +16,9 @@
 | NEW-WIN-005 | 云服务连接 | P0 | P4 T14 | P4 Test T03、T23 | 已验收：[#141](https://github.com/HeanX/iChat_Pro/issues/141)；Windows 原生证据 |
 | NEW-WIN-006 | 窗口管理 | P1 | P4 T17 | P4 Test T03 | 已验收：[#144](https://github.com/HeanX/iChat_Pro/issues/144)；Windows 原生证据 |
 | NEW-WIN-007 | 系统托盘 | P1 | P4 T17 | P4 Test T03 | 已验收：[#144](https://github.com/HeanX/iChat_Pro/issues/144)；Windows 原生证据 |
-| NEW-WIN-008 | 系统通知 | P1 | P4 T18、T19 | P4 Test T03 | 部分。通知已有原生记录，当前桌面布局复跑失败，待 #145 复验 |
-| NEW-WIN-009 | 通知跳转 | P2 | P4 T18、T19 | P4 Test T03 | 部分：正式安装版点击恢复/定位通过；#145 尚未最终闭环 |
-| NEW-WIN-010 | 文件集成 | P1 | P4 T18、T19 | P4 Test T03 | 部分。[文件桥](windows-files.md)已实现，安装版待 #146 验收 |
+| NEW-WIN-008 | 系统通知 | P1 | P4 T18、T19 | P4 Test T03 | [#145](windows-notifications.md) 已关闭。静音及预览切换复测通过。本版真实系统投递待 #184 |
+| NEW-WIN-009 | 通知跳转 | P2 | P4 T18、T19 | P4 Test T03 | 历史安装版已确认点击恢复和定位。本版用模拟点击核验窗口恢复及会话参数，见[复验记录](../testing/stage-20261215.md) |
+| NEW-WIN-010 | 文件集成 | P1 | P4 T18、T19 | P4 Test T03 | [#146](windows-files.md) 已关闭。Windows 与 Chromium 双向加密传输、文件落盘及错误映射通过。系统另存为与默认应用打开待 #184 |
 | NEW-WIN-011 | 连接状态 | P0 | P4 T20、T31～T36 | P4 Test T19、T03 | 已验收：[连接恢复 #147](https://github.com/HeanX/iChat_Pro/issues/147) |
 | NEW-WIN-012 | 自动重连 | P0 | P4 T20、T31～T36 | P4 Test T19、T03 | 已验收：[断网恢复 #147](https://github.com/HeanX/iChat_Pro/issues/147)，记录 9.2s/3.5s |
 | NEW-WIN-013 | 状态恢复 | P1 | P4 T21、T39 | P4 Test T03、T17 | 部分：会话/草稿恢复已有；完整切号及设备契约验收待 #166/#184 |
@@ -30,10 +30,10 @@
 
 | 需求编号 | 名称 | 优先级 | 工程任务 | 测试任务 | 状态 |
 | --- | --- | --- | --- | --- | --- |
-| NEW-AND-001 | Android 安装包 | P0 | P4 T22、T24、T37 | P4 Test T04 | 部分。Capacitor 工程与 Debug APK 已有，待安装及发布包验证 |
+| NEW-AND-001 | Android 安装包 | P0 | P4 T22、T24、T37 | P4 Test T04 | 部分。Debug APK 构建及 v2 验签通过，待安装启动与发布包验证 |
 | NEW-AND-002 | 核心账号功能 | P0 | P4 T22、T24、T37 | P4 Test T04 | 部分。Web 账号流程与原生扫码登录桥已实现，待真机复测 |
 | NEW-AND-003 | 核心聊天功能 | P0 | P4 T22、T24、T37 | P4 Test T04 | 部分。复用 Web 聊天，真机与桌面互发待 #164 |
-| NEW-AND-004 | 移动端布局 | P0 | P4 T23、T25 | P4 Test T04 | 部分。已有竖屏和横屏实现，深色布局断言失败，待设备矩阵 |
+| NEW-AND-004 | 移动端布局 | P0 | P4 T23、T25 | P4 Test T04 | 部分。Chromium 深浅色布局 54/54 通过，Android 真机触控、键盘遮挡和旋转待测 |
 | NEW-AND-005 | 触摸交互 | P1 | P4 T23、T25 | P4 Test T04 | 部分。已有触摸与长按处理，待软键盘和手势实测 |
 | NEW-AND-006 | 系统返回键 | P1 | P4 T23、T25 | P4 Test T04 | 部分。MainActivity 接入返回键，待多层界面返回验证 |
 | NEW-AND-007 | 生命周期恢复 | P0 | P4 T25、T26 | P4 Test T04 | 部分。具备暂停处理，待后台返回、进程回收和相机冻结实测 |
@@ -130,8 +130,8 @@
 | NEW-TST-011 | WebSocket 测试 | P0 | — | P4 Test T13 | 部分：2026-10-18 新增 WS 侧用例 18 条（信封 5 / 回执 3 / 撤回私聊 4 / **撤回群聊 3** / typing 3）；`message.recall` 事件由零覆盖变为 7 条；WS 群聊发送未新增（基线 `test_group_realtime.py` 已有 7 处断言）；仍缺 Redis 多进程与弱网证据 |
 | NEW-TST-012 | 数据库集成测试 | P0 | — | P4 Test T14 | 已验证：真实 PostgreSQL 16 CI [#195](https://github.com/HeanX/iChat_Pro/issues/195) |
 | NEW-TST-013 | Redis 集成测试 | P0 | — | P4 Test T14 | 已验证：真实 Redis 7 CI [#195](https://github.com/HeanX/iChat_Pro/issues/195) |
-| NEW-TST-014 | 浏览器 E2E | P1 | — | P4 Test T15 | 部分。Chromium 绑定、扫码中断、历史与实时消息通过。当前桌面布局失败，见[核验](../current-status.md) |
-| NEW-TST-015 | Windows App 测试 | P0 | — | P4 Test T03（自动化部分 T15） | 部分：安装/品牌/托盘/断网原生验收；通知/文件及整套 #184 待闭环 |
+| NEW-TST-014 | 浏览器 E2E | P1 | — | P4 Test T15 | 部分。Chromium 绑定、历史消息与 Windows 打包程序互通已测。自动留存失败证据待 #196 |
+| NEW-TST-015 | Windows App 测试 | P0 | — | P4 Test T03（自动化部分 T15） | 部分。[解包程序与浏览器](../testing/stage-20261215.md)专项通过，完整安装、恢复及原生交互待 #184 |
 | NEW-TST-016 | Android App 测试 | P0 | — | P4 Test T04（自动化部分 T16） | 部分。配置与 JVM 测试通过，不能替代真机 UI 和兼容性验收 |
 | NEW-TST-017 | 跨端测试 | P0 | — | P4 Test T05、T17 配合 | 待专项验收：见对应开放任务及需求原文 |
 | NEW-TST-018 | 安全测试 | P0 | — | P4 Test T17 | 待专项验收：见对应开放任务及需求原文 |
@@ -149,11 +149,11 @@
 | 需求编号 | 名称 | 优先级 | 工程任务 | 测试任务 | 状态 |
 | --- | --- | --- | --- | --- | --- |
 | NEW-CI-001 | 静态检查 | P0 | — | P4 T44 | 未完成：静态/格式工具门禁 #171 |
-| NEW-CI-002 | Django 检查 | P0 | — | P4 T45 | 部分：check/migration CI 已运行；本版强制合并检查待复核 #172 |
-| NEW-CI-003 | 自动化测试 | P0 | — | P4 T45（Node 测试并入） | 部分。四作业已运行，windows-installer 布局断言失败，必需合并检查待核实 |
+| NEW-CI-002 | Django 检查 | P0 | — | P4 T45 | 部分。Django 检查与迁移测试通过，尚未设置必需状态检查 #172 |
+| NEW-CI-003 | 自动化测试 | P0 | — | P4 T45（Node 测试并入） | 部分。[主分支四项 CI](https://github.com/HeanX/iChat_Pro/actions/runs/49351845309)通过，阻止失败合并的规则待 #172 |
 | NEW-CI-004 | 覆盖率门禁 | P0 | — | P4 T46 | 待专项验收：见对应开放任务及需求原文 |
 | NEW-CI-005 | 安全扫描 | P1 | — | P4 T47 | 待专项验收：见对应开放任务及需求原文 |
-| NEW-CI-006 | 客户端构建 | P1 | — | P4 T48 | 部分：Windows 构建已运行；Android 与完整 #175 验收未完成 |
+| NEW-CI-006 | 客户端构建 | P1 | — | P4 T48 | 部分。Windows 构建已运行，Android Debug 本地构建及验签通过，统一流水线与产物归档待 #175 |
 | NEW-CI-007 | 测试环境部署 | P1 | — | P4 T49 | 部分。已有 deploy/staging 脚本与配置，独立环境待验收 |
 | NEW-CI-008 | 云端冒烟 | P0 | — | P4 Test T23 | 部分。本版部署后已执行健康、登录、会话及 API 冒烟，失败阻断演练待验收 |
 | NEW-CI-009 | 生产发布审批 | P1 | — | P4 T50 | 部分。已有审批标记与部署记录，完整发布流程待 #177 验收 |

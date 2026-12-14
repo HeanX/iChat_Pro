@@ -1,6 +1,6 @@
 # iChat Pro 当前实现与交付状态
 
-2026-12-15 · 发布基线 `cb3e0d4` · [任务台账](phase4/tasks.md) · [需求矩阵](phase4/traceability-matrix.md) · [同步操作和复测](phase4/online-key-sync.md)
+2026-12-15 · 生产 `cb3e0d4` · 主分支验收基线 `a36ba94` · [任务台账](phase4/tasks.md) · [需求矩阵](phase4/traceability-matrix.md) · [同步操作和复测](phase4/online-key-sync.md)
 
 **Web 核心聊天和多设备密钥同步已上线。** 消息补取和加密详情已部署，四项 CI 通过。Android 真机和 Windows 安装版的联合验收仍待完成。
 
@@ -28,8 +28,10 @@
 
 | 核对对象 | 2026-12-15 结果 |
 | --- | --- |
-| 发布 | [cb3e0d4](https://github.com/HeanX/iChat_Pro/commit/cb3e0d43b41d475dd720fdce538d49386ec8b784) 与生产检出、发布记录、远端 main 一致，服务 active。443 与 8443 的 ready 均为 200 |
-| CI | [49345421227](https://github.com/HeanX/iChat_Pro/actions/runs/49345421227) 全绿。此前 Windows 深色面板断言失败已修复 |
+| 发布 | [cb3e0d4](https://github.com/HeanX/iChat_Pro/commit/cb3e0d43b41d475dd720fdce538d49386ec8b784) 与生产检出、发布记录一致，服务 active。443 与 8443 的 ready 均为 200 |
+| 代码差异 | [a36ba94 与生产的差异](https://github.com/HeanX/iChat_Pro/compare/cb3e0d4...a36ba94) 仅涉及 8 个测试和文档文件，无运行时代码变更。未重新部署 |
+| CI | [生产提交](https://github.com/HeanX/iChat_Pro/actions/runs/49345421227)与[主分支验收提交](https://github.com/HeanX/iChat_Pro/actions/runs/49351845309)的 JavaScript、Windows Installer、Django、PostgreSQL/Redis 集成检查均通过 |
+| 合并要求 | 12 月 15 日只读核对 GitHub 的 main 分支与适用规则。分支保护已启用，required_status_checks 为空，未发现强制核心测试通过的规则。#172 仍开放 |
 | 演示 | 临时数据库、两个 Chromium 客户端完成双向图文附件收发、解密校验与消息详情核验。演示账号不写入生产 |
 | 测试包 | Windows x64 NSIS 未签名，Android Debug APK 通过 v2 验签。指纹及复测范围见[本版记录](testing/stage-20261215.md) |
 
@@ -46,7 +48,37 @@
 
 12 月 14 日的 477 项为旧基线专项。另见 [M6 记录](phase4/e2ee-v3-acceptance-evidence.md)和[历史覆盖率](quality/coverage-report.md)。当前覆盖率和长稳结果仍需单独收集。
 
-## 建议验收顺序
+## 剩余工作
+
+[GitHub 开放列表](https://github.com/HeanX/iChat_Pro/issues?q=is%3Aissue%20is%3Aopen)在本次核对时共 38 项，均属于 Phase4。按[开发优先级](phase4/tasks.md#开发优先级)统计，**P0 有 7 项、P1 有 19 项、P2 有 12 项、P3 暂无**。原课程划分的 24 项 P0 中，7 项保留为开发 P0，9 项转为 P1，8 项转为 P2。此次调整只改变排期。
+
+### 最优先的 7 项
+
+[当前 P0 列表](https://github.com/HeanX/iChat_Pro/issues?q=is%3Aissue+is%3Aopen+label%3AP0)包含尚待验证的核心能力，不能据此认定已有 7 个严重故障。
+
+| 核心能力 | 验收目标 |
+| --- | --- |
+| Android 基本可用 | [#151](https://github.com/HeanX/iChat_Pro/issues/151) 安装并启动，[#152](https://github.com/HeanX/iChat_Pro/issues/152) 切后台返回后账号、草稿和消息状态正确，[#153](https://github.com/HeanX/iChat_Pro/issues/153) 切网自动恢复 |
+| 设备密钥保护 | [#156](https://github.com/HeanX/iChat_Pro/issues/156) 验证 Android Keystore 生命周期，[#166](https://github.com/HeanX/iChat_Pro/issues/166) 验证 Windows 与 Android 的存储和日志边界 |
+| 跨端加密互通 | [#164](https://github.com/HeanX/iChat_Pro/issues/164) Windows 与 Android 双向聊天，[#187](https://github.com/HeanX/iChat_Pro/issues/187) 三端使用相同加密测试向量并比对结果 |
+
+### 全部开放任务
+
+下表按推进方式分组，每个编号只计一次。
+
+| 推进条件 | 数量 | 任务与完成条件 |
+| --- | ---: | --- |
+| 可直接推进的 Windows 和浏览器回归 | 2 | #184 补齐同版安装、恢复和原生交互。#196 将失败截图、日志或跟踪文件纳入自动化流程 |
+| Android 单端 | 10 | #150–#156 验证安装、布局、返回后台、切网、通知、文件和 Keystore。#157 研究应用完全退出后的云推送。#185 覆盖两种设备配置，#197 建立 Android UI 自动化 |
+| 多端互通 | 3 | #164 Windows 与 Android 实机双向私聊，#186 群聊与附件一致性，#187 三端加密测试向量比对 |
+| 加密与数据保护 | 4 | #165 补齐 Android 和设备密钥威胁模型，#166 验收平台密钥存储，#188 核对代表性环境的数据库、接口和日志，#198 汇总安全测试与缺陷处理 |
+| 工程与发布 | 8 | #139 验证监控告警送达。#171–#174 补齐格式、必需检查、覆盖率和依赖及敏感信息扫描。#175 统一客户端构建与校验记录，#176 验证独立测试环境，#177 演练发布审批、回滚与恢复 |
+| 测试设计和系统验证 | 7 | #190–#193 完善测试计划、黑盒和白盒用例、覆盖率报告。#199–#201 完成性能长稳、弱网故障和兼容性矩阵 |
+| 汇报与最终交付 | 4 | #180、#181 归档原课程 P0 证据及实验材料，#203 完成可复算的测试总结，#205 留存 AI 建议的人工复核记录 |
+
+### 建议验收顺序
+
+Android 真机条件暂缺。当前可先推进 Windows 和浏览器复测、CI 门禁、测试设计及已有证据整理。涉及移动设备的验收保留至具备条件时执行。
 
 1. **完成 Windows 原生验收。** 在隔离的 Windows 用户下运行安装向导，核对通知中心投递、点击定位、另存为和默认程序打开。
 2. **完成跨端实测。** 用正式 Windows 安装版和可追溯的 Android 包，记录设备、系统、包哈希与服务版本。双向发送文字和文件，断网后补取，切后台后扫码并取消，轮换后读历史，再撤销一台设备验证。特别检查相机轨道仍为 live 但画面冻结的场景。
@@ -65,7 +97,7 @@
 | WP04 Android | 1/9 | 安装、设备矩阵与原生验收 |
 | WP05 安全与设备 | 4/6 | 补齐威胁模型和原生存储验收 |
 | WP06 测试与缺陷 | 4/20 | 缺失的专项、性能与长稳结果 |
-| WP07 CI 与发布 | 1/8 | 同版 CI 与交付演练 |
+| WP07 CI 与发布 | 1/8 | 必需检查、构建与发布演练 |
 | WP08 证据与材料 | 2/5 | 跨端证据和最终报告 |
 
 逐项见 [78 项任务](phase4/tasks.md)、[114 条追踪矩阵](phase4/traceability-matrix.md)。[10 月审计](phase4/completion-audit-20261007.md)仅供历史对照。

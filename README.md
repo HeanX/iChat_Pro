@@ -2,7 +2,9 @@
 
 iChat Pro 是基于 Django、Channels 和 Web Crypto 的安全即时通信课程项目，支持账号、联系人、私聊、群聊、加密文件、消息管理、设置和独立 AI Assistant。Windows 客户端通过 Electron 连接同一云服务。
 
-**2026-12-15** · 生产版本 `cb3e0d4` 已上线消息补取、多设备密钥同步与加密详情。主分支四项 CI 通过。Windows 和 Android 已生成测试包，真机互通待验收。详见[项目现状](docs/current-status.md)和[阶段演示与验收](docs/testing/stage-20261215.md)。
+**2026-12-15** · 生产版本 `cb3e0d4` 已上线消息补取、多设备密钥同步与加密详情。主分支验收基线 [a36ba94](https://github.com/HeanX/iChat_Pro/actions/runs/49351845309) 仅增加测试和文档，四项 CI 通过。Windows 打包程序与 Chromium 已验证双向加密聊天和文件传输。Android Debug APK 已构建，真机互通待验收。详见[项目现状](docs/current-status.md)和[阶段演示与验收](docs/testing/stage-20261215.md)。
+
+[开放任务与开发优先级](docs/phase4/tasks.md#开发优先级) · [GitHub P0 列表](https://github.com/HeanX/iChat_Pro/issues?q=is%3Aissue+is%3Aopen+label%3AP0)
 
 ## 运行依赖
 
@@ -97,7 +99,7 @@ npm run test:layout
 npm run test:branding
 npm run test:installer
 ```
-最后一条需要 NSIS 编译器，可用 MAKENSIS 指定路径。深色侧栏回归已修复，本版布局复测 54/54 通过。[远端 CI](https://github.com/HeanX/iChat_Pro/actions/runs/49345421227) 已通过。
+最后一条需要 NSIS 编译器，可用 MAKENSIS 指定路径。深色侧栏回归已修复，本版布局复测 54/54 通过。[远端 CI](https://github.com/HeanX/iChat_Pro/actions/runs/49351845309) 四项检查已通过，必需合并检查待配置。
 
 ## 功能与边界
 

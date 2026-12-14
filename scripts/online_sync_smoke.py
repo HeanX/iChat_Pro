@@ -11,25 +11,25 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 
-def exercise(url, password):
+def exercise(url, password, secondary_url):
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
 
         recovery = {}
         errors = []
 
-        def login(name, first=False, page=None, recover=False, resume=None, manual=None):
+        def login(name, first=False, page=None, recover=False, resume=None, manual=None, entry=url):
             page = page or browser.new_page()
             page.set_default_timeout(28000)
             page.on("console", lambda msg: print(msg.text[:120]) if "OnlineSync" in msg.text else None)
             page.on("pageerror", lambda error: print("page error", error.message[:120]))
             page.on("response", lambda r: errors.append((r.status, r.url.split("/")[-2]))
                     if r.status >= 500 and "/api/" in r.url else None)
-            page.goto(url + "/login/?mode=password", wait_until="domcontentloaded")
+            page.goto(entry + "/login/?mode=password", wait_until="domcontentloaded")
             page.fill('[name=username]', name)
             page.fill('[name=password]', password)
             page.click("#submit-btn")
-            page.wait_for_url(url + "/", wait_until="domcontentloaded")
+            page.wait_for_url(entry + "/", wait_until="domcontentloaded")
             if first:
                 page.wait_for_selector('[data-vault-view=backup] output:visible')
                 recovery[name] = page.locator('[data-vault-view=backup] output').text_content()
@@ -100,11 +100,29 @@ def exercise(url, password):
         def received(page, text):
             page.wait_for_function("text => document.body.innerText.includes(text)", arg=text)
 
-        a = login("syncAlice", True)
+        a = login("syncAlice", True, page=browser.new_context().new_page())
         peer = login("syncBob", True)
         send(peer, "before-join")
         received(a, "before-join")
         print("First contact OK")
+        # Same browser and hostname, distinct ports. IndexedDB differs, cookies do not.
+        second = a.context.new_page()
+        second.goto(secondary_url + "/", wait_until="domcontentloaded")
+        second.wait_for_url("**/login/**")
+        second = login("syncAlice", page=second, manual=a, entry=secondary_url)
+        received(second, "before-join")
+        assert a.evaluate("iChatKeyVault.current().messageDevice().device_id") != second.evaluate(
+            "iChatKeyVault.current().messageDevice().device_id")
+        second.reload(wait_until="domcontentloaded")
+        second.wait_for_function("!!window.iChatKeyVault?.current() && !!conversationsById[1]")
+        second.evaluate("selectChat(1)")
+        received(second, "before-join")
+        second.evaluate("document.querySelector('#key-vault-dialog [data-key-vault-logout=normal]').click()")
+        second.wait_for_url("**/login/**")
+        second.close()
+        a.reload(wait_until="domcontentloaded")
+        a.wait_for_function("!!window.iChatKeyVault?.current() && !!conversationsById[1]")
+        print("Same browser, separate port login, pairing, reload and independent logout OK")
         b = login("syncAlice", manual=a)
         received(b, "before-join")
         print("Provider code and history OK")
@@ -241,8 +259,22 @@ def main():
             "DATABASES['default']['OPTIONS']['transaction_mode'] = 'IMMEDIATE'\n", encoding="utf8")
         env = dict(os.environ, DJANGO_SETTINGS_MODULE="sync_fixture_settings",
                    PYTHONPATH=temp + os.pathsep + os.environ.get("PYTHONPATH", ""))
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            secondary = f"127.0.0.1:{sock.getsockname()[1]}"
+        # Model the secondary listener's proxy header on both HTTP and WebSocket.
+        (Path(temp) / "secondary_settings.py").write_text(
+            "from sync_fixture_settings import *\nASGI_APPLICATION='secondary_asgi.application'\n", encoding="utf8")
+        (Path(temp) / "secondary_asgi.py").write_text(
+            "from ichat_pro.asgi import application as app\n"
+            "async def application(scope, receive, send):\n"
+            "    scope['headers'].append((b'x-ichat-entry', b'secondary'))\n"
+            "    await app(scope, receive, send)\n", encoding="utf8")
         server = subprocess.Popen([sys.executable, "manage.py", "runserver", address, "--noreload"], env=env,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        alt = subprocess.Popen([sys.executable, "manage.py", "runserver", secondary, "--noreload"],
+                               env=dict(env, DJANGO_SETTINGS_MODULE="secondary_settings"),
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             for _ in range(100):
                 with socket.socket() as sock:
@@ -254,8 +286,10 @@ def main():
             if sys.platform == "win32":
                 import asyncio
                 asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
-            exercise("http://" + address, password)
+            exercise("http://" + address, password, "http://" + secondary)
         finally:
+            alt.terminate()
+            alt.wait(timeout=10)
             server.terminate()
             server.wait(timeout=10)
             time.sleep(.3)

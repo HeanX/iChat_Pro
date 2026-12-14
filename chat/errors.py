@@ -63,6 +63,7 @@ REGISTRY = {
             ('device_already_registered', 409, False, '设备已注册'),
             ('device_already_revoked', 409, False, '目标设备已吊销'),
             ('vmk_wrap_not_found', 404, False, '设备密钥包裹不存在'),
+            ('pairing_device_conflict', 409, False, '当前登录已绑定其他设备'),
             ('pairing_not_found', 404, False, '配对不存在'),
             ('pairing_expired', 410, False, '配对已过期'),
             ('pairing_cancelled', 410, False, '配对已取消'),

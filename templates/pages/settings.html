@@ -125,13 +125,13 @@
 
 {% block extra_js %}
 {% include 'components/key_vault_dialog.html' %}
-<script id="ichat-key-manager-script" src="{% static 'js/key-manager.js' %}?v=20261214-bind2" data-current-user-id="{{ request.user.pk }}"></script>
+<script id="ichat-key-manager-script" src="{% static 'js/key-manager.js' %}?v=20261214-bind3" data-current-user-id="{{ request.user.pk }}"></script>
 <script src="{% static 'js/authenticated-e2ee.js' %}?v=20261204-v12-review"></script>
 <script src="{% static 'js/cross-signing.js' %}?v=20261203-m3"></script>
-<script src="{% static 'js/key-vault.js' %}?v=20261214-bind2"></script>
+<script src="{% static 'js/key-vault.js' %}?v=20261214-bind3"></script>
 <script src="{% static 'vendor/binding-qr/qr.min.js' %}"></script>
-<script src="{% static 'js/binding-qr.js' %}?v=20261214-bind2"></script>
-<script src="{% static 'js/key-vault-ui.js' %}?v=20261214-bind2"></script>
+<script src="{% static 'js/binding-qr.js' %}?v=20261214-bind3"></script>
+<script src="{% static 'js/key-vault-ui.js' %}?v=20261214-bind3"></script>
 <script src="{% static 'js/private-chat-e2ee.js' %}?v=20261204-v12-review"></script>
 <script src="{% static 'js/group-chat-e2ee.js' %}?v=20261204-v12-review"></script>
 <script nonce="{{ request.csp_nonce }}">

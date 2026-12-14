@@ -686,7 +686,8 @@ def pairing_start(request, data, vault, access):
         return limited
     pending = pending_keys(data)
     if access.device_session:
-        require(not access.device_session.is_vmk_unlocked and pending == device_keys(access.device_session.device))
+        require(not access.device_session.is_vmk_unlocked and pending == device_keys(access.device_session.device),
+                'pairing_device_conflict')
     else:
         require(not UserDevice.objects.filter(user=request.user, device_id=pending[0]).exists(),
                 'device_already_registered')

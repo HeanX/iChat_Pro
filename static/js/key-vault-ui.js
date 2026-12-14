@@ -112,7 +112,7 @@
 
   const localizedErrors = new Set([
     'invalid_pin_format', 'weak_pin', 'invalid_recovery_key', 'invalid_vault_proof', 'pin_locked', 'pin_frozen',
-    'pairing_not_found', 'slot_unavailable', 'pairing_expired', 'pairing_cancelled', 'invalid_sas_mac', 'vault_version_conflict',
+    'pairing_device_conflict', 'rate_limited', 'pairing_not_found', 'slot_unavailable', 'pairing_expired', 'pairing_cancelled', 'invalid_sas_mac', 'vault_version_conflict',
     'invalid_password', 'invalid_legacy_backup', 'device_list_changed', 'requires_other_device',
     'android_keystore_unavailable'
   ]);

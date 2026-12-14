@@ -1631,6 +1631,8 @@
     ["pair_compare", "On your new device, scan here or enter this code within 5 minutes. Keep this window open.", "请用新设备扫码，或在新设备上输入下方绑定码", "請於 5 分鐘內用新裝置掃碼或輸入綁定碼，並保持視窗開啟。", "この画面を開いたまま、5分以内に新しい端末でスキャンまたはコードを入力してください。"],
     ["pair_match", "Confirm and sync", "确认并同步", "確認並同步", "確認して同期"],
     ["pair_wrong", "Incorrect code. Please reconnect.", "绑定码不匹配，请重新连接。", "綁定碼錯誤，請重新連接。", "コードが違います。再接続してください。"],
+    ["pairing_device_conflict", "This login belongs to another device. Sign in again in a separate browser profile.", "当前登录已绑定另一台设备，请在独立的浏览器配置中重新登录。", "此登入已綁定其他裝置，請使用另一個瀏覽器設定檔登入。", "別のブラウザプロファイルでログインしてください。"],
+    ["rate_limited", "Too many attempts. Try again in a minute.", "尝试过于频繁，请稍等一分钟再试。", "嘗試次數過多，請稍候一分鐘再試。", "1 分後に再試行してください。"],
     ["pairing_not_found", "Start pairing on the new device first.", "请先在新设备发起配对。", "請先在新裝置發起配對。", "新しい端末でペアリングを開始してください。"],
     ["pair_online", "Pair with an online device", "与已有在线设备配对", "與現有線上裝置配對", "オンライン端末とペアリング"],
     ["unlock_method", "Unlock credential", "解锁凭证", "解鎖憑證", "ロック解除方法"],

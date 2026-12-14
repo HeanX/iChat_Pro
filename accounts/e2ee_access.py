@@ -120,7 +120,34 @@ def logout_scope(request):
     return None
 
 
+def select_entry_session(cookies):
+    # The proxy overwrites X-IChat-Entry on HTTP and WebSocket handshakes.
+    # Never fall back to the other origin's login when this one is signed out.
+    name = settings.SESSION_COOKIE_NAME
+    cookies.pop(name, None)
+    if secondary := cookies.pop(name + '_secondary', None):
+        cookies[name] = secondary
+
+
+class EntryCookieMiddleware:
+    """Run after Channels CookieMiddleware and before session resolution."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):
+        if dict(scope['headers']).get(b'x-ichat-entry') == b'secondary':
+            select_entry_session(scope['cookies'])
+        return await self.inner(scope, receive, send)
+
+
 class ScopedLogoutSessionMiddleware(SessionMiddleware):
+    def process_request(self, request):
+        request.secondary_entry = request.headers.get('X-IChat-Entry') == 'secondary'
+        if request.secondary_entry:
+            select_entry_session(request.COOKIES)
+        super().process_request(request)
+
     def process_response(self, request, response):
         revoked_api = (
             request.path_info.startswith('/api/')
@@ -136,7 +163,14 @@ class ScopedLogoutSessionMiddleware(SessionMiddleware):
             # A delayed response must neither delete nor reissue the session cookie.
             patch_vary_headers(response, ('Cookie',))
             return response
-        return super().process_response(request, response)
+        response = super().process_response(request, response)
+        name = settings.SESSION_COOKIE_NAME
+        if request.secondary_entry and name in response.cookies:
+            # Preserve Django's cookie attributes, including expiry on logout.
+            cookie = response.cookies.pop(name)
+            cookie.set(name + '_secondary', cookie.value, cookie.coded_value)
+            response.cookies[cookie.key] = cookie
+        return response
 
 
 class VaultAccessMiddleware:

@@ -572,6 +572,7 @@ class VaultApiTests(VaultFixture, TestCase):
                 'pending_device_sign_spki': device['device_sign_public_spki'], 'pk_new_b64': self.key().point,
             })
 
+        self.assertEqual(start(self.owner, 'other-entry').json()['error'], 'pairing_device_conflict')
         self.assertEqual(start(self.client_with_login(), 'old').json()['error'], 'invalid_vault_proof')
         fresh = Client(headers=V3)
         self.assertEqual(fresh.post('/login/', {'username': self.user.username, 'password': PASSWORD}).status_code, 302)
@@ -597,6 +598,19 @@ class VaultApiTests(VaultFixture, TestCase):
         session.save()
         self.assertFalse(fresh.get(VAULT + 'status/').json()['online_sync'])
         self.assertEqual(start(fresh, 'late').json()['error'], 'invalid_vault_proof')
+
+    def test_secondary_entry_has_its_own_login(self):
+        secondary = {'HTTP_X_ICHAT_ENTRY': 'secondary'}
+        name = settings.SESSION_COOKIE_NAME
+        browser = self.owner
+        self.assertNotEqual(browser.get(VAULT + 'status/', **secondary).status_code, 200)
+        response = browser.post('/login/', {'username': self.user.username, 'password': PASSWORD}, **secondary)
+        self.assertEqual(response.status_code, 302)
+        self.assertNotIn(name, response.cookies)
+        self.assertTrue(response.cookies[name + '_secondary']['httponly'])
+        self.assertEqual(browser.get(VAULT + 'status/', **secondary).status_code, 200)
+        self.assertNotEqual(browser.get(API + 'devices/', **secondary).status_code, 200)
+        self.assertEqual(browser.get(API + 'devices/').status_code, 200)
 
     def test_pairing_registration_cancel_and_attached_confirm(self):
         client = self.client_with_login()

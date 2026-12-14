@@ -1150,6 +1150,19 @@
         throw new VaultError('pairing_' + state.status);
       }
       requireValue((state.exchange?.online === true) === pair.online, 'pairing_state_conflict');
+      // A provider reload loses its ephemeral key. Measure lack of progress
+      // only after acceptance, never while waiting for a device to come online.
+      if (pair.online && pair.side === 'new' && state.approver_device_id &&
+          !['complete', 'consumed'].includes(state.status)) {
+        const { mac_old, mac_new, verified_old, verified_new } = state.exchange;
+        const stage = [state.status, !!mac_old, !!mac_new, !!verified_old, !!verified_new].join('/');
+        if (stage !== pair.stage) {
+          pair.stage = stage;
+          pair.progressAt = Date.now();
+        } else if (Date.now() - pair.progressAt >= 8000) {
+          throw new VaultError('online_provider_stalled');
+        }
+      }
       return state;
     }
 

@@ -37,6 +37,9 @@ def exercise(url, password, secondary_url):
                 page.click('[data-vault-action=saved]')
             if manual or recover or resume:
                 page.wait_for_selector("#sidebar-chat-view [data-key-preview]")
+                # PostgreSQL and SQLite order empty conversations differently.
+                page.wait_for_function("!!conversationsById[1]")
+                page.evaluate("selectChat(1)")
                 page.wait_for_selector(".key-sync-placeholder")
                 assert not page.locator("#key-vault-dialog").is_visible()
                 assert not page.locator("#chat-input-textarea").is_visible()
@@ -44,9 +47,6 @@ def exercise(url, password, secondary_url):
                 print("Keyless chat preview OK")
             if manual or resume:
                 provider = manual or resume
-                if resume:
-                    page.evaluate("selectChat(1)")
-                    page.wait_for_selector(".key-sync-placeholder")
                 provider.goto(url, wait_until="domcontentloaded")
                 provider.wait_for_function("!!window.iChatKeyVault?.current()")
                 provider.evaluate("document.querySelector('[data-open-key-vault]').click()")
@@ -73,6 +73,17 @@ def exercise(url, password, secondary_url):
                     }""", image)
                     page.click('[data-vault-action=scan]')
                 else:
+                    if entry == secondary_url:
+                        wrong = str((int(digits) + 1) % 1000000).zfill(6)
+                        page.fill('[data-vault-code]', wrong)
+                        page.click('[data-vault-action=pair-match]')
+                        page.wait_for_selector('[data-vault-view=pair-error]')
+                        assert not page.evaluate("!!iChatKeyVault.current()")
+                        assert "before-join" not in page.locator("body").inner_text()
+                        provider.click('[data-vault-view=manage] button[type=submit]')
+                        digits = provider.locator('[data-vault-sas-digits]:visible').inner_text()
+                        page.click('[data-vault-action=bind-retry]')
+                        print("Wrong binding code rejected, retry started OK")
                     page.fill('[data-vault-code]', digits)
                     page.click('[data-vault-action=pair-match]')
             if recover:
@@ -163,25 +174,52 @@ def exercise(url, password, secondary_url):
         print("Recovery without online peers OK")
         desktop = browser.new_context()
         qr = desktop.new_page()
-        with qr.expect_response(url + "/login/qr/start/") as challenge:
-            qr.goto(url + "/login/", wait_until="domcontentloaded")
+        with qr.expect_response(secondary_url + "/login/qr/start/") as challenge:
+            qr.goto(secondary_url + "/login/", wait_until="domcontentloaded")
         # Simulate the scanner opening the fixture QR on the unlocked device.
         fallback.goto(url + "/login/qr/confirm/" + challenge.value.json()["token"] + "/",
                       wait_until="domcontentloaded")
-        fallback.click("#qr-confirm-submit")
-        fallback.wait_for_url(url + "/", wait_until="domcontentloaded")
-        qr.wait_for_url(url + "/", wait_until="domcontentloaded")
+        if "--interrupt-sync" in sys.argv:
+            # Fail three starts, then let the provider accept but lose its
+            # ephemeral key. The receiver must recover without a user action.
+            failures = []
+
+            def unavailable(route):
+                failures.append(1)
+                route.abort("internetdisconnected")
+
+            qr.route("**/api/keys/pairing/start/", unavailable, times=3)
+            with fallback.expect_response("**/api/keys/pairing/*/key/", timeout=45000) as accepted:
+                fallback.click("#qr-confirm-submit")
+            assert accepted.value.ok and len(failures) == 3
+            print("Automatic retry after three network errors OK")
+            fallback.goto("about:blank")
+            fallback.goto(url, wait_until="domcontentloaded")
+            fallback.wait_for_function("!!window.iChatKeyVault?.current()")
+            started = time.monotonic()
+            qr.wait_for_function("!!window.iChatKeyVault?.current() && !!conversationsById[1]", timeout=28000)
+            print(f"Automatic recovery after provider reload OK ({time.monotonic() - started:.1f}s)")
+        else:
+            fallback.click("#qr-confirm-submit")
+            fallback.wait_for_url(url + "/", wait_until="domcontentloaded")
+            qr.wait_for_url(secondary_url + "/", wait_until="domcontentloaded")
         follower = desktop.new_page()
-        follower.goto(url + "/", wait_until="domcontentloaded")
+        follower.goto(secondary_url + "/", wait_until="domcontentloaded")
         for tab in (qr, follower):
             tab.wait_for_function("!!window.iChatKeyVault?.current() && !!conversationsById[1]")
             tab.evaluate("selectChat(1)")
             received(tab, "before-join")
         assert qr.evaluate("iChatKeyVault.current().messageDevice().device_id") == follower.evaluate(
             "iChatKeyVault.current().messageDevice().device_id")
-        print("QR authorization and two tabs OK")
+        peer.evaluate("selectChat(1)")
+        send(qr, "two-port-qr")
+        received(peer, "two-port-qr")
+        send(peer, "reply-across-ports")
+        received(follower, "reply-across-ports")
+        received(qr, "reply-across-ports")
+        print("Cross-port QR authorization, two tabs and bidirectional chat OK")
         qr.close()
-        follower.close()
+        follower.goto("about:blank")
         fallback.goto("about:blank")
         sender = login("syncAlice", manual=fallback)
         received(sender, "before-join")
@@ -190,6 +228,27 @@ def exercise(url, password, secondary_url):
         sender.evaluate("iChatKeyVault.current().rotateCompatKey()")
         fallback.wait_for_function(await_version + " > " + str(version))
         print("Manual six digits and post-pairing rotation OK")
+        follower.goto(secondary_url, wait_until="domcontentloaded")
+        follower.wait_for_function("!!iChatKeyVault.current() && !!conversationsById[1]")
+        follower.wait_for_function(await_version + " > " + str(version))
+        for tab in (follower, fallback, sender):
+            tab.evaluate("selectChat(1)")
+            received(tab, "before-join")
+            received(tab, "after-join")
+        peer.evaluate("selectChat(1)")
+        send(sender, "after-rotation")
+        for tab in (fallback, follower):
+            received(tab, "after-rotation")
+        # Verify the rotation before the next reset, so an older fingerprint
+        # prompt cannot be mistaken for the new identity after reset.
+        peer.locator(".ichat-verify-peer-key-btn:visible").last.click()
+        peer.click('#ichat-peer-key-verify-modal [data-action="confirm"]')
+        received(peer, "after-rotation")
+        send(peer, "rotation-reply")
+        for tab in (sender, fallback, follower):
+            received(tab, "rotation-reply")
+        print("Offline rotation catch-up, old history and new messages on three devices OK")
+        follower.close()
         sender.close()
         fallback.close()
         clean = browser.new_page()
@@ -197,7 +256,7 @@ def exercise(url, password, secondary_url):
         clean.fill("[name=username]", "syncAlice")
         clean.fill("[name=password]", password)
         clean.click("#submit-btn")
-        clean.wait_for_selector(".key-sync-placeholder")
+        clean.wait_for_selector("#sidebar-chat-view [data-key-preview]")
         clean.click("#sidebar-chat-view [data-key-restore]")
         clean.click("[data-vault-action=recover]")
         clean.click("[data-vault-view=unlock] [data-vault-action=root-warning]")
@@ -262,19 +321,22 @@ def main():
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             secondary = f"127.0.0.1:{sock.getsockname()[1]}"
-        # Model the secondary listener's proxy header on both HTTP and WebSocket.
-        (Path(temp) / "secondary_settings.py").write_text(
-            "from sync_fixture_settings import *\nASGI_APPLICATION='secondary_asgi.application'\n", encoding="utf8")
-        (Path(temp) / "secondary_asgi.py").write_text(
+        # Both origins must share the QR approval cache and the channel layer.
+        # Model the proxy on two listeners of a single local Daphne process.
+        (Path(temp) / "dual_entry.py").write_text(
             "from ichat_pro.asgi import application as app\n"
+            "from django.contrib.staticfiles.handlers import ASGIStaticFilesHandler\n"
+            "static_app = ASGIStaticFilesHandler(app)\n"
             "async def application(scope, receive, send):\n"
-            "    scope['headers'].append((b'x-ichat-entry', b'secondary'))\n"
-            "    await app(scope, receive, send)\n", encoding="utf8")
-        server = subprocess.Popen([sys.executable, "manage.py", "runserver", address, "--noreload"], env=env,
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        alt = subprocess.Popen([sys.executable, "manage.py", "runserver", secondary, "--noreload"],
-                               env=dict(env, DJANGO_SETTINGS_MODULE="secondary_settings"),
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            f"    if dict(scope['headers']).get(b'host') == b'{secondary}':\n"
+            "        scope['headers'].append((b'x-ichat-entry', b'secondary'))\n"
+            "    await static_app(scope, receive, send)\n", encoding="utf8")
+        server = subprocess.Popen([
+            sys.executable, "-m", "daphne",
+            "-e", f"tcp:port={port}:interface=127.0.0.1",
+            "-e", f"tcp:port={secondary.split(':')[1]}:interface=127.0.0.1",
+            "dual_entry:application",
+        ], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             for _ in range(100):
                 with socket.socket() as sock:
@@ -288,8 +350,6 @@ def main():
                 asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
             exercise("http://" + address, password, "http://" + secondary)
         finally:
-            alt.terminate()
-            alt.wait(timeout=10)
             server.terminate()
             server.wait(timeout=10)
             time.sleep(.3)

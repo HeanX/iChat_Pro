@@ -26,6 +26,11 @@
   let manual = false;
   let since = 0;
   let retries = 0;
+  let transientFailures = 0;
+  function transientSyncError(error) {
+    return ['TypeError', 'AbortError', 'TimeoutError', 'NetworkError'].includes(error.name) ||
+      error.status === 408 || error.status === 429 || error.status >= 500;
+  }
   let serving = false;
   let releaseEnrollment;
 
@@ -313,6 +318,7 @@
         return;
       }
       const result = await client.progressOnline();
+      transientFailures = 0;
       retries = 0;
       if (result === 'unlocked') return finish();
       if (result === 'delivered') {
@@ -330,6 +336,17 @@
       if (error.code === 'vault_operation_in_progress') { delay = 750; return; }
       if (client.onlinePairing) await client.cancelPairing().catch(() => {});
       serving = false;
+      // Re-enter through connect() to check for a committed registration
+      // or expired approval. Network outages never opt a user into manual mode.
+      if (transientSyncError(error)) {
+        delay = error.status === 429 ? 30000 : Math.min(15000, 1000 * 2 ** Math.min(transientFailures++, 4));
+        if (receive) releaseEnrollment?.();
+        return;
+      }
+      if (receive && ['online_provider_stalled', 'pairing_cancelled', 'pairing_expired'].includes(error.code)) {
+        delay = 500;
+        return;
+      }
       delay = 3000;
       if (receive && ++retries >= 3) {
         manual = true;
@@ -1020,7 +1037,10 @@
   };
 
   if (online) {
-    window.addEventListener('online', () => wake());
+    window.addEventListener('online', () => {
+      transientFailures = 0;
+      wake();
+    });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
   }
   startConnection().then(() => {

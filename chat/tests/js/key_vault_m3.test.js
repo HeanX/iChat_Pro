@@ -527,6 +527,34 @@ test('binding requires the provider code before delivery, including leading zero
   }
 });
 
+test('only an accepted, stalled online exchange restarts, and a new provider can finish', async t => {
+  const { server, old } = await readyServer();
+  const fresh = server.client('fresh');
+  await fresh.connect();
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const sid = await fresh.startPairing(true);
+  assert.equal(await fresh.progressOnline(), 'waiting_for_peer');
+  now += 15000;
+  assert.equal(await fresh.progressOnline(), 'waiting_for_peer');
+  await old.acceptPairing(sid, true);
+  assert.equal(await fresh.progressOnline(), 'waiting_for_peer');
+  now += 7999;
+  assert.equal(await fresh.progressOnline(), 'waiting_for_peer');
+  now += 1;
+  await assert.rejects(fresh.progressOnline(), { code: 'online_provider_stalled' });
+  await fresh.cancelPairing();
+  assert.equal(server.pairing.get(sid).status, 'cancelled');
+  const next = await fresh.startPairing(true);
+  await old.cancelPairing();
+  await old.acceptPairing(next, true);
+  for (let i = 0; i < 6; i++) {
+    if (old.onlinePairing) await old.progressOnline();
+    if (fresh.onlinePairing) await fresh.progressOnline();
+  }
+  assert.equal(fresh.state, 'unlocked');
+});
+
 test('online enrollment discovers only automatic offers and cannot silently approve manual pairing', async () => {
   const { server, old } = await readyServer();
   const fresh = server.client('fresh');

@@ -189,6 +189,8 @@ async function assertLandscapeResponsive(width, height, theme) {
       sidebarBg: sidebarStyle.backgroundColor,
       rightBg: rightStyle.backgroundColor,
       headerBg: headerStyle.backgroundColor,
+      headerGradient: headerStyle.backgroundImage,
+      headerBlur: headerStyle.backdropFilter,
       composerBg: composerStyle.backgroundColor,
       detailsCardBg: detailsCardStyle.backgroundColor,
       detailsNameWeight: getComputedStyle(detailsName).fontWeight,
@@ -201,10 +203,12 @@ async function assertLandscapeResponsive(width, height, theme) {
   });
   assert.equal(m.overflowX, false, `no horizontal overflow at ${width}x${height} ${theme}`);
   if (width < 768) {
-    // Portrait isolation: landscape dark slate colors must NOT bleed into <= 767px
+    // Portrait now uses the mobile Liquid Glass palette. Its header must
+    // retain both gradient stops and blur even though the panel matches desktop.
     if (theme === 'dark') {
-      assert.equal(m.rightBg, 'rgb(16, 18, 20)', 'portrait dark right panel stays isolated');
-      assert.equal(m.headerBg, 'rgba(33, 33, 33, 0.78)', 'portrait dark liquid glass chat header stays isolated from landscape slate');
+      assert.equal(m.rightBg, 'rgb(23, 33, 43)', 'portrait uses the dark mobile card surface');
+      assert.match(m.headerGradient, /^linear-gradient\(.*rgba\(30, 43, 56, 0\.78\).*rgba\(23, 33, 43, 0\.66\)/);
+      assert.match(m.headerBlur, /blur\(18px\)/);
     }
     return;
   }

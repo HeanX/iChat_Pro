@@ -164,6 +164,10 @@ if [[ ${#HOST_HEADER[@]} -gt 0 ]]; then
     fi
     if [[ "$BASE_URL" == https://* ]]; then
         SITE_ORIGIN="https://${HOST_NAME}${PORT_PART}"
+        # Match the browser authority so Nginx selects the 8443 login entry.
+        if [[ "$PORT_PART" == ":8443" ]]; then
+            HOST_HEADER=(-H "Host: ${HOST_NAME}${PORT_PART}")
+        fi
     else
         SITE_ORIGIN="http://${HOST_NAME}${PORT_PART}"
     fi

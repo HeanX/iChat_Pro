@@ -189,6 +189,13 @@ def exercise(url, password, secondary_url):
                 route.abort("internetdisconnected")
 
             qr.route("**/api/keys/pairing/start/", unavailable, times=3)
+            registrations = []
+
+            def lose_registration_reply(route):
+                registrations.append(route.fetch().status)
+                route.abort("connectionclosed")
+
+            qr.route("**/api/keys/devices/", lose_registration_reply, times=1)
             with fallback.expect_response("**/api/keys/pairing/*/key/", timeout=45000) as accepted:
                 fallback.click("#qr-confirm-submit")
             assert accepted.value.ok and len(failures) == 3
@@ -198,7 +205,8 @@ def exercise(url, password, secondary_url):
             fallback.wait_for_function("!!window.iChatKeyVault?.current()")
             started = time.monotonic()
             qr.wait_for_function("!!window.iChatKeyVault?.current() && !!conversationsById[1]", timeout=28000)
-            print(f"Automatic recovery after provider reload OK ({time.monotonic() - started:.1f}s)")
+            assert registrations == [201]
+            print(f"Automatic recovery after provider reload and lost registration reply OK ({time.monotonic() - started:.1f}s)")
         else:
             fallback.click("#qr-confirm-submit")
             fallback.wait_for_url(url + "/", wait_until="domcontentloaded")

@@ -1286,6 +1286,9 @@
               sid: pair.sid, vmk_storage_mode: device.vmk_storage_mode, device_id: device.device_id, sealed,
               vmk_epoch: delivery.vmk_epoch, ssk_version: delivery.ssk_version, ssk_signature: delivery.ssk_signature
             } });
+            // Registration now owns recovery via pending_registration. A lost
+            // response must not block reconnect on a redundant pairing cancel.
+            if (pair.online) this.#forgetPairing();
             const result = await this.#register(device, delivery.unlock_token, delivery);
             requireValue(sameDevice(result.device, device));
           }

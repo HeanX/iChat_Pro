@@ -178,3 +178,30 @@ class QRLoginTests(TestCase):
                     make_qr.call_args.args[0],
                     public_origin + reverse('qr-login-confirm', args=[response.json()['token']]),
                 )
+
+    @override_settings(
+        ALLOWED_HOSTS=['testserver', 'demo.example'],
+        CSRF_TRUSTED_ORIGINS=['https://demo.example:8443'],
+        SECURE_PROXY_SSL_HEADER=('HTTP_X_FORWARDED_PROTO', 'https'),
+    )
+    def test_secondary_login_qr_opens_primary_but_signs_in_secondary_only(self):
+        headers = {'host': 'demo.example', 'x-forwarded-proto': 'https',
+                   'origin': 'https://demo.example', 'x-ichat-entry': 'secondary'}
+        with patch('accounts.qr_login.qrcode.make', wraps=qrcode.make) as make_qr:
+            challenge = self.post(self.desktop, self.start_url, headers=headers).json()
+        path = reverse('qr-login-confirm', args=[challenge['token']])
+        self.assertEqual(make_qr.call_args.args[0], 'https://demo.example:8443' + path)
+        phone, confirmation = self.signed_in_phone(path)
+        self.assertContains(confirmation, challenge['code'])
+        self.assertEqual(self.post(phone, path).status_code, 200)
+        result = self.post(self.desktop, self.status_url, {'token': challenge['token']}, headers=headers)
+        self.assertEqual(result.json()['status'], 'authenticated')
+        self.assertEqual(self.desktop.get(reverse('api-profile-me'), headers=headers).status_code, 200)
+        self.assertEqual(self.desktop.get(reverse('api-profile-me')).status_code, 401)
+
+    @override_settings(CSRF_TRUSTED_ORIGINS=[])
+    def test_secondary_entry_does_not_assume_unconfigured_port(self):
+        with patch('accounts.qr_login.qrcode.make', wraps=qrcode.make) as make_qr:
+            result = self.post(self.desktop, self.start_url, headers={'x-ichat-entry': 'secondary'})
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(urlsplit(make_qr.call_args.args[0]).netloc, 'testserver')

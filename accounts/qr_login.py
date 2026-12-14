@@ -40,6 +40,14 @@ def _comparison_code(token):
 def _scan_url(request, token):
     path = reverse('qr-login-confirm', args=[token])
     url = request.build_absolute_uri(path)
+    # Both HTTPS listeners share the challenge store. The installed Android
+    # scanner validates the exact primary origin before opening confirmation.
+    # Only the confirmation link changes, polling stays on the issuing entry.
+    internal = urlsplit(url)
+    if getattr(request, 'secondary_entry', False) and internal.scheme == 'https':
+        primary = f'https://{internal.hostname}:8443'
+        if primary in settings.CSRF_TRUSTED_ORIGINS:
+            return f'{primary}{path}'
     # The deployed proxy can forward Host without its external port.
     # Django also accepts HTTPS POSTs with a trusted Referer and no Origin.
     visible_url = request.headers.get('Origin') or request.headers.get('Referer', '')
@@ -49,7 +57,6 @@ def _scan_url(request, token):
         return url
     origin = f'{external.scheme}://{external.netloc}'
     if origin in settings.CSRF_TRUSTED_ORIGINS:
-        internal = urlsplit(url)
         if external.scheme == internal.scheme and external.hostname == internal.hostname:
             return f'{origin}{path}'
     return url

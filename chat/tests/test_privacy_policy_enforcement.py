@@ -420,7 +420,7 @@ class ProfilePrivacyResponseTests(TestCase):
 
     def test_unknown_visibility_value_fails_closed(self):
         UserPrivacySettings.objects.filter(user=self.bob).update(
-            bio_visibility='definitely-not-a-choice',
+            bio_visibility='unknown-policy',
         )
         payload = self._conversation_payload_for_alice()
         self.assertEqual(payload['peer_bio'], '')

@@ -4,7 +4,7 @@ qrcode==8.2
 channels[daphne]==4.3.2
 channels-redis==4.3.0
 asgiref==3.13.0
-sqlparse==0.5.5
+sqlparse==0.6.1
 tzdata==2026.2
 cryptography==51.0.1
 psycopg[binary]==3.3.10

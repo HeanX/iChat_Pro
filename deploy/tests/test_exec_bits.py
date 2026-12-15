@@ -1,11 +1,9 @@
 """Committed file modes for the scripts the runbook executes directly.
 
-Review finding OPS-04: ``deploy/monitor.sh`` and
-``deploy/staging/check_isolation.sh`` were committed as ``100644`` while
-runbook §3b installs monitor.sh in root's crontab and §3c runs
-check_isolation.sh directly. A cron line with no interpreter relies on the
-file's executable bit, so the monitor never started on Linux and the failure
-was invisible (cron only mails stderr).
+OPS-04 originally identified two scripts shipped without executable bits.
+Keep both runnable from a checkout. Section 3b explicitly sets mode 0755
+on the root-owned copy used by systemd. Section 3c runs the isolation
+check directly from the checkout.
 
 The assertions read the *git index* (``git ls-files -s``) — the mode that the
 next commit will publish — rather than the working tree. On Windows NTFS does
@@ -26,8 +24,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # Scripts the documentation tells an operator to run directly. Anything that
-# appears as a bare path in a cron line or a `sudo deploy/...` command belongs
-# here: without the executable bit it fails with EACCES on a POSIX host.
+# appears as a bare path in a systemd unit, an `install -m 0755` line, or a
+# `sudo deploy/...` command belongs here: without the executable bit it fails
+# with EACCES on a POSIX host.
 DIRECTLY_EXECUTED = (
     "deploy/monitor.sh",
     "deploy/staging/check_isolation.sh",
@@ -99,12 +98,8 @@ class ExecutableBitTests(unittest.TestCase):
         )
 
     def test_monitor_sh_specifically_is_executable(self):
-        """The cron entry runs it with no interpreter, so this one is critical."""
-        self.assertEqual(
-            self.modes.get("deploy/monitor.sh"),
-            "100755",
-            msg="root's crontab runs deploy/monitor.sh directly (runbook 3b)",
-        )
+        """Preserve direct execution from a checkout independently of install -m."""
+        self.assertEqual(self.modes.get("deploy/monitor.sh"), "100755")
 
     def test_check_isolation_sh_specifically_is_executable(self):
         self.assertEqual(
@@ -115,22 +110,46 @@ class ExecutableBitTests(unittest.TestCase):
 
 
 class RunbookInvocationTests(unittest.TestCase):
-    """The documented invocation must match how the script is shipped.
-
-    The mode only matters because the runbook omits the interpreter. Pinning
-    both keeps them from drifting apart again: if someone later changes the
-    cron line to `bash monitor.sh`, the executable bit stops being load-bearing
-    and the reviewer should be told.
-    """
+    """Pin the installed monitor path and the isolation script invocation."""
 
     RUNBOOK = REPO_ROOT / "deploy" / "runbook.md"
 
-    def test_runbook_cron_line_uses_the_script_directly(self):
+    def test_runbook_installs_monitor_sh_root_owned_0755(self):
         text = self.RUNBOOK.read_text(encoding="utf-8")
         self.assertIn(
+            "install -o root -g root -m 0755 deploy/monitor.sh "
+            "/usr/local/libexec/ichat-monitor/",
+            text,
+            msg=(
+                "runbook §3b must show the exact install line that places "
+                "monitor.sh root-owned and executable under the systemd "
+                "path /usr/local/libexec/ichat-monitor/"
+            ),
+        )
+        self.assertIn(
+            "install -d -o root -g root -m 0755 /usr/local/libexec/ichat-monitor",
+            text,
+            msg="the §3b install directory must be root-owned 0755",
+        )
+
+    def test_runbook_enables_monitor_systemd_timer(self):
+        text = self.RUNBOOK.read_text(encoding="utf-8")
+        self.assertIn(
+            "systemctl enable --now ichat-monitor.timer",
+            text,
+            msg="runbook §3b must enable the monitor via the systemd timer",
+        )
+
+    def test_runbook_has_no_root_cron_line_for_monitor(self):
+        text = self.RUNBOOK.read_text(encoding="utf-8")
+        self.assertNotIn(
             "*/5 * * * * /opt/ichat/repo/deploy/monitor.sh",
             text,
-            msg="runbook §3b must show the exact cron line that is relied on",
+            msg=(
+                "the monitor moved from root's crontab to the "
+                "ichat-monitor.timer systemd unit; the obsolete cron line "
+                "must not reappear in runbook §3b"
+            ),
         )
 
     def test_runbook_isolation_check_is_a_direct_path(self):

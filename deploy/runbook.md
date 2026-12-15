@@ -99,6 +99,10 @@ install -o root -g root -m 0644 deploy/systemd/ichat-monitor.{service,timer} /et
 
 管理员单独创建 `/etc/ichat-monitor.env`，属主 root，权限 0600。按 `monitor.sh` 的 `ENV_FILE_KEYS` 白名单提供 `DATABASE_URL` 或 `ICHAT_DB_URL`、`REDIS_URL`、`DJANGO_ALLOWED_HOSTS`、`ICHAT_BASE_URL` 和必要的阈值。脚本只解析文本，进程环境优先。使用系统 Python 及与主机匹配的 PostgreSQL 数据路径和 Redis 客户端。先确认单元中的路径与主机一致。
 
+配置支持常见的 systemd `EnvironmentFile` 写法，包括 `KEY=1`、`KEY="1"`、`KEY='1'` 和 `KEY=1  # 说明`。脚本移除外层引号，只把引号外且前有空白的 `#` 作为行尾注释。服务不会把整个配置文件导入环境。
+
+root 的 peer 认证通常无法映射到应用数据库角色。解析器只通过 stdin 接收数据库 URL，密码经 `PGPASSWORD` 传给 libpq，避免在命令行参数中暴露。缺少连接参数或认证失败时报告 `CHECK FAILED: pg-conn` 并以退出码 1 结束。
+
 先执行 `systemctl daemon-reload` 和 `systemctl start ichat-monitor.service`，检查 `journalctl -u ichat-monitor.service`。数据库认证、证书读取或日志查询失败均应返回非零。计数保存在 `/var/lib/ichat-monitor`。证书检查只读取已安装证书的有效期。
 
 未配置 webhook 时只记录本地日志。获准测试投递后，在独立配置中加入 `ICHAT_ALERT_WEBHOOK` 和临时的 `ICHAT_ALERT_TEST=1`，再次启动服务，核对接收端。移除测试开关后再启用 `systemctl enable --now ichat-monitor.timer`。投递失败时下一轮重试。

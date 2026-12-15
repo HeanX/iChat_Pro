@@ -10530,6 +10530,16 @@ input:checked + .slider:before {
     pointer-events: none;
   }
 
+  /* A wrapping key notice can exceed the floating composer's 92px inset. */
+  .chat-footer:has(> .key-sync-notice:not([hidden])) {
+    position: relative !important;
+  }
+
+  #message-history-container:has(~ .chat-footer > .key-sync-notice:not([hidden])) {
+    padding-bottom: 0 !important;
+  }
+
+  .chat-footer > .key-sync-notice,
   #chat-input-normal-wrapper,
   #chat-input-select-mode-banner,
   #ai-input-wrapper {

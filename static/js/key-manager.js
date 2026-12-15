@@ -23,16 +23,24 @@
     return keyVersion ? `${userId}:v${keyVersion}` : String(userId);
   }
 
-  // T21: the pending backup carries the PRIVATE KEY JWK. On desktop builds
-  // (Electron) it is encrypted with the OS-level safeStorage bridge before
-  // it ever touches storage; the web fallback keeps the tab-scoped
-  // sessionStorage behaviour and warns loudly (M4 replaces it entirely).
+  // Pending compatibility backups must use native protection on both shells.
+  function androidHost() {
+    return window.iChatKeyVault?.isAndroidHost?.() || window.Capacitor?.getPlatform?.() === 'android' ||
+      !!window.iChatVmkKeystore ||
+      !!window.iChatAndroidKeyStore || /\biChatAndroid\/1\b/.test(window.navigator?.userAgent || '');
+  }
   function desktopSecureStorage() {
     return window.iChatDesktop && window.iChatDesktop.secureStorage ? window.iChatDesktop.secureStorage : null;
   }
 
-  async function rememberPendingBackup(record) {
+  async function preparePendingBackup(record, { migrating = false } = {}) {
     if (!record || !record.private_key) return;
+    const uid = currentUserId();
+    if (String(record.user_id) !== String(uid)) throw new Error('Backup account mismatch');
+    if (androidHost()) {
+      const sealed = await window.iChatKeyVault.sealPendingBackup(uid, record);
+      return 'android:v1:' + JSON.stringify(sealed);
+    }
     const serialized = JSON.stringify(record);
     const bridge = desktopSecureStorage();
     const isDesktop = !!window.iChatDesktop; // T21: desktop builds NEVER write plaintext keys
@@ -40,26 +48,51 @@
       const cipher = await bridge.encrypt(serialized);
       // Keyed by the CURRENT account (T21 P2 fix): importing another user's
       // backup can never be exported as this user's key.
-      sessionStorage.setItem(pendingBackupKey(currentUserId()), 'enc:' + cipher);
-      return;
+      return 'enc:' + cipher;
     }
     if (isDesktop) {
+      // Migration is replacing the only existing copy, not a stale identity.
+      if (migrating) throw new Error('System encryption unavailable. Retry backup migration later.');
       // OS encryption unavailable on a desktop build: do NOT persist the
       // private key AND invalidate any stale pending backup - otherwise a
       // later export would return the WRONG identity after recovery.
-      sessionStorage.removeItem(pendingBackupKey(currentUserId()));
       console.warn('[KeyManager] safeStorage unavailable - pending key backup NOT persisted (desktop build).');
-      return;
+      return null;
     }
     // Web fallback: tab-scoped session storage (cleared when the tab closes);
     // documented limitation, replaced by the M4 KeyStore contract.
-    sessionStorage.setItem(pendingBackupKey(currentUserId()), serialized);
     console.warn('[KeyManager] Pending key backup stored WITHOUT encryption (web mode).');
+    return serialized;
+  }
+
+  // Native protection and session storage must succeed before replacing any
+  // existing identity. Restore the previous pending item if IndexedDB aborts.
+  async function saveIdentityWithBackup(record, privateKey, versions = [], options = {}) {
+    const uid = record.user_id;
+    const key = pendingBackupKey(uid);
+    const prepared = await preparePendingBackup(record, options);
+    const previous = sessionStorage.getItem(key);
+    const set = value => value === null ? sessionStorage.removeItem(key) : sessionStorage.setItem(key, value);
+    set(prepared);
+    try {
+      if (options.registerInitial) {
+        const registered = await requestPublicKeyRegistration(record, true);
+        record.key_version = registered.key_version;
+        versions = [registered.key_version];
+      }
+      await savePrivateKey(uid, privateKey, versions);
+    } catch (error) {
+      if (sessionStorage.getItem(key) === prepared) set(previous);
+      throw error;
+    }
   }
 
   async function loadPendingBackup(userId) {
     const raw = sessionStorage.getItem(pendingBackupKey(userId));
     if (!raw) return null;
+    if (raw.startsWith('android:v1:')) {
+      return window.iChatKeyVault.openPendingBackup(userId, JSON.parse(raw.slice('android:v1:'.length)));
+    }
     if (raw.startsWith('enc:')) {
       const bridge = desktopSecureStorage();
       if (!bridge) return null; // encrypted blob without the bridge cannot be read
@@ -67,15 +100,19 @@
         const plain = await bridge.decrypt(raw.slice(4));
         return JSON.parse(plain);
       } catch (error) {
-        console.warn('Ignoring undecryptable pending key backup.', error);
+        console.warn('Ignoring undecryptable pending key backup.');
         return null;
       }
     }
-    try {
-      return JSON.parse(raw); // legacy plaintext (tab-scoped)
-    } catch (error) {
-      return null;
+    let legacy;
+    try { legacy = JSON.parse(raw); } catch { return null; }
+    if (String(legacy?.user_id) !== String(userId)) return null;
+    if (legacy?.private_key && (androidHost() || window.iChatDesktop)) {
+      const prepared = await preparePendingBackup(legacy, { migrating: true });
+      if (sessionStorage.getItem(pendingBackupKey(userId)) !== raw) throw new Error('Backup changed. Retry migration.');
+      sessionStorage.setItem(pendingBackupKey(userId), prepared);
     }
+    return legacy;
   }
 
   function idbRequest(request) {
@@ -277,7 +314,6 @@
     const publicKey = await window.crypto.subtle.exportKey('jwk', keyPair.publicKey);
     const privateKeyJwk = await window.crypto.subtle.exportKey('jwk', keyPair.privateKey);
     const publicKeySpki = await window.crypto.subtle.exportKey('spki', keyPair.publicKey);
-    await savePrivateKey(userId, await importPrivateKey(privateKeyJwk, false));
     const backupRecord = {
       format_version: 1,
       user_id: String(userId),
@@ -288,7 +324,7 @@
       key_fingerprint: await fingerprint(publicKeySpki),
       saved_at: new Date().toISOString()
     };
-    await rememberPendingBackup(backupRecord);
+    await saveIdentityWithBackup(backupRecord, await importPrivateKey(privateKeyJwk, false));
     const record = { ...backupRecord };
     delete record.private_key;
     return record;
@@ -301,7 +337,7 @@
       const record = JSON.parse(raw);
       return record.user_id === String(userId) ? record : null;
     } catch (error) {
-      console.warn('Ignoring invalid local E2EE key record.', error);
+      console.warn('Ignoring invalid local E2EE key record.');
       return null;
     }
   }
@@ -317,8 +353,7 @@
   async function migrateLegacyPrivateKey(record) {
     if (!record || !record.private_key) return record;
     const privateKey = await importPrivateKey(record.private_key, false);
-    await savePrivateKey(record.user_id, privateKey);
-    await rememberPendingBackup(record);
+    await saveIdentityWithBackup(record, privateKey, [], { migrating: true });
     delete record.private_key;
     saveRecord(record);
     return record;
@@ -510,7 +545,12 @@
     if (window.iChatKeyVault?.managed(userId)) throw new Error('Unlock the key vault before importing a backup.');
     if (!matches.length) {
       if (history.keys.length) throw new Error('This backup does not match a registered key for this account.');
-      matches = [await requestPublicKeyRegistration(record, true)];
+      // A version from another installation is not this server's assignment.
+      delete record.key_version;
+      await saveIdentityWithBackup(record, privateKey, [], { registerInitial: true });
+      delete record.private_key;
+      saveRecord(record);
+      return record;
     }
     const restoredKey = matches.find(key => key.is_active) ||
       matches.reduce((latest, key) => key.key_version > latest.key_version ? key : latest);
@@ -519,10 +559,12 @@
     const preserveCurrent = !restoredKey.is_active && current && current.key_version
       && current.identity_public_key !== record.identity_public_key
       && await loadPrivateKey(userId, current.key_version);
-    await savePrivateKey(userId, privateKey, matches.map(key => key.key_version), !preserveCurrent);
-    if (preserveCurrent) return current;
-
-    await rememberPendingBackup(record);
+    const versions = matches.map(key => key.key_version);
+    if (preserveCurrent) {
+      await savePrivateKey(userId, privateKey, versions, false);
+      return current;
+    }
+    await saveIdentityWithBackup(record, privateKey, versions);
     delete record.private_key;
     saveRecord(record);
     return record;

@@ -136,6 +136,164 @@ function resetFixture(entries, version = 2) {
   return db;
 }
 
+test('Android migrates a pending backup to native protection and preserves one-time export', async () => {
+  resetFixture([]);
+  const { record, server } = await identity(3);
+  const name = 'ichat_identity_key_pending_backup:' + uid;
+  sessionStorage.setItem(name, JSON.stringify(record));
+  let wrapped;
+  window.iChatAndroidKeyStore = {
+    async encrypt(id, aad, value) {
+      assert.equal(id, uid);
+      assert.equal(C.from64(value).length, 32);
+      wrapped = { aad, value };
+      return 'opaque';
+    },
+    async decrypt(id, aad, value) {
+      assert.equal(id, uid);
+      assert.equal(value, 'opaque');
+      assert.equal(aad, wrapped.aad);
+      return wrapped.value;
+    }
+  };
+  try {
+    await KM.migrateCompatibility(uid, [server]);
+    const raw = sessionStorage.getItem(name);
+    assert.ok(raw.startsWith('android:v1:'));
+    assert.ok(!raw.includes(record.private_key.d) && !raw.includes(wrapped.value));
+    const result = await KM.migrateCompatibility(uid, [server]);
+    assert.equal(result.roaming[3].key_fingerprint, record.key_fingerprint);
+    let clicked = false;
+    document.createElement = () => ({ click() { clicked = true; } });
+    await KM.exportBackup();
+    assert.ok(clicked);
+    assert.equal(sessionStorage.getItem(name), null);
+  } finally {
+    delete document.createElement;
+    delete window.iChatAndroidKeyStore;
+  }
+});
+
+test('Windows preserves the only pending backup across failed preview and export, then retries', async () => {
+  resetFixture([]);
+  const { record, server } = await identity(3);
+  server.is_active = true;
+  const name = 'ichat_identity_key_pending_backup:' + uid;
+  const original = JSON.stringify(record);
+  sessionStorage.setItem(name, original);
+  let available = false;
+  const protectedRecords = new Map();
+  window.iChatDesktop = { secureStorage: {
+    isAvailable: async () => available,
+    async encrypt(value) { protectedRecords.set('opaque', value); return 'opaque'; },
+    async decrypt(value) { return protectedRecords.get(value); }
+  } };
+  try {
+    await assert.rejects(KM.migrateCompatibility(uid, [server], { preview: true }), /Retry backup migration/);
+    assert.ok(sessionStorage.getItem(name) === original);
+    await assert.rejects(KM.exportBackup(), /Retry backup migration/);
+    assert.ok(sessionStorage.getItem(name) === original);
+    available = true;
+    const preview = await KM.migrateCompatibility(uid, [server], { preview: true });
+    assert.equal(preview.path, 'a');
+    assert.equal(sessionStorage.getItem(name), 'enc:opaque');
+    const result = await KM.migrateCompatibility(uid, [server]);
+    assert.equal(result.roaming[3].key_fingerprint, record.key_fingerprint);
+    document.createElement = () => ({ click() {} });
+    await KM.exportBackup();
+    assert.equal(sessionStorage.getItem(name), null);
+  } finally {
+    delete document.createElement;
+    delete window.iChatDesktop;
+  }
+});
+
+test('first import protects the backup before registration and rolls back if registration fails', async () => {
+  const { record, server } = await identity(3);
+  const db = resetFixture([]);
+  const slot = 'ichat_identity_key_pending_backup:42';
+  const previousFetch = global.fetch;
+  const file = { text: async () => JSON.stringify(record) };
+  let posts = 0, wraps = 0;
+  global.fetch = async (path, options) => {
+    if (path === '/api/keys/fingerprints/') return { ok: true, json: async () => ({ user_id: 42, keys: [] }) };
+    assert.equal(options.method, 'POST');
+    assert.ok(sessionStorage.getItem(slot).startsWith('android:v1:'));
+    if (++posts === 1) return { status: 409, ok: false };
+    return { ok: true, json: async () => ({ key: { ...server, key_version: 1 } }) };
+  };
+  window.Capacitor = { getPlatform: () => 'android' };
+  try {
+    await assert.rejects(KM.importBackup(file), { code: 'android_keystore_unavailable' });
+    assert.equal(posts, 0);
+    window.iChatAndroidKeyStore = { async encrypt() { wraps++; return 'opaque'; }, decrypt() {} };
+    await assert.rejects(KM.importBackup(file), /already has/);
+    assert.equal(sessionStorage.getItem(slot), null);
+    assert.ok(!db.data.has(uid));
+    assert.equal((await KM.importBackup(file)).key_version, 1);
+    assert.ok(db.data.has(uid + ':v1') && !db.data.has(uid + ':v3'));
+    assert.equal(posts, 2);
+    assert.equal(wraps, 2);
+  } finally {
+    global.fetch = previousFetch;
+    delete window.Capacitor;
+    delete window.iChatAndroidKeyStore;
+  }
+});
+
+test('Android failed import and rotation preserve the prior public record, backup and key slots', async () => {
+  const [old, next] = await Promise.all([identity(2), identity(3)]);
+  next.server.is_active = true;
+  const db = resetFixture([[uid, old.key], [uid + ':v2', old.key]]);
+  const { private_key, ...publicRecord } = old.record;
+  localStorage.setItem('ichat_identity_key:42', JSON.stringify(publicRecord));
+  const slot = 'ichat_identity_key_pending_backup:42';
+  sessionStorage.setItem(slot, 'existing');
+  const previousFetch = global.fetch;
+  global.fetch = async () => ({ ok: true, json: async () => ({ user_id: 42, keys: [next.server] }) });
+  window.Capacitor = { getPlatform: () => 'android' };
+  try {
+    await assert.rejects(KM.importBackup({ text: async () => JSON.stringify(next.record) }),
+      { code: 'android_keystore_unavailable' });
+    await assert.rejects(KM.resetIdentityKey(), { code: 'android_keystore_unavailable' });
+    assert.equal(KM.loadCurrentRecord().key_version, 2);
+    assert.equal(sessionStorage.getItem(slot), 'existing');
+    await sameKey(db.data.get(uid), old.key);
+    await sameKey(db.data.get(uid + ':v2'), old.key);
+    assert.ok(!db.data.has(uid + ':v3') && !db.data.has('u:42:legacy:v3'));
+  } finally {
+    global.fetch = previousFetch;
+    delete window.Capacitor;
+  }
+});
+
+test('Android without an available bridge does not fall back to web backup storage', async () => {
+  const db = resetFixture([]);
+  const { record, server } = await identity(3);
+  localStorage.setItem('ichat_identity_key:42', JSON.stringify(record));
+  window.Capacitor = { getPlatform: () => 'android' };
+  try {
+    await assert.rejects(KM.migrateCompatibility(uid, [server]), { code: 'android_keystore_unavailable' });
+    assert.ok(!db.data.has(uid));
+    assert.equal(sessionStorage.getItem('ichat_identity_key_pending_backup:42'), null);
+  } finally {
+    delete window.Capacitor;
+  }
+});
+
+test('Android never writes a plaintext pending backup when its native bridge fails', async () => {
+  resetFixture([]);
+  const { record, server } = await identity(3);
+  localStorage.setItem('ichat_identity_key:42', JSON.stringify(record));
+  window.iChatAndroidKeyStore = { encrypt: async () => { throw Error('native unavailable'); }, decrypt() {} };
+  try {
+    await assert.rejects(KM.migrateCompatibility(uid, [server]), /native unavailable/);
+    assert.equal(sessionStorage.getItem('ichat_identity_key_pending_backup:42'), null);
+  } finally {
+    delete window.iChatAndroidKeyStore;
+  }
+});
+
 test('Path B upgrades all old version slots and unknown unversioned main via opaque structured clones', async () => {
   const [main, first, second, other] = await Promise.all([identity(0), identity(1), identity(8), identity(3)]);
   const db = resetFixture([

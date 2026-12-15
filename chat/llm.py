@@ -6,7 +6,8 @@ import socket
 import urllib.request
 import urllib.error
 from socket import getaddrinfo as _resolve_host
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import urlencode, urlparse, urlunparse
+from http.client import HTTPException
 from concurrent.futures import ThreadPoolExecutor
 
 logger = logging.getLogger(__name__)
@@ -93,6 +94,62 @@ def is_anthropic_messages_endpoint(endpoint: str) -> bool:
     host = parsed.netloc.lower()
     path = parsed.path.rstrip("/")
     return "anthropic.com" in host or path.endswith("/v1/messages")
+
+
+class _NoModelRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def list_provider_models(endpoint, api_key):
+    """Read a validated provider's catalog without forwarding credentials on redirects."""
+    parsed = urlparse(endpoint)
+    path = parsed.path.rstrip("/")
+    anthropic = is_anthropic_messages_endpoint(endpoint)
+    for suffix in ("/chat/completions", "/messages", "/models"):
+        if path.endswith(suffix):
+            path = path[:-len(suffix)]
+            break
+    url = urlunparse(parsed._replace(path=(path or "/v1") + "/models"))
+    headers = {"Accept": "application/json"}
+    if anthropic:
+        headers.update({"x-api-key": api_key, "anthropic-version": "2023-06-01"})
+    else:
+        headers["Authorization"] = f"Bearer {api_key}"
+
+    opener = urllib.request.build_opener(_NoModelRedirects())
+    models = {}
+    cursor = None
+    for _ in range(10):
+        page_url = url if not cursor else url + "?" + urlencode({"after_id": cursor})
+        request = urllib.request.Request(page_url, headers=headers)
+        try:
+            with opener.open(request, timeout=6) as response:
+                raw = response.read(4_194_305)
+        except (HTTPException, OSError) as exc:
+            raise ValueError("Model catalog unavailable") from exc
+        if len(raw) > 4_194_304:
+            raise ValueError("Model catalog too large")
+        payload = json.loads(raw)
+        rows = payload.get("data") if isinstance(payload, dict) else None
+        if not isinstance(rows, list):
+            raise ValueError("Invalid model catalog")
+        for row in rows:
+            if not isinstance(row, dict) or not isinstance(row.get("id"), str):
+                continue
+            model_id = row["id"].strip()
+            name = row.get("display_name") or row.get("name")
+            if model_id and model_id not in models:
+                models[model_id] = {
+                    "id": model_id,
+                    "name": name.strip() if isinstance(name, str) and name.strip() else model_id,
+                }
+        if not anthropic or not payload.get("has_more"):
+            return list(models.values())
+        previous, cursor = cursor, payload.get("last_id")
+        if not isinstance(cursor, str) or not cursor or cursor == previous:
+            break
+    raise ValueError("Incomplete model catalog")
 
 
 def _content_to_text(content):

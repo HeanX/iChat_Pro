@@ -15,7 +15,14 @@ desktop/dist/win-unpacked/iChat Pro.exe)。本脚本不改 demo_stage 的任何
   不做会被系统代理拦下的 HTTP /json 发现。
 - 启动 Playwright 前为本进程放行回环 NO_PROXY;放行登录流程前,先核验
   页面 origin 就是本地 fixture,window.iChatDesktop 桥存在,并经桥做真实
-  safeStorage 加密→解密往返(测试串含中文与 emoji)。
+  safeStorage 加密→解密往返(测试串含中文与 emoji);畸形密文必须被拒绝
+  且探针明文不得落入渲染进程 localStorage/sessionStorage。
+- #166/#187 增补:登录前在同一本地 fixture 登录页,用生产 API
+  (window.iChatKeyVault / iChatCrossSigning,从 fixture 静态目录注入)
+  对照 docs/phase4/e2ee-key-vault-vectors.json 精确核验恢复码与凭据派生
+  值(与 chat/tests/js/e2ee_vault_vectors.test.js 同一套断言,含非零
+  向量与拒绝损坏输入的负向用例);打包 Electron 的登录页与独立临时
+  Chromium 上下文的登录页各跑一遍,页面只回传布尔与原因,不回传材料。
 - 第二个浏览器仍是常规无头 Chromium,demo_stage 全部检查原样保留。
 - Electron 进程树与临时目录由上下文管理器在 finally 中清理,无 atexit、
   无模块级状态;临时目录删除在 Windows 文件锁下最多重试 5 秒,删不掉就
@@ -24,6 +31,7 @@ desktop/dist/win-unpacked/iChat Pro.exe)。本脚本不改 demo_stage 的任何
 运行:python scripts/windows_stage.py --check [--output 截图目录]
 """
 import argparse
+import json
 import os
 import secrets
 import shutil
@@ -48,6 +56,10 @@ OFFSCREEN_POSITION = "-3000,-3000"
 DEVTOOLS_TIMEOUT = 60.0
 TEMP_RM_TIMEOUT = 5.0
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost")
+# #166/#187:向量核验用同一份 fixtures 与同一组生产脚本(与
+# chat/tests/js/e2ee_vault_vectors.test.js 完全一致的三份生产模块)。
+E2EE_SCRIPTS = ("cross-signing.js", "authenticated-e2ee.js", "key-vault.js")
+VECTOR_FILE = _HERE.parent / "docs" / "phase4" / "e2ee-key-vault-vectors.json"
 
 
 def _fail(message):
@@ -118,7 +130,9 @@ def assert_electron_bridge(page):
     """核验现有 BrowserWindow 页面的桌面桥与真实 safeStorage 往返。
 
     window.iChatDesktop 必须存在,且经桥做一次真实 safeStorage
-    加密→解密往返(加密结果不得是明文,解密结果必须等于测试串)。
+    加密→解密往返(加密结果不得是明文,解密结果必须等于测试串);
+    畸形密文必须被拒绝(解密失败,或绝不能解出测试明文),且本探针的
+    明文不得出现在渲染进程 localStorage/sessionStorage 中。
     """
     from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
     try:
@@ -142,13 +156,93 @@ def assert_electron_bridge(page):
             return { ok: false, reason: '密文疑似明文' };
         }
         const plain = await s.decrypt(cipher);
-        return { ok: plain === test,
-                 reason: plain === test ? null : '解密结果与测试串不一致' };
+        if (plain !== test) {
+            return { ok: false, reason: '解密结果与测试串不一致' };
+        }
+        // 畸形密文必须明确报错。
+        const malformed = ['enc:!!!!',
+                           'enc:eyJub3QtcHJvdGVjdGVkLWRhdGEiOm51bGx9',
+                           'no-enc:' + cipher.slice(4)];
+        for (const bad of malformed) {
+            let threw = false;
+            try { await s.decrypt(bad); } catch (e) { threw = true; }
+            if (!threw) {
+                return { ok: false, reason: '畸形密文未被拒绝' };
+            }
+        }
+        // 只针对本探针:明文不得落入渲染进程 localStorage/sessionStorage。
+        const leaked = store => {
+            for (let i = 0; i < store.length; i++) {
+                const k = store.key(i);
+                if ((k && k.includes(test)) ||
+                    String(store.getItem(k) || '').includes(test)) return true;
+            }
+            return false;
+        };
+        if (leaked(window.localStorage) || leaked(window.sessionStorage)) {
+            return { ok: false, reason: '测试明文出现在渲染进程 localStorage/sessionStorage' };
+        }
+        return { ok: true, reason: null };
     }""", test)
     if not (isinstance(result, dict) and result.get("ok")):
         _fail("真实 safeStorage 往返核验失败: "
               + str((result or {}).get("reason") if isinstance(result, dict) else result))
     print("window.iChatDesktop 桥与真实 safeStorage 加密→解密往返 OK")
+
+
+# #166/#187:登录页生产 API 向量核验。断言与
+# chat/tests/js/e2ee_vault_vectors.test.js 的恢复码/凭据派生用例一致:
+# 全部向量(含非零用例)精确比对,损坏/截断的恢复码必须被拒绝。
+# 页面只回传布尔与原因文案,绝不回传任何密钥材料。
+# 核验函数与 VaultVectorTest 共用同一份 scripts/vault_vector_check.js
+# (async 箭头表达式,Playwright evaluate 直接可用)。
+VECTOR_CHECK_FILE = _HERE / "vault_vector_check.js"
+
+
+def _load_vector_check():
+    return VECTOR_CHECK_FILE.read_text(encoding="utf-8")
+
+
+def _load_vectors():
+    return json.loads(VECTOR_FILE.read_text(encoding="utf-8"))
+
+
+def _inject_e2ee_modules(page, url):
+    """登录页本不加载 E2EE 模块:从同一本地 fixture 的静态目录注入生产脚本。"""
+    from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+    for name in E2EE_SCRIPTS:
+        page.add_script_tag(url=f"{url}/static/js/{name}")
+    try:
+        page.wait_for_function(
+            "!!window.iChatKeyVault && !!window.iChatCrossSigning", timeout=15000)
+    except PlaywrightTimeoutError:
+        _fail("注入生产 E2EE 模块后未暴露 window.iChatKeyVault/iChatCrossSigning")
+
+
+def assert_e2ee_vectors(page, label, url):
+    """登录前在本地 fixture 登录页用生产 API 对照向量文件核验。"""
+    _inject_e2ee_modules(page, url)
+    result = page.evaluate(_load_vector_check(), _load_vectors())
+    if not (isinstance(result, dict) and result.get("ok")):
+        reason = (result or {}).get("reason") if isinstance(result, dict) else result
+        _fail(f"{label} 登录页生产 API 向量核验失败: {reason}")
+    print(f"{label} 登录页生产 API 恢复码、派生值、配对、签名及附件向量核验 OK(不回传材料)")
+
+
+def assert_chromium_vectors(pw, url):
+    """真实 Chromium 用独立临时上下文在同一本地 fixture 登录页(登录前)
+    跑同一套向量核验。"""
+    from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+    browser = pw.chromium.launch(headless=True)
+    try:
+        page = browser.new_context().new_page()
+        try:
+            page.goto(url + "/login/", wait_until="domcontentloaded", timeout=30000)
+        except PlaywrightTimeoutError:
+            _fail(f"真实 Chromium 未打开本地 fixture 登录页(实际 URL: {page.url})")
+        assert_e2ee_vectors(page, "真实 Chromium", url)
+    finally:
+        browser.close()
 
 
 @contextmanager
@@ -194,7 +288,10 @@ def electron_client(pw, url):
         except PlaywrightTimeoutError:
             _fail("Electron 未出现可用窗口页面")
         _assert_local_origin(page, url)
+        # #166/#187:登录前,同一本地 fixture 的两套登录页各跑一遍向量核验。
+        assert_e2ee_vectors(page, "打包 Electron", url)
         assert_electron_bridge(page)
+        assert_chromium_vectors(pw, url)
         yield page
     finally:
         if proc is not None:

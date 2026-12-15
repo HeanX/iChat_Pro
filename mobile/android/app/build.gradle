@@ -24,6 +24,50 @@ android {
     }
 }
 
+// #187: VaultVectorTest — androidTest-only generated assets.
+// Copies the exact same three production E2EE modules used by
+// scripts/windows_stage.py (E2EE_SCRIPTS), the shared vector check
+// scripts/vault_vector_check.js and docs/phase4/
+// e2ee-key-vault-vectors.json from the repo root into a build-generated
+// androidTest assets dir. Only the androidTest asset merge consumes this
+// directory; release APK assets are never modified.
+def repoRoot = file('../../..')
+def vaultVectorAssetsDir = new File(layout.buildDirectory.get().asFile, 'generated/vaultVectorAssets')
+def vaultVectorFiles = [
+        new File(repoRoot, 'static/js/cross-signing.js'),
+        new File(repoRoot, 'static/js/authenticated-e2ee.js'),
+        new File(repoRoot, 'static/js/key-vault.js'),
+        new File(repoRoot, 'scripts/vault_vector_check.js'),
+        new File(repoRoot, 'docs/phase4/e2ee-key-vault-vectors.json')
+]
+
+tasks.register('copyVaultVectorAssets', Sync) {
+    description 'Copies production E2EE JS modules and phase4 vectors into androidTest-only assets for VaultVectorTest (#187).'
+    doFirst {
+        vaultVectorFiles.each { src ->
+            if (!src.isFile()) {
+                throw new GradleException("VaultVectorTest asset missing: ${src}")
+            }
+        }
+    }
+    from vaultVectorFiles
+    into vaultVectorAssetsDir
+}
+
+// Wire every androidTest asset merge (debug and release variants of the
+// androidTest APK). The main (release) asset merge never runs this task.
+tasks.matching { it.name.endsWith('AndroidTestAssets') }.configureEach {
+    it.dependsOn tasks.named('copyVaultVectorAssets')
+}
+
+android {
+    sourceSets {
+        androidTest {
+            assets.srcDirs += vaultVectorAssetsDir
+        }
+    }
+}
+
 repositories {
     flatDir{
         dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'

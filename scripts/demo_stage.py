@@ -296,6 +296,51 @@ def verify_e2ee_details(wanqing, zhiyuan):
                 "两位用户对同一正文核到的消息编号不一致")
 
 
+# ── #184:Electron(first_client 非 None)在 --check 详情核验后的增补验收 ────
+
+def verify_electron_logged_in(wanqing, zhiyuan):
+    """登录态刷新后历史复现、去重收发,以及私聊/群聊通知预览开关往返核验。"""
+    for page in (wanqing, zhiyuan):
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_function("!!window.iChatKeyVault?.current()")
+        page.evaluate("selectChat(1)")
+        seen(page, SELF_SENT_BODY)
+        seen(page, RECEIVED_BODY)
+    print("Electron: 登录态刷新后密钥库与最后两条消息复现 OK")
+    bodies = ("刷新后核验·晚晴新消息", "刷新后核验·志远新消息")
+    chat(wanqing, bodies[0])
+    seen(zhiyuan, bodies[0])
+    chat(zhiyuan, bodies[1])
+    seen(wanqing, bodies[1])
+    for page in (wanqing, zhiyuan):
+        for body in bodies:
+            count = page.evaluate(
+                "t => (typeof messages !== 'undefined' ? messages : [])"
+                ".filter(m => m && m.text === t).length", body)
+            require(count == 1, f"刷新后新消息「{body}」出现 {count} 次,应恰好一次")
+    print("Electron: 刷新后双向新消息在两位用户处均恰好一次 OK")
+    page = wanqing
+    page.evaluate("navigateSidebar('notifications')")
+    page.wait_for_function("!!window.notifSettingsLoaded")
+    for ident in ("notif-private-preview", "notif-groups-preview"):
+        require(page.locator("#" + ident).is_checked(), f"{ident} 初始应为开启")
+        for expected in (False, True):
+            with page.expect_response(
+                    lambda r: r.request.method == "PUT"
+                    and "/api/settings/notifications/update/" in r.url) as response:
+                page.locator("#" + ident + " + *").click()
+            require(response.value.status == 200, f"{ident} 更新接口未返回 200")
+            page.wait_for_function(
+                "([id, v]) => document.getElementById(id).checked === v",
+                arg=[ident, expected])
+    page.wait_for_function(
+        "() => { const el = document.querySelector('#sidebar-container');"
+        " return el && el.scrollTop === 0; }")
+    page.evaluate("navigateSidebar('chat')")
+    page.wait_for_selector("#chat-header-normal", state="visible")
+    print("Electron: 私聊/群聊预览开关关-开各一次 PUT 200,侧栏回顶并返回聊天 OK")
+
+
 # ── 演示主体 ─────────────────────────────────────────────────────────────
 
 def make_png(width, height, top, bottom):
@@ -509,6 +554,8 @@ def run(url, passwords, output, temp, check, first_client=None):
         print(f"截图已保存到 {output}")
         if check:
             verify_e2ee_details(wanqing, zhiyuan)
+            if first_client is not None:
+                verify_electron_logged_in(wanqing, zhiyuan)
             require(not errors, "页面运行期间出现错误: " + "; ".join(errors))
             print("无头自动验收通过")
             return

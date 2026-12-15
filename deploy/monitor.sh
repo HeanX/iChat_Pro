@@ -19,14 +19,8 @@
 # across runs. Never alert on a single failed probe: a 30-second deploy
 # restart would page nobody.
 #
-# Usage:
-#   sudo /opt/ichat/repo/deploy/monitor.sh                 # from cron
-#   ICHAT_ALERT_TEST=1 /opt/ichat/repo/deploy/monitor.sh   # send a test alert
-#
-# Cron (root):
-#   */5 * * * * /opt/ichat/repo/deploy/monitor.sh >> /var/log/ichat-monitor.log 2>&1
-#
-# Configuration (in /opt/ichat/.env):
+# For scheduled runs use the root-owned systemd installation in runbook §3b.
+# Configure /etc/ichat-monitor.env for this service.
 #   ICHAT_ALERT_WEBHOOK    https://hooks… (Slack/Discord/generic). Without it
 #                          alerts only reach stderr and syslog — that is a
 #                          degraded mode, not a silent one.
@@ -63,7 +57,7 @@ STATE_DIR=${ICHAT_MONITOR_STATE:-/var/lib/ichat/monitor}
 # assigning it here made the documented ICHAT_BASE_URL in .env a no-op
 # (review finding OPS-05).
 
-# Keys the runbook documents as living in /opt/ichat/.env. The file is PARSED
+# Keys allowed in the monitor configuration. The file is PARSED
 # with this whitelist, never `source`d: .env carries DB credentials that must
 # not leak into every child process of a monitor run, and an unlucky or
 # hostile line must not be able to execute (review finding OPS-05).

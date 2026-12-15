@@ -59,7 +59,7 @@ def exercise_outbox_tabs(browser):
         context.close()
 
 
-def exercise(url, password, secondary_url):
+def exercise(url, password, secondary_url, restart=None):
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
 
@@ -320,7 +320,8 @@ def exercise(url, password, secondary_url):
         send(peer, "before-join")
         received(a, "before-join")
         print("First contact OK")
-        if "--offline-mutations" in sys.argv:
+        weak_network = "--weak-network" in sys.argv
+        if "--offline-mutations" in sys.argv or weak_network:
             exercise_outbox_tabs(browser)
             # Drop transport delivery after encryption but before the ACK.
             a.evaluate("wsClient.sendPayload = () => true")
@@ -419,6 +420,82 @@ def exercise(url, password, secondary_url):
                                 "conversationsById[1].last_message_preview !== 'remove-preview'")
             assert a.evaluate("Number(activeChatId)") == 2
             print("Offline recall refreshes inactive sidebar without switching chats OK")
+            if weak_network:
+                # Deterministic loss and latency on the catch-up API ONLY:
+                # every /sync/ attempt is aborted while broken, then a fixed
+                # in-handler latency (dispatcher-friendly wait_for_timeout,
+                # never a blocking sleep) precedes the one healed request.
+                latency_ms = 400
+                hits = {"lost": 0, "throttled": 0}
+                broken = [True]
+
+                def throttled_sync(route):
+                    if broken[0]:
+                        hits["lost"] += 1
+                        route.abort("connectionclosed")
+                        return
+                    hits["throttled"] += 1
+                    a.wait_for_timeout(latency_ms)
+                    route.continue_()
+
+                a.route("**/api/conversations/*/sync/**", throttled_sync)
+                try:
+                    # Reload into the loss window; the route survives the
+                    # navigation and the startup walk aborts against it.
+                    a.reload(wait_until="domcontentloaded")
+                    a.wait_for_function("typeof chatStartupComplete !== 'undefined' && chatStartupComplete")
+                    a.evaluate("selectChat(1)")
+                    received(a, "restart-outbox")  # history fully rendered
+                    a.wait_for_function(
+                        "typeof chatSyncInFlight === 'object' && !chatSyncInFlight[1] && vaultSocket.canChat()")
+                    # Stay disconnected until finally: a reconnect would replay
+                    # the missed message through other channels and race the
+                    # delayed catch-up route.
+                    a.evaluate("chatConn.disconnect()")
+                    baseline = hits["lost"]
+                    send(peer, "weak-network")
+                    peer.wait_for_function("messages.some(m => m.text === 'weak-network' && typeof m.id === 'number')")
+                    # Only the failing catch-up API can deliver the missed
+                    # message: no realtime replay after a disconnected send.
+                    # Drive the catch-up explicitly while the route is broken.
+                    a.evaluate("syncCatchUp()")
+                    a.wait_for_function("typeof chatSyncInFlight === 'object' && !chatSyncInFlight[1]")
+                    assert hits["lost"] > baseline and not hits["throttled"], hits
+                    assert not a.evaluate("messages.some(m => m.text === 'weak-network')")
+                    # Heal the route and recover through an explicit delayed
+                    # catch-up while still disconnected.
+                    broken[0] = False
+                    started = time.monotonic()
+                    a.evaluate("syncCatchUp()")
+                    a.wait_for_function("typeof chatSyncInFlight === 'object' && !chatSyncInFlight[1]")
+                    recovery = time.monotonic() - started
+                    assert hits["throttled"] >= 1 and recovery >= latency_ms / 1000, (hits, recovery)
+                    a.wait_for_function("messages.some(m => m.text === 'weak-network')")
+                    healed = hits["throttled"]
+                    # A healed cursor walk must not re-apply anything.
+                    a.evaluate("syncCatchUp()")
+                    a.wait_for_function("typeof chatSyncInFlight === 'object' && !chatSyncInFlight[1]")
+                    assert hits["throttled"] > healed, hits
+                    assert a.evaluate("messages.filter(m => m.text === 'weak-network').length") == 1
+                    assert peer.evaluate("messages.filter(m => m.text === 'weak-network').length") == 1
+                    print(f"Weak network: {hits['lost']} hits lost, recovery on throttled catch-up "
+                          f"in {recovery:.1f}s, no duplicates OK")
+                finally:
+                    broken[0] = False
+                    a.unroute("**/api/conversations/*/sync/**", throttled_sync)
+                    a.evaluate("chatConn.networkUp()")
+            if weak_network and restart:
+                # Real local Daphne restart: both clients must auto-reconnect
+                # and deliver exactly once, with no manual networkUp here.
+                restart()
+                for page in (peer, a):
+                    page.wait_for_function("vaultSocket.canChat()", timeout=30000)
+                send(peer, "after-server-restart")
+                received(peer, "after-server-restart")
+                received(a, "after-server-restart")
+                assert peer.evaluate("messages.filter(m => m.text === 'after-server-restart').length") == 1
+                assert a.evaluate("messages.filter(m => m.text === 'after-server-restart').length") == 1
+                print("Server restart auto-reconnect and single delivery OK")
             browser.close()
             return
         if "--scan-races" in sys.argv:
@@ -657,6 +734,8 @@ def exercise(url, password, secondary_url):
 
 
 def main():
+    if "--weak-network" in sys.argv and not __debug__:
+        raise SystemExit("--weak-network needs unoptimized Python: -O would strip its assertions")
     root = Path(__file__).resolve().parents[1]
     os.chdir(root)
     sys.path.insert(0, str(root))
@@ -708,12 +787,34 @@ def main():
             f"    if dict(scope['headers']).get(b'host') == b'{secondary}':\n"
             "        scope['headers'].append((b'x-ichat-entry', b'secondary'))\n"
             "    await static_app(scope, receive, send)\n", encoding="utf8")
-        server = subprocess.Popen([
+        daphne_cmd = [
             sys.executable, "-m", "daphne",
             "-e", f"tcp:port={port}:interface=127.0.0.1",
             "-e", f"tcp:port={secondary.split(':')[1]}:interface=127.0.0.1",
             "dual_entry:application",
-        ], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        ]
+        server = subprocess.Popen(
+            daphne_cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        def restart_server():
+            # Stop and relaunch only this temporary Daphne instance, then wait
+            # until both loopback listeners accept connections again.
+            nonlocal server
+            server.terminate()
+            server.wait(timeout=10)
+            time.sleep(.3)
+            server = subprocess.Popen(
+                daphne_cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            for _ in range(100):
+                with socket.socket() as first, socket.socket() as other:
+                    if (first.connect_ex(("127.0.0.1", port)) == 0
+                            and other.connect_ex(("127.0.0.1", int(secondary.split(':')[1]))) == 0):
+                        break
+                if server.poll() is not None:
+                    raise RuntimeError("Restarted test server failed to start")
+                time.sleep(.1)
+            else:
+                raise RuntimeError('Restarted Daphne listeners did not become ready')
         try:
             for _ in range(100):
                 with socket.socket() as sock:
@@ -725,7 +826,7 @@ def main():
             if sys.platform == "win32":
                 import asyncio
                 asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
-            exercise("http://" + address, password, "http://" + secondary)
+            exercise("http://" + address, password, "http://" + secondary, restart_server)
         finally:
             server.terminate()
             server.wait(timeout=10)

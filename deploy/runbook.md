@@ -88,21 +88,20 @@ AWS 安全组需放行 TCP 80、8443（入站 0.0.0.0/0）。TLS 证书由 Let's
 | 证书 | TLS 证书剩余有效期 < 14 天（说明 `certbot renew` 已静默失败） | `cert` |
 | 错误 | `journalctl -u ichat -p err` 最近 10 分钟 ≥ 10 条 | `journal` |
 
-安装（root crontab，5 分钟一轮）：
+每五分钟运行一次。由管理员从审核过的提交取出文件，在应用账号不可写的目录中安装。禁用重复的旧监控 cron 任务。更新时重新安装脚本和解析器。
 
-```cron
-*/5 * * * * /opt/ichat/repo/deploy/monitor.sh >> /var/log/ichat-monitor.log 2>&1
+```bash
+install -d -o root -g root -m 0755 /usr/local/libexec/ichat-monitor
+install -o root -g root -m 0755 deploy/monitor.sh /usr/local/libexec/ichat-monitor/
+install -o root -g root -m 0644 deploy/ops_urls.py /usr/local/libexec/ichat-monitor/
+install -o root -g root -m 0644 deploy/systemd/ichat-monitor.{service,timer} /etc/systemd/system/
 ```
 
-白名单是 `monitor.sh` 的 `ENV_FILE_KEYS`（含 `DJANGO_ALLOWED_HOSTS`，它提供探针的 `Host` 头）：**只有列出的名字生效**，进程环境同名变量优先于 `.env`，其余行一律忽略。取值语法与 systemd 的 `EnvironmentFile` 一致：`KEY=1`、`KEY="1"`、`KEY='1'`、`KEY=1  # 说明` 都有效（引号会被剥掉，行尾 `#` 只在前面是空白且不在引号内时才算注释），所以写在 `.env` 里的阈值不会因为多了一对引号就静默退回默认值（F-05）。值只做文本处理，绝不 `eval`。
+管理员单独创建 `/etc/ichat-monitor.env`，属主 root，权限 0600。按 `monitor.sh` 的 `ENV_FILE_KEYS` 白名单提供 `DATABASE_URL` 或 `ICHAT_DB_URL`、`REDIS_URL`、`DJANGO_ALLOWED_HOSTS`、`ICHAT_BASE_URL` 和必要的阈值。脚本只解析文本，进程环境优先。使用系统 Python 及与主机匹配的 PostgreSQL 数据路径和 Redis 客户端。先确认单元中的路径与主机一致。
 
-自检可用 `ICHAT_ALERT_TEST=1 /opt/ichat/repo/deploy/monitor.sh`。用实际配置的 webhook 验证投递，失败时返回非零退出码。未配置 webhook 时，普通巡检的告警记在本地日志。
+先执行 `systemctl daemon-reload` 和 `systemctl start ichat-monitor.service`，检查 `journalctl -u ichat-monitor.service`。数据库认证、证书读取或日志查询失败均应返回非零。计数保存在 `/var/lib/ichat-monitor`。证书检查只读取已安装证书的有效期。
 
-**pg-conn 的认证前提**：root 的 cron 环境走 peer 认证不会映射到 `ichat` 角色，所以脚本从 `.env` 的 `DATABASE_URL`（或 `ICHAT_DB_URL`）解析连接参数，经 `PGPASSWORD` 环境变量交给 libpq（密码不进 argv/ps）；解析器本身也**只从 stdin 读 URL**——命令行参数会出现在 `ps` 与任何 argv 记录器里。若该项缺失或认证失败，该轮以 `CHECK FAILED: pg-conn` 告警并以 exit 1 结束——"查不到连接数"不会伪装成"一切正常"。**任何检查跑不成**（工具缺失、证书不可读、状态目录不可写、`journalctl` 查询失败）都会触发 `monitor` 告警并 exit 1。
-
-告警投递成功后才保存限频时间戳，失败后下一轮重试。巡检从 `REDIS_URL` 选择 Redis 实例。`ICHAT_PG_DATA_DIR` 由调用方指定实际数据盘路径。路径缺失或检查失败时，该轮报告检查失败并返回非零退出码。
-
-说明：证书检查**不跑** `certbot renew --dry-run`（它请求 LE staging 且有速率限制），而是读已装证书的 `notAfter`——若余额跌破 14 天，说明续期链路已静默失败，告警里会指向 letsencrypt 日志。状态计数在 `/var/lib/ichat/monitor`，"连续失败"跨 cron 轮次累计。
+未配置 webhook 时只记录本地日志。获准测试投递后，在独立配置中加入 `ICHAT_ALERT_WEBHOOK` 和临时的 `ICHAT_ALERT_TEST=1`，再次启动服务，核对接收端。移除测试开关后再启用 `systemctl enable --now ichat-monitor.timer`。投递失败时下一轮重试。
 
 ## 3c. 独立测试环境（T49 / #176）
 

@@ -1,0 +1,53 @@
+# ichat-monitor.service — oneshot wrapper for the deployed ops monitor (Issue
+# #139). Runs the checks documented in runbook
+# §3b, but driven by ichat-monitor.timer instead of cron. Only one scheduler
+# should be active on a host; the dedicated StateDirectory below (a systemd
+# managed directory) prevents timer runs from ever sharing "consecutive
+# failure" counters with other deployments of the script.
+#
+# Paths on the deployed host (root-owned, installed outside the app repo):
+#   monitor script   /usr/local/libexec/ichat-monitor/monitor.sh
+#                    (installed with ops_urls.py alongside it in the same
+#                    root-owned directory; monitor.sh locates ops_urls.py next
+#                    to itself, so no repo path is referenced at runtime)
+#   interpreter      /usr/bin/python3               (ICHAT_PYTHON)
+#   env file         /etc/ichat-monitor.env         (ICHAT_ENV_FILE; root
+#                    managed, parsed by monitor.sh's whitelist parser — never
+#                    sourced, so no secret is loaded into the unit here)
+#   PG data dir      /var/lib/pgsql/data            (ICHAT_PG_DATA_DIR)
+#   redis CLI        /usr/bin/redis6-cli            (ICHAT_REDIS_CLI)
+#   state dir        /var/lib/ichat-monitor         (ICHAT_MONITOR_STATE;
+#                    the StateDirectory=ichat-monitor created by systemd)
+#
+# Runs as root (the systemd default, like the cron entry): monitor.sh reads
+# the PostgreSQL data directory, journalctl and the installed certificate.
+#
+# Hardening: ProtectSystem=strict makes the whole filesystem hierarchy
+# read-only; the only writable path is the systemd-managed state directory
+# above. No application path is referenced, read or written
+# by this unit, so a monitor run can never touch app-writable state.
+[Unit]
+Description=iChat Pro monitor (root-owned ops monitor oneshot, Issue #139)
+After=network-online.target postgresql.service redis6.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Root-owned copy of deploy/monitor.sh installed under /usr/local/libexec,
+# executed directly (its shebang/bash handling is self-contained); the unit
+# must not depend on root's PATH or on the application repository.
+ExecStart=/usr/local/libexec/ichat-monitor/monitor.sh
+Environment=ICHAT_PYTHON=/usr/bin/python3
+Environment=ICHAT_ENV_FILE=/etc/ichat-monitor.env
+Environment=ICHAT_PG_DATA_DIR=/var/lib/pgsql/data
+Environment=ICHAT_REDIS_CLI=/usr/bin/redis6-cli
+Environment=ICHAT_MONITOR_STATE=/var/lib/ichat-monitor
+# Hardening mirrors ichat.service, but stricter: with ProtectSystem=strict
+# everything except the StateDirectory below is mounted read-only, which is
+# enough because the monitor is read-only apart from its state directory.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+StateDirectory=ichat-monitor
+StateDirectoryMode=0700

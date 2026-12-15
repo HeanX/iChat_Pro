@@ -1,0 +1,16 @@
+# ichat-monitor.timer — schedules ichat-monitor.service every 5 minutes
+# (Issue #139), see runbook §3b for installation of the root-owned script:
+#   /usr/local/libexec/ichat-monitor/monitor.sh
+# Install with: systemctl enable --now ichat-monitor.timer
+[Unit]
+Description=Run iChat monitor every 5 minutes (Issue #139)
+
+[Timer]
+OnCalendar=*:0/5
+Unit=ichat-monitor.service
+# If the host was down across one or more trigger times, the missed monitor
+# run fires at the next boot instead of silently skipping a window.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

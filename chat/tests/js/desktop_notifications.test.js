@@ -104,7 +104,7 @@ function launch(options = {}) {
   const electron = {
     app, BrowserWindow: Window, Notification,
     ipcMain: { handle: (channel, fn) => handlers.set(channel, fn) },
-    safeStorage: {}, shell: {},
+    safeStorage: options.safeStorage || {}, shell: {},
     Menu: { buildFromTemplate: value => value, setApplicationMenu() {} },
   };
   const context = vm.createContext({
@@ -284,5 +284,43 @@ test('secure-storage channels stay registered alongside the notification handler
   ]) {
     assert.ok(h.handlers.get(channel), `missing handler: ${channel}`);
   }
+  h.app.quit();
+});
+
+test('secure-storage decrypt rejects zero-length and noncanonical base64, round-trips valid payloads', async () => {
+  const h = launch({
+    // Deterministic in-process stand-in for OS-backed safeStorage.
+    safeStorage: {
+      isEncryptionAvailable: () => true,
+      encryptString: plain => Buffer.from('mock:' + plain, 'utf8'),
+      decryptString: buf => {
+        const text = buf.toString('utf8');
+        if (!text.startsWith('mock:')) throw new Error('mock decrypt failure');
+        return text.slice(5);
+      },
+    },
+  });
+  await h.started();
+  const encrypt = h.handlers.get('ichat:secure-storage:encrypt');
+  const decrypt = h.handlers.get('ichat:secure-storage:decrypt');
+  const event = trusted(h.appOrigin());
+  const call = (handler, arg) => Promise.resolve().then(() => handler(event, arg));
+
+  // Packaged-run regression: Buffer.from('base64') silently skips
+  // non-base64 characters, so 'enc:!!!!' decoded to zero bytes and the
+  // handler returned '' instead of rejecting.
+  await assert.rejects(() => call(decrypt, 'enc:!!!!'), /invalid payload/);
+  await assert.rejects(() => call(decrypt, 'enc:'), /invalid payload/);
+  // Lenient base64 decoding also accepted unpadded/noncanonical strings.
+  await assert.rejects(() => call(decrypt, 'enc:aGVsbG8'), /invalid payload/);
+  await assert.rejects(() => call(decrypt, 'enc:aGVsbG8==='), /invalid payload/);
+
+  const token = await call(encrypt, 'secret');
+  assert.ok(token.startsWith('enc:'));
+  assert.equal(await call(decrypt, token), 'secret');
+  // Valid old message: encrypted empty plaintext must still round-trip.
+  const emptyToken = await call(encrypt, '');
+  assert.ok(emptyToken.startsWith('enc:'));
+  assert.equal(await call(decrypt, emptyToken), '');
   h.app.quit();
 });

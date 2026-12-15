@@ -74,7 +74,15 @@ function registerSecureStorageIpc() {
       throw new Error('invalid payload');
     }
     if (!safeStorage.isEncryptionAvailable()) throw new Error('safeStorage unavailable');
-    const decoded = Buffer.from(cipherB64.slice(4), 'base64');
+    const payload = cipherB64.slice(4);
+    const decoded = Buffer.from(payload, 'base64');
+    // Buffer.from('base64') silently ignores non-base64 characters, so a
+    // packaged run turned 'enc:!!!!' into a zero-length buffer and decrypt
+    // returned '' instead of failing. Reject empty decodes and require a
+    // canonical encoding (re-encoding must reproduce the payload exactly).
+    if (decoded.length === 0 || decoded.toString('base64') !== payload) {
+      throw new Error('invalid payload');
+    }
     // 1MB plaintext -> ~1.4MB ciphertext; the decoded cap leaves headroom
     // for the DPAPI wrapper so a full-size round-trip cannot be rejected.
     if (decoded.length > 2162688) throw new Error('invalid payload');

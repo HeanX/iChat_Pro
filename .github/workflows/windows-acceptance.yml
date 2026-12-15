@@ -1,0 +1,152 @@
+# Windows acceptance: build the NSIS installer on a GitHub-hosted Windows
+# runner, install it silently to a fresh path under RUNNER_TEMP, verify the
+# installed EXE/app.asar hashes match the unpacked build, run the packaged
+# bridge E2E against the installed app, then silently uninstall. Hosted-runner
+# only, ephemeral, nothing is uploaded or released.
+name: Windows acceptance
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-acceptance:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      # GitHub-hosted ephemeral runners only; refuse anything else.
+      - name: Enforce GitHub-hosted runner
+        shell: pwsh
+        run: |
+          if ('${{ runner.environment }}' -ne 'github-hosted') {
+            Write-Error "Refusing to run outside a GitHub-hosted runner: '$env:RUNNER_ENVIRONMENT'."
+            exit 1
+          }
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Build Windows installer
+        shell: pwsh
+        working-directory: desktop
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run dist
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exe = 'dist/win-unpacked/iChat Pro.exe'
+          $asar = 'dist/win-unpacked/resources/app.asar'
+          foreach ($f in @($exe, $asar)) {
+            if (-not (Test-Path -LiteralPath $f)) { Write-Error "Missing build output: $f"; exit 1 }
+          }
+
+      - name: Install silently to fresh path and verify hashes
+        id: install
+        shell: pwsh
+        env:
+          INSTALL_DIR: ${{ runner.temp }}\ichat-acceptance-install
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installDir = $env:INSTALL_DIR
+          # Fresh path: never reuse a previous installation.
+          if (Test-Path -LiteralPath $installDir) { throw 'Expected a new installation directory' }
+          $installer = Get-ChildItem -LiteralPath desktop/dist -Filter 'iChat-Pro-Setup-*.exe' -File |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $installer) { Write-Error 'No NSIS installer found in desktop/dist.'; exit 1 }
+          Write-Host "Installing: $($installer.FullName) -> $installDir"
+          # /S silent, /D must be the last argument without quotes (NSIS rule).
+          $p = Start-Process -FilePath $installer.FullName -ArgumentList '/S', "/D=$installDir" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Write-Error "Installer exited with code $($p.ExitCode)."; exit $p.ExitCode }
+          $exe = Join-Path $installDir 'iChat Pro.exe'
+          $asar = Join-Path $installDir 'resources/app.asar'
+          foreach ($f in @($exe, $asar)) {
+            if (-not (Test-Path -LiteralPath $f)) { Write-Error "Not installed: $f"; exit 1 }
+          }
+          # If the installer auto-launched the app, stop only the owned exe
+          # under the fresh install path (never any other iChat process).
+          Get-Process -Name 'iChat Pro' -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -eq (Join-Path $installDir 'iChat Pro.exe') } |
+            ForEach-Object { Write-Host "Stopping auto-launched owned instance: $($_.Path)"; Stop-Process -Id $_.Id -Force }
+          # Pinned hash equality: installed files must match win-unpacked.
+          $pairs = @(
+            @{ Installed = $exe; Unpacked = 'desktop/dist/win-unpacked/iChat Pro.exe' },
+            @{ Installed = $asar; Unpacked = 'desktop/dist/win-unpacked/resources/app.asar' }
+          )
+          foreach ($pair in $pairs) {
+            $h1 = (Get-FileHash -LiteralPath $pair.Installed -Algorithm SHA256).Hash
+            $h2 = (Get-FileHash -LiteralPath $pair.Unpacked -Algorithm SHA256).Hash
+            Write-Host "$($pair.Unpacked): unpacked=$h1 installed=$h2"
+            if ($h1 -ne $h2) { Write-Error "SHA256 mismatch for $($pair.Unpacked)."; exit 1 }
+          }
+          "exe=$exe" >> $env:GITHUB_OUTPUT
+
+      - name: Install Python dependencies and Playwright Chromium
+        shell: pwsh
+        run: |
+          python -m pip install --no-cache-dir -r requirements.txt 'playwright==1.57.0'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m playwright install chromium
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run packaged checks against the installed app
+        shell: pwsh
+        env:
+          ICHAT_TEST_EXE: ${{ steps.install.outputs.exe }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # playwright-core shipped inside the Python playwright driver package.
+          $pwCore = python -c "import os, playwright; print(os.path.join(os.path.dirname(playwright.__file__), 'driver', 'package'))"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:PLAYWRIGHT_CORE = $pwCore.Trim()
+          $env:PYTHONPATH = $env:GITHUB_WORKSPACE
+          $env:PYTHONUTF8 = '1'
+          $evidence = Join-Path $env:RUNNER_TEMP 'ichat-acceptance-evidence'
+          # Sequential, explicit exit-code checks.
+          python scripts/windows_stage.py --check --output $evidence
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node desktop/scripts/test-packaged-bridges.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Silent uninstall owned installation
+        if: always() && steps.install.outcome == 'success'
+        shell: pwsh
+        env:
+          INSTALL_DIR: ${{ runner.temp }}\ichat-acceptance-install
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installDir = $env:INSTALL_DIR
+          $uninstaller = Join-Path $installDir 'Uninstall iChat Pro.exe'
+          if (Test-Path -LiteralPath $uninstaller) {
+            # Stop only owned exe instances under the fresh install path first.
+            Get-Process -Name 'iChat Pro' -ErrorAction SilentlyContinue |
+              Where-Object { $_.Path -eq (Join-Path $installDir 'iChat Pro.exe') } |
+              ForEach-Object { Stop-Process -Id $_.Id -Force }
+            $p = Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru
+            if ($p.ExitCode -ne 0) { Write-Error "Uninstaller exited with code $($p.ExitCode)."; exit $p.ExitCode }
+          } else {
+            throw 'Expected an uninstaller'
+          }
+          # Verify the installed EXE is gone.
+          $exe = Join-Path $installDir 'iChat Pro.exe'
+          if (Test-Path -LiteralPath $exe) {
+            Write-Error "Installed EXE still present after uninstall: $exe"
+            exit 1
+          }
+          Write-Host 'Uninstall verified: installed EXE is gone.'

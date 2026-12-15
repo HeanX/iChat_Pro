@@ -1,0 +1,59 @@
+# Issue #171: blocking quality gate for push main, pull requests and manual
+# dispatch. Ubuntu, Python 3.13, Node 24. Single job, kept fast: full-scan
+# syntax checks (ruff fatal rules + node --check) and a changed-lines format
+# check against the PR base / push before SHA baseline (existing debt is not
+# re-flagged; a missing baseline fails instead of being bypassed).
+name: Quality
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      # Full history so the baseline SHA is always locally available.
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install exact dependencies
+        run: python -m pip install --no-cache-dir 'ruff==0.14.10'
+
+      - name: Run check_quality unit tests
+        run: python scripts/test_check_quality.py
+
+      - name: Resolve format-check baseline
+        id: baseline
+        run: |
+          if [ -n "${{ github.event.pull_request.base.sha }}" ]; then
+            echo "sha=${{ github.event.pull_request.base.sha }}" >> "$GITHUB_OUTPUT"
+          elif [ -n "${{ github.event.before }}" ] && ! grep -q '^0*$' <<< '${{ github.event.before }}'; then
+            echo "sha=${{ github.event.before }}" >> "$GITHUB_OUTPUT"
+          else
+            # workflow_dispatch: the script falls back to the merge-base with
+            # origin/main and fails if even that is unavailable (no bypass).
+            echo "sha=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run quality checks
+        run: python scripts/check_quality.py --base '${{ steps.baseline.outputs.sha }}'

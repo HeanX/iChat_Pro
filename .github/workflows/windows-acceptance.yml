@@ -171,7 +171,10 @@ jobs:
             # remove the dedicated paths. Strict on uninstaller exit code.
             $uninstaller = Join-Path $installDir 'Uninstall iChat Pro.exe'
             if (Test-Path -LiteralPath $uninstaller) {
-              Wait-Installer -FilePath $uninstaller -ArgumentList '/S' -TimeoutSeconds 300
+              # NSIS delegates removal to a temporary child process.
+              # -Wait observes the whole process tree, bounded by the step timeout.
+              $uninstall = Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru
+              if ($uninstall.ExitCode -ne 0) { throw "Uninstall failed: $($uninstall.ExitCode)" }
             }
             if (Test-Path -LiteralPath (Join-Path $installDir 'iChat Pro.exe')) {
               throw 'Upgrade installation still present after silent uninstall'

@@ -12034,9 +12034,13 @@ function scheduleAiModels(initial = false) {
       const options = result.models.map(({ id, name }) =>
         new Option(name && name !== id ? name + " (" + id + ")" : id, id)
       );
+      const preserveModel = settings.apiKeyConfigured && endpoint === settings.endpoint && settings.model;
+      if (preserveModel && !options.some(option => option.value === settings.model)) {
+        options.unshift(new Option(settings.model, settings.model));
+      }
       select.replaceChildren(...options);
       if (options.some(option => option.value === settings.model)) select.value = settings.model;
-      showStatus(window.t("ai_models_loaded").replace("{count}", String(options.length)));
+      showStatus(window.t("ai_models_loaded").replace("{count}", String(result.models.length)));
     } catch (error) {
       if (!stale()) {
         showStatus(window.t(error.code === "key_required" ? "ai_models_hint" : "ai_models_failed"));

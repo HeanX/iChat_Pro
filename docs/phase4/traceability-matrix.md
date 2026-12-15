@@ -21,7 +21,7 @@
 | NEW-WIN-010 | 文件集成 | P1 | P4 T18、T19 | P4 Test T03 | [#146](windows-files.md) 已关闭。Windows 与 Chromium 双向加密传输、文件落盘及错误映射通过。系统另存为与默认应用打开待 #184 |
 | NEW-WIN-011 | 连接状态 | P0 | P4 T20、T31～T36 | P4 Test T19、T03 | 已验收：[连接恢复 #147](https://github.com/HeanX/iChat_Pro/issues/147) |
 | NEW-WIN-012 | 自动重连 | P0 | P4 T20、T31～T36 | P4 Test T19、T03 | 已验收：[断网恢复 #147](https://github.com/HeanX/iChat_Pro/issues/147)，记录 9.2s/3.5s |
-| NEW-WIN-013 | 状态恢复 | P1 | P4 T21、T39 | P4 Test T03、T17 | 部分：会话/草稿恢复已有；完整切号及设备契约验收待 #166/#184 |
+| NEW-WIN-013 | 状态恢复 | P1 | P4 T21、T39 | P4 Test T03、T17 | 部分：会话/草稿恢复已有；完整切号及设备契约验收待 #184 |
 | NEW-WIN-014 | 安全存储 | P0 | P4 T21、T39 | P4 Test T03、T17 | Windows 存储已验收 [#148](https://github.com/HeanX/iChat_Pro/issues/148)；Web 回退及旧迁移边界见 protocol §7 |
 | NEW-WIN-015 | 诊断日志 | P1 | P4 T21、T39 | P4 Test T03、T17 | 部分：现有日志约束；用户诊断导出/专项脱敏验收待核对 |
 | NEW-WIN-016 | 版本更新 | P2 | P4 T16/T48 关联子任务（增强） | P4 Test T03、T20 | 部分：版本/关于面板已验收 #143；自动更新未实现 |
@@ -37,14 +37,14 @@
 | NEW-AND-005 | 触摸交互 | P1 | P4 T23、T25 | P4 Test T04 | 部分。已有触摸与长按处理，待软键盘和手势实测 |
 | NEW-AND-006 | 系统返回键 | P1 | P4 T23、T25 | P4 Test T04 | 部分。MainActivity 接入返回键，待多层界面返回验证 |
 | NEW-AND-007 | 生命周期恢复 | P0 | P4 T25、T26 | P4 Test T04 | 部分。具备暂停处理，待后台返回、进程回收和相机冻结实测 |
-| NEW-AND-008 | 网络变化检测 | P0 | P4 T25、T26 | P4 Test T04 | 部分。已引入 Network 插件，Web 端有重连，真机切网待测 |
+| NEW-AND-008 | 网络变化检测 | P0 | P4 T25、T26 | P4 Test T04 | [小米实测](../testing/android-apollo-p0-20261215.md)两轮 Wi-Fi 与蜂窝切换，隔离聊天自动重连 |
 | NEW-AND-009 | 前台消息通知 | P0 | P4 T27、T30 | P4 Test T04 | 待验收。前台通知与静音行为需原生记录 |
 | NEW-AND-010 | 后台系统通知 | P1 | P4 T27、T30 | P4 Test T04 | 待验收。后台通知与权限拒绝需真机记录 |
 | NEW-AND-011 | 离线云推送 | P2 | P4 T27、T30 | P4 Test T04 | 待验收。未核实完全退出后的云推送 |
 | NEW-AND-012 | 文件选择 | P1 | P4 T28 | P4 Test T04 | 待验收。真机选择、取消与类型限制待查 |
 | NEW-AND-013 | 文件保存 | P1 | P4 T28 | P4 Test T04 | 待验收。真机保存和跨应用打开待查 |
 | NEW-AND-014 | 权限管理 | P0 | P4 T28 | P4 Test T04 | 部分。原生扫码登录有相机权限处理，待拒绝及恢复实测 |
-| NEW-AND-015 | 安全存储 | P0 | P4 T29、T39 | P4 Test T04、T06 | 部分。Keystore 桥和来源策略有 JVM 用例，待真机验证 |
+| NEW-AND-015 | 安全存储 | P0 | P4 T29、T39 | P4 Test T04、T06 | [真机验收](../testing/android-apollo-p0-20261215.md)包含 Keystore、重装恢复与原生日志抽样 |
 | NEW-AND-016 | Android 兼容性 | P1 | P4 T29、T39 | P4 Test T04（自动化 T16） | 待验收。缺少多 API Level 和 WebView 版本的对照记录 |
 
 ## XP — 跨平台一致性（8 条）
@@ -92,7 +92,7 @@
 | NEW-REL-003 | 消息幂等 | P0 | P4 T32、T36 | P4 Test T13 | 已回归：统一服务、重放/409/savepoint [#159](https://github.com/HeanX/iChat_Pro/issues/159) |
 | NEW-REL-004 | 发送状态机 | P0 | P4 T33 | P4 Test T13 | Web/Windows 已回归：[状态机 #160](https://github.com/HeanX/iChat_Pro/issues/160)；Android 真机待验收 |
 | NEW-REL-005 | 失败重试 | P0 | P4 T33 | P4 Test T13 | Web/Windows 同 ID 重发已验收 #147；首次无公钥缓存不能离线加密 |
-| NEW-REL-006 | 自动重连 | P0 | P4 T20、T26、T34 | P4 Test T19、T13 | 部分。Windows 有历史验收，浏览器断网恢复已测，真机切网待 #153 |
+| NEW-REL-006 | 自动重连 | P0 | P4 T20、T26、T34 | P4 Test T19、T13 | 部分。Windows 有历史验收，浏览器断网恢复已测，小米已验证真实切网与隔离消息补收，公网长连接待复验 |
 | NEW-REL-007 | 遗漏消息补取 | P0 | P4 T20、T26、T34 | P4 Test T19、T13 | 部分。新增消息补取已有实现，Android 实测待补 |
 | NEW-REL-008 | 消息排序 | P0 | P4 T35 | P4 Test T13 | 历史/实时/晚 ACK 排序已回归 #162/#147；Android 专项待做 |
 | NEW-REL-009 | 状态最终一致 | P1 | P4 T31、T33～T36 | P4 Test T13 | 部分：ACK/回执单调与新增消息补取；变更事件同步未实现 |
@@ -110,7 +110,7 @@
 | NEW-DEV-005 | 多设备分发 | P1 | P4 T40、T41、T42 | P4 Test T06、T08 | 部分。[多设备同步](online-key-sync.md)和跨端口历史解密通过浏览器回归，仍待原生端联测 |
 | NEW-DEV-006 | 新设备限制 | P0 | P4 T21、T29、T38、T39 | P4 Test T07 | 部分。密码登录需手动绑定或恢复。符合扫码授权条件的新设备可自动同步，未解锁前有占位预览 |
 | NEW-DEV-007 | 密钥变化提示 | P1 | P4 T40、T41、T42 | P4 Test T06、T08 | 部分。密钥变化提醒有自动化用例，人工交互待确认 |
-| NEW-DEV-008 | 安全存储适配 | P0 | P4 T21、T29、T38、T39 | P4 Test T07、T17 | 部分。Windows 有历史验收，Android Keystore 桥已接入，待真机验收 |
+| NEW-DEV-008 | 安全存储适配 | P0 | P4 T21、T29、T38、T39 | P4 Test T07、T17 | [两端联合验收](../testing/android-apollo-p0-20261215.md)通过，范围为隔离账号和指定存储、日志样本 |
 | NEW-DEV-009 | 历史迁移 | P2 | P4 T43 | P4 Test T06 | 部分。[迁移研究](t43-historical-key-migration-study.md)已有在线交接与旧备份导入实现，缺失的历史版本无法凭空补齐 |
 
 ## TST — 测试与质量（26 条）

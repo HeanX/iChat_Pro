@@ -158,6 +158,7 @@ urlpatterns = [
     path('api/files/<int:file_id>/messages/', views.send_file_message_view, name='api_file_send_message'),
     # Phase 3: AI Assistant API
     path('api/ai/config/', views.ai_config_view, name='api_ai_config'),
+    path('api/ai/models/', views.ai_models_view, name='api_ai_models'),
     path('api/ai/status/', views.ai_status_view, name='api_ai_status'),
     path('api/ai/chat/', views.ai_chat_view, name='api_ai_chat'),
 ]

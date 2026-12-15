@@ -4508,6 +4508,40 @@ def _ai_system_prompt(mode, configured_model):
 
 
 @login_required(login_url='login')
+def ai_models_view(request):
+    """Preview models for a draft configuration without storing the submitted key."""
+    from .llm import list_provider_models, normalize_chat_completions_endpoint
+
+    if request.method != 'POST':
+        return JsonResponse({'error': 'method_not_allowed'}, status=405)
+    limited = _rate_limit(request, 'ai_models', limit=30, window_seconds=60)
+    if limited:
+        return limited
+    data = _json_body(request)
+    if not isinstance(data, dict):
+        return JsonResponse({'error': 'invalid_request'}, status=400)
+    try:
+        endpoint = normalize_chat_completions_endpoint(str(data.get('endpoint') or ''))
+    except (ValueError, OverflowError):
+        return JsonResponse({'error': 'invalid_endpoint'}, status=400)
+    key = _normalize_ai_api_key(data.get('api_key'))
+    if not key and not data.get('api_key'):
+        config = UserLLMConfig.objects.filter(
+            user=request.user, assistant_id=_normalize_ai_assistant_id(data.get('assistant_id')),
+            api_url=endpoint,
+        ).first()
+        if config and config.api_url == endpoint:
+            key = _normalize_ai_api_key(config.get_api_key())
+    if not key or not key.isprintable():
+        return JsonResponse({'error': 'key_required'}, status=400)
+    try:
+        models = list_provider_models(endpoint, key)
+    except ValueError:
+        return JsonResponse({'error': 'models_unavailable'}, status=502)
+    return JsonResponse({'models': models})
+
+
+@login_required(login_url='login')
 def ai_config_view(request):
     """Save or retrieve the user's LLM provider configuration (endpoint + encrypted API key)."""
     import json as _json
@@ -4576,17 +4610,16 @@ def ai_config_view(request):
         logger.warning("AI config rejected an invalid model endpoint")
         return JsonResponse({'error': str(e)}, status=400)
 
-    user_config, _created = UserLLMConfig.objects.update_or_create(
-        user=request.user,
-        assistant_id=assistant_id,
-        defaults={'api_url': normalized_endpoint},
-    )
-    if raw_api_key:
-        user_config.set_api_key(raw_api_key)
-        user_config.save(update_fields=['api_key', 'updated_at'])
-    elif _created:
-        # New record without an API key: still save the endpoint-only row.
-        pass
+    with transaction.atomic():
+        user_config, _ = UserLLMConfig.objects.select_for_update().get_or_create(
+            user=request.user, assistant_id=assistant_id,
+        )
+        if raw_api_key:
+            user_config.set_api_key(raw_api_key)
+        elif user_config.api_key and user_config.api_url != normalized_endpoint:
+            return JsonResponse({'error': 'Enter a new API key for this endpoint.'}, status=400)
+        user_config.api_url = normalized_endpoint
+        user_config.save(update_fields=['api_url', 'api_key', 'updated_at'])
 
     return JsonResponse({
         'configured': bool(user_config.api_url and _normalize_ai_api_key(user_config.get_api_key())),

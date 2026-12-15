@@ -11937,6 +11937,20 @@ function bindAiEndpointCombobox() {
   if (!input || !toggle || !menu || menu.dataset.bound === "1") return;
   menu.dataset.bound = "1";
 
+  const key = document.getElementById("ai-model-api-key");
+  input.addEventListener("input", () => {
+    if (input.dataset.previousEndpoint && input.value.trim() !== input.dataset.previousEndpoint) {
+      key.value = "";
+      key.placeholder = "sk-...";
+    }
+    input.dataset.previousEndpoint = input.value.trim();
+    scheduleAiModels();
+  });
+  key.addEventListener("input", () => scheduleAiModels());
+  document.getElementById("ai-model-name").addEventListener("change", () => {
+    aiModelFormEdited = true;
+  });
+
   toggle.addEventListener("click", function(event) {
     event.preventDefault();
     event.stopPropagation();
@@ -11950,6 +11964,7 @@ function bindAiEndpointCombobox() {
     const option = event.target.closest(".ai-endpoint-option");
     if (!option) return;
     input.value = option.dataset.endpoint || "";
+    input.dispatchEvent(new Event("input"));
     closeAiEndpointMenu();
     input.focus();
   });
@@ -11960,33 +11975,92 @@ function bindAiEndpointCombobox() {
   });
 }
 
+let aiModelFormEdited = false;
+let aiModelTimer;
+let aiModelRequest;
+let aiPresetOptions;
+
+function scheduleAiModels(initial = false) {
+  clearTimeout(aiModelTimer);
+  aiModelRequest?.abort();
+  aiModelRequest = null;
+  if (!initial) aiModelFormEdited = true;
+  const sessionId = activeAiAssistantId;
+  const settings = getAiModelSettings(sessionId);
+  const address = document.getElementById("ai-model-endpoint");
+  const endpoint = address.value.trim();
+  const keyInput = document.getElementById("ai-model-api-key");
+  const apiKey = normalizeAiApiKeyInput(keyInput.value);
+  const useSaved = !keyInput.value && settings.apiKeyConfigured && endpoint === settings.endpoint;
+  const select = document.getElementById("ai-model-name");
+  const save = document.getElementById("ai-model-save-settings");
+  const status = document.getElementById("ai-model-settings-status");
+  function showStatus(message) {
+    delete status.dataset.i18n;
+    status.textContent = message;
+  }
+  if (!aiPresetOptions) aiPresetOptions = select.cloneNode(true);
+  select.replaceChildren(...aiPresetOptions.cloneNode(true).children);
+  if (settings.model && !Array.from(select.options).some(option => option.value === settings.model)) {
+    select.add(new Option(settings.model, settings.model));
+  }
+  select.value = settings.model || AI_DEFAULT_MODEL_SETTINGS.model;
+  select.disabled = false;
+  const validAddress = endpoint && address.validity.valid;
+  save.disabled = !validAddress || (!apiKey && !useSaved && Boolean(settings.apiKeyConfigured || keyInput.value));
+  if (!validAddress || (!apiKey && !useSaved)) {
+    showStatus(window.t("ai_models_hint"));
+    return;
+  }
+
+  select.disabled = save.disabled = true;
+  showStatus(window.t("ai_models_loading"));
+  const controller = new AbortController();
+  aiModelRequest = controller;
+  aiModelTimer = setTimeout(async () => {
+    const stale = () => controller !== aiModelRequest || sessionId !== activeAiAssistantId;
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+      const result = await apiFetch("/api/ai/models/", {
+        method: "POST",
+        signal: controller.signal,
+        body: JSON.stringify({ assistant_id: sessionId, endpoint, api_key: apiKey })
+      });
+      if (stale()) return;
+      if (!result.models?.length) {
+        showStatus(window.t("ai_models_empty"));
+        return;
+      }
+      const options = result.models.map(({ id, name }) =>
+        new Option(name && name !== id ? name + " (" + id + ")" : id, id)
+      );
+      select.replaceChildren(...options);
+      if (options.some(option => option.value === settings.model)) select.value = settings.model;
+      showStatus(window.t("ai_models_loaded").replace("{count}", String(options.length)));
+    } catch (error) {
+      if (!stale()) {
+        showStatus(window.t(error.code === "key_required" ? "ai_models_hint" : "ai_models_failed"));
+      }
+    } finally {
+      clearTimeout(timeout);
+      if (!stale()) select.disabled = save.disabled = false;
+    }
+  }, initial ? 0 : 550);
+}
+
 function syncAiModelSettingsForm() {
   const settings = getAiModelSettings();
-  const endpointInput = document.getElementById("ai-model-endpoint");
-  const apiKeyInput = document.getElementById("ai-model-api-key");
-  const modelSelect = document.getElementById("ai-model-name");
-  const status = document.getElementById("ai-model-settings-status");
-
+  const endpoint = document.getElementById("ai-model-endpoint");
+  const key = document.getElementById("ai-model-api-key");
+  if (!endpoint || !key) return;
   bindAiEndpointCombobox();
-  if (endpointInput) endpointInput.value = settings.endpoint || "";
+  aiModelFormEdited = false;
+  endpoint.value = settings.endpoint || "";
+  endpoint.dataset.previousEndpoint = endpoint.value;
   renderAiEndpointMenu();
-  if (apiKeyInput) {
-    apiKeyInput.value = settings.apiKeyConfigured ? '••••••••' : '';
-    apiKeyInput.placeholder = settings.apiKeyConfigured
-      ? (currentLanguage === 'zh' ? '已保存（输入新密钥可替换）' : 'Saved (enter new key to replace)')
-      : 'sk-...';
-  }
-  if (modelSelect) {
-    const hasOption = Array.from(modelSelect.options).some(option => option.value === settings.model);
-    if (!hasOption && settings.model) {
-      modelSelect.add(new Option(settings.model, settings.model));
-    }
-    modelSelect.value = settings.model || AI_DEFAULT_MODEL_SETTINGS.model;
-  }
-  if (status) {
-    status.dataset.i18n = settings.apiKeyConfigured ? "ai_key_saved" : "ai_key_missing";
-    status.textContent = window.t(status.dataset.i18n);
-  }
+  key.value = "";
+  key.placeholder = settings.apiKeyConfigured ? window.t("ai_key_saved") : "sk-...";
+  scheduleAiModels(true);
 }
 
 async function syncAiServerModelConfig(sessionId = activeAiAssistantId) {
@@ -12010,7 +12084,8 @@ async function syncAiServerModelConfig(sessionId = activeAiAssistantId) {
       next.endpoint = body.endpoint;
     }
     const settings = setAiModelSettings(next, normalizedSessionId);
-    if (normalizedSessionId === activeSpecialChatId) {
+    if (normalizedSessionId === activeSpecialChatId && !aiModelFormEdited &&
+        !document.getElementById("right-panel")?.classList.contains("collapsed")) {
       syncAiModelSettingsForm();
     }
     return settings;
@@ -12032,6 +12107,7 @@ async function saveAiModelSettings() {
   const endpointInput = document.getElementById("ai-model-endpoint");
   const apiKeyInput = document.getElementById("ai-model-api-key");
   const modelSelect = document.getElementById("ai-model-name");
+  if (modelSelect?.disabled) return;
   const nextSettings = {
     endpoint: endpointInput ? endpointInput.value.trim() : AI_DEFAULT_MODEL_SETTINGS.endpoint,
     apiKey: normalizeAiApiKeyInput(apiKeyInput ? apiKeyInput.value : ""),
@@ -12127,6 +12203,10 @@ function updateAiModelSummary() {
 }
 
 function openAiAssistant(sessionId = AI_CONVERSATION_ID) {
+  clearTimeout(aiModelTimer);
+  aiModelRequest?.abort();
+  aiModelRequest = null;
+  aiModelFormEdited = false;
   activeAiAssistantId = decodeURIComponent(String(sessionId || AI_CONVERSATION_ID));
   getAiAssistantSessions();
   // Save draft of currently active chat

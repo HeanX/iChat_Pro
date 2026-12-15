@@ -321,7 +321,25 @@ async function test_rewrapped_packet_survives_mirror_skew() {
   }
 }
 
+async function test_overlapping_resends_without_locks() {
+  const storage = makeStorage(), journal = makeFakeJournal('1:loginA');
+  const sent = [];
+  let clock = 1;
+  const opts = { storage, journal, scope: '1:loginA', now: () => clock,
+    timers: { set() {}, clear() {} }, onDeliver: p => !!sent.push(p.request_id) };
+  const box = ChatConnection.createOutbox(opts);
+  box.track('msg1', PACKET);
+  await box.flush('msg1');
+  await Promise.all(Array.from({ length: 6 }, () => box.resendPending()));
+  await box.flush('msg1');
+  assert(sent.length === 1 && box.get('msg1').attempts === 1, 'overlapping retries share one attempt');
+  clock += 10001;
+  await ChatConnection.createOutbox(opts).resendPending();
+  assert(sent.length === 2, 'pending packet survives restart and retries after deadline');
+}
+
 const journalTests = [
+  test_overlapping_resends_without_locks,
   test_rewrapped_packet_survives_mirror_skew,
   test_journal_transaction_is_bounded,
   test_journal_recovers_lost_localstorage_flush,

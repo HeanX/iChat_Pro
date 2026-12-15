@@ -649,6 +649,11 @@
           entry.attempts = 0;
         }
         var deliver = function () {
+          // Without Web Locks another resend may have won during the journal wait.
+          if (journal && (entry.attempts >= o.maxAttempts || entry.retryAt > o.now())) {
+            if (entry.retryAt > o.now()) scheduleWake(entry.retryAt);
+            return;
+          }
           if (entry.retryable === false || !stillPending(entry) ||
               [MESSAGE_STATES.SENT, MESSAGE_STATES.DELIVERED, MESSAGE_STATES.READ].includes(entry.status)) return;
           if (o.onDeliver && o.onDeliver(entry.envelope, entry)) {

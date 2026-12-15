@@ -1,6 +1,6 @@
 # iChat Pro 当前实现与交付状态
 
-2026-12-15 · 生产 `cb3e0d4` · 主分支验收基线 `a36ba94` · [任务台账](phase4/tasks.md) · [需求矩阵](phase4/traceability-matrix.md) · [同步操作和复测](phase4/online-key-sync.md)
+2026-12-15 · 生产 `cb3e0d4` · 主分支验收基线 [52a7547](testing/no-phone-20261215.md) · [任务台账](phase4/tasks.md) · [需求矩阵](phase4/traceability-matrix.md) · [同步操作和复测](phase4/online-key-sync.md)
 
 **Web 核心聊天和多设备密钥同步已上线。** 消息补取和加密详情已部署，四项 CI 通过。Android 真机和 Windows 安装版的联合验收仍待完成。
 
@@ -19,7 +19,7 @@
 | 密钥保险箱与设备 | 设备身份、列表、撤销、扫码自动同步、六位码或二维码绑定、备份恢复已实现。新版密钥管理 13 视图 UI 已完成重设计（浅/深色、320px 适配）并通过 Node 288 项与 Chromium 浏览器专项 | 已失去全部旧密钥的历史不能保证恢复。真机密钥存储、设备撤销、实体摄像头切后台恢复与旧端兼容需联合验收 |
 | 设置与隐私 | `2db601d` 更新密钥与安全设置以及个人已读计时。隐私和屏蔽接口见 [chat/urls.py](../chat/urls.py) | 不同用户计时、离线重连及旧客户端仍需单独验收 |
 | AI Assistant | 已有配置、状态、对话接口，历史模拟配置见[交接文档](项目交接文档.md) | 本轮未调用真实上游模型，无法据此确认线上模型可用性 |
-| Windows | NSIS 解包程序与 Chromium 双向加密收发通过，另已核验 safeStorage、通知点击回调和文件落盘 | 仍需验证完整安装升级、真实 Windows 通知与系统对话框 |
+| Windows | NSIS 解包程序与 Chromium 双向加密收发通过，另已核验 safeStorage、通知点击回调和文件落盘 | 同版静默安装卸载已测，仍需验证升级、真实 Windows 通知与系统对话框 |
 | Android | Capacitor 8 工程、竖屏界面、原生扫码登录、返回键和 Keystore 桥已接入。配置 35 项、JVM 13 项通过（含 1 项模板测试） | Debug APK 不代表发布包通过。需真机覆盖权限、相机、旋转与后台恢复、网络切换、通知、文件和存储 |
 | 云端与发布 | 双 HTTPS 入口可用，服务运行中，部署包含审批记录与发布后冒烟 | 测试环境隔离、告警实际送达、跨实例恢复和正式审批流程仍待证据 |
 | 测试与 CI | 发布提交的 test、integration、javascript、windows-installer 全部通过 | 需更新覆盖率、弱网与长稳证据 |
@@ -29,9 +29,9 @@
 | 核对对象 | 2026-12-15 结果 |
 | --- | --- |
 | 发布 | [cb3e0d4](https://github.com/HeanX/iChat_Pro/commit/cb3e0d43b41d475dd720fdce538d49386ec8b784) 与生产检出、发布记录一致，服务 active。443 与 8443 的 ready 均为 200 |
-| 代码差异 | [a36ba94 与生产的差异](https://github.com/HeanX/iChat_Pro/compare/cb3e0d4...a36ba94) 仅涉及 8 个测试和文档文件，无运行时代码变更。未重新部署 |
+| 代码差异 | [a36ba94 与生产的差异](https://github.com/HeanX/iChat_Pro/compare/cb3e0d4...a36ba94) 仅涉及 8 个测试和文档文件。后续 52a7547 另含桌面密文校验修复、CI 和监控配置，未重新部署 |
 | CI | [生产提交](https://github.com/HeanX/iChat_Pro/actions/runs/49345421227)与[主分支验收提交](https://github.com/HeanX/iChat_Pro/actions/runs/49351845309)的 JavaScript、Windows Installer、Django、PostgreSQL/Redis 集成检查均通过 |
-| 合并要求 | 12 月 15 日只读核对 GitHub 的 main 分支与适用规则。分支保护已启用，required_status_checks 为空，未发现强制核心测试通过的规则。#172 仍开放 |
+| 合并要求 | [main 严格必需检查](https://github.com/HeanX/iChat_Pro/rules/29534580)已启用，包含 javascript、test、integration、windows-installer、quality |
 | 演示 | 临时数据库、两个 Chromium 客户端完成双向图文附件收发、解密校验与消息详情核验。演示账号不写入生产 |
 | 测试包 | Windows x64 NSIS 未签名，Android Debug APK 通过 v2 验签。指纹及复测范围见[本版记录](testing/stage-20261215.md) |
 
@@ -50,17 +50,17 @@
 
 ## 剩余工作
 
-[GitHub 开放列表](https://github.com/HeanX/iChat_Pro/issues?q=is%3Aissue%20is%3Aopen)在本次核对时共 38 项，均属于 Phase4。按[开发优先级](phase4/tasks.md#开发优先级)统计，**P0 有 7 项、P1 有 19 项、P2 有 12 项、P3 暂无**。原课程划分的 24 项 P0 中，7 项保留为开发 P0，9 项转为 P1，8 项转为 P2。此次调整只改变排期。
+[GitHub 开放列表](https://github.com/HeanX/iChat_Pro/issues?q=is%3Aissue%20is%3Aopen)在本次核对时共 34 项，均属于 Phase4。按[开发优先级](phase4/tasks.md#开发优先级)统计，**P0 有 5 项、P1 有 17 项、P2 有 12 项、P3 暂无**。本轮验收关闭 #151、#171、#172 和 #187。
 
-### 最优先的 7 项
+### 最优先的 5 项
 
-[当前 P0 列表](https://github.com/HeanX/iChat_Pro/issues?q=is%3Aissue+is%3Aopen+label%3AP0)包含尚待验证的核心能力，不能据此认定已有 7 个严重故障。
+[当前 P0 列表](https://github.com/HeanX/iChat_Pro/issues?q=is%3Aissue+is%3Aopen+label%3AP0)包含尚待验证的核心能力，不能据此认定已有 5 个严重故障。
 
 | 核心能力 | 验收目标 |
 | --- | --- |
-| Android 基本可用 | [#151](https://github.com/HeanX/iChat_Pro/issues/151) 安装并启动，[#152](https://github.com/HeanX/iChat_Pro/issues/152) 切后台返回后账号、草稿和消息状态正确，[#153](https://github.com/HeanX/iChat_Pro/issues/153) 切网自动恢复 |
+| Android 基本可用 | [#152](https://github.com/HeanX/iChat_Pro/issues/152) 切后台返回后账号、草稿和消息状态正确，[#153](https://github.com/HeanX/iChat_Pro/issues/153) 切网自动恢复 |
 | 设备密钥保护 | [#156](https://github.com/HeanX/iChat_Pro/issues/156) 验证 Android Keystore 生命周期，[#166](https://github.com/HeanX/iChat_Pro/issues/166) 验证 Windows 与 Android 的存储和日志边界 |
-| 跨端加密互通 | [#164](https://github.com/HeanX/iChat_Pro/issues/164) Windows 与 Android 双向聊天，[#187](https://github.com/HeanX/iChat_Pro/issues/187) 三端使用相同加密测试向量并比对结果 |
+| 跨端加密互通 | [#164](https://github.com/HeanX/iChat_Pro/issues/164) Windows 与 Android 双向聊天 |
 
 ### 全部开放任务
 
@@ -68,11 +68,11 @@
 
 | 推进条件 | 数量 | 任务与完成条件 |
 | --- | ---: | --- |
-| 可直接推进的 Windows 和浏览器回归 | 2 | #184 补齐同版安装、恢复和原生交互。#196 将失败截图、日志或跟踪文件纳入自动化流程 |
-| Android 单端 | 10 | #150–#156 验证安装、布局、返回后台、切网、通知、文件和 Keystore。#157 研究应用完全退出后的云推送。#185 覆盖两种设备配置，#197 建立 Android UI 自动化 |
-| 多端互通 | 3 | #164 Windows 与 Android 实机双向私聊，#186 群聊与附件一致性，#187 三端加密测试向量比对 |
+| 可直接推进的 Windows 和浏览器回归 | 2 | #184 补齐真实通知与文件原生交互。#196 将失败截图、日志或跟踪文件纳入自动化流程 |
+| Android 单端 | 9 | #150、#152–#156 验证布局、返回后台、切网、通知、文件和 Keystore。#157 研究应用完全退出后的云推送。#185 覆盖两种设备配置，#197 建立 Android UI 自动化 |
+| 多端互通 | 2 | #164 Windows 与 Android 实机双向私聊，#186 群聊与附件一致性 |
 | 加密与数据保护 | 4 | #165 补齐 Android 和设备密钥威胁模型，#166 验收平台密钥存储，#188 核对代表性环境的数据库、接口和日志，#198 汇总安全测试与缺陷处理 |
-| 工程与发布 | 8 | #139 验证监控告警送达。#171–#174 补齐格式、必需检查、覆盖率和依赖及敏感信息扫描。#175 统一客户端构建与校验记录，#176 验证独立测试环境，#177 演练发布审批、回滚与恢复 |
+| 工程与发布 | 6 | #139 验证监控告警送达。#173、#174 补齐覆盖率和依赖及敏感信息发布门禁。#175 统一客户端构建与校验记录，#176 验证独立测试环境，#177 演练发布审批、回滚与恢复 |
 | 测试设计和系统验证 | 7 | #190–#193 完善测试计划、黑盒和白盒用例、覆盖率报告。#199–#201 完成性能长稳、弱网故障和兼容性矩阵 |
 | 汇报与最终交付 | 4 | #180、#181 归档原课程 P0 证据及实验材料，#203 完成可复算的测试总结，#205 留存 AI 建议的人工复核记录 |
 
@@ -86,7 +86,7 @@ Android 真机条件暂缺。当前可先推进 Windows 和浏览器复测、CI 
 
 ## Phase4 原始任务
 
-2026-12-15 按 GitHub #128–#205 和工作包映射统计，含本次 #145、#146。**40/78 已关闭（51.3%）**，工程 33/54，测试 7/24。按原任务优先级，P0 关闭 29/53，P1 关闭 9/22，P2 关闭 2/3。该比例衡量任务关闭进度。需求矩阵另有 114 条 NEW-*，其中 71 条 P0，不能套用任务分母。
+2026-12-15 按 GitHub #128–#205 和工作包映射统计，含本轮四项。**44/78 已关闭（56.4%）**，工程 36/54，测试 8/24。按原任务优先级，P0 关闭 33/53，P1 关闭 9/22，P2 关闭 2/3。该比例衡量任务关闭进度。需求矩阵另有 114 条 NEW-*，其中 71 条 P0，不能套用任务分母。
 
 | 工作包 | 已关闭 / 总数 | 下一项证据 |
 | --- | --- | --- |
@@ -94,10 +94,10 @@ Android 真机条件暂缺。当前可先推进 Windows 和浏览器复测、CI 
 | WP01 云端配置与运维 | 9/10 | 告警送达 |
 | WP02 消息可靠性 | 6/7 | Windows 与 Android 跨端互通 |
 | WP03 Windows | 8/8 | 原卡完成，完整安装与恢复专项见 #184 |
-| WP04 Android | 1/9 | 安装、设备矩阵与原生验收 |
+| WP04 Android | 2/9 | 设备矩阵与原生验收 |
 | WP05 安全与设备 | 4/6 | 补齐威胁模型和原生存储验收 |
-| WP06 测试与缺陷 | 4/20 | 缺失的专项、性能与长稳结果 |
-| WP07 CI 与发布 | 1/8 | 必需检查、构建与发布演练 |
+| WP06 测试与缺陷 | 5/20 | 缺失的专项、性能与长稳结果 |
+| WP07 CI 与发布 | 3/8 | 覆盖率与安全门禁、构建与发布演练 |
 | WP08 证据与材料 | 2/5 | 跨端证据和最终报告 |
 
 逐项见 [78 项任务](phase4/tasks.md)、[114 条追踪矩阵](phase4/traceability-matrix.md)。[10 月审计](phase4/completion-audit-20261007.md)仅供历史对照。

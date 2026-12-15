@@ -136,6 +136,7 @@ const secureKvCache = {};
 const secureKvDirty = new Set(); // edits made before hydration completed
 const secureKvEpoch = {};        // per-key generation: in-flight persists abort when superseded
 let secureKvReady = false;
+let draftHydration;
 
 function secureKvClear(key) {
   secureKvEpoch[key] = (secureKvEpoch[key] || 0) + 1;
@@ -1388,7 +1389,11 @@ function refreshConversationDraftPreview(conversationId) {
 function saveActiveConversationDraftFromInput() {
   if (!activeChatId) return;
   const textarea = document.getElementById("chat-input-textarea");
-  if (!textarea || textarea.disabled) return;
+  if (!textarea) return;
+  // A preview can be selected again before its draft has ever been restored.
+  const owned = textarea.draftOwner === activeChatId;
+  textarea.draftOwner = null;
+  if (!owned || textarea.disabled) return;
   setConversationDraft(activeChatId, textarea.value);
   refreshConversationDraftPreview(activeChatId);
 }
@@ -1398,6 +1403,7 @@ function restoreDraftForActiveConversation() {
   const textarea = document.getElementById("chat-input-textarea");
   if (!textarea || textarea.disabled) return;
   textarea.value = getConversationDraft(activeChatId);
+  textarea.draftOwner = activeChatId;
   adjustTextareaHeight(textarea);
   updateMarkdownPreview();
 }
@@ -2192,6 +2198,25 @@ function resumeVaultChat(refreshList = true) {
   void syncCatchUp();
 }
 
+function listenForAndroidNetwork(plugins, reconnect, vaultSocket) {
+  const replaceConnection = () => {
+    if (vaultSocket.isStopped()) return;
+    if (chatConn.isOnline() || chatConn.state?.() === 'connecting') chatConn.disconnect();
+    reconnect();
+  };
+  const fallback = () => window.addEventListener('ichat:network', event => {
+    if (event.detail === true) replaceConnection();
+  });
+  if (!plugins?.Network?.addListener) return fallback();
+  let lastTransport;
+  plugins.Network.addListener('networkStatusChange', status => {
+    if (!status.connected) { lastTransport = 'none'; return; }
+    if (lastTransport !== status.connectionType) replaceConnection();
+    else reconnect();
+    lastTransport = status.connectionType;
+  }).catch(fallback);
+}
+
 function connectWebSocket() {
   const protocol = window.location.protocol === "https:" ? "wss" : "ws";
   const url = `${protocol}://${window.location.host}/ws/chat/?e2ee_cap=v3`;
@@ -2301,7 +2326,7 @@ function connectWebSocket() {
   });
   // T21: hydrate the encrypted-at-rest KV (drafts, AI history) once, then
   // refresh any visible draft preview from the decrypted cache.
-  secureKvHydrate().then(() => {
+  draftHydration = secureKvHydrate().then(() => {
     if (activeChatId) refreshConversationDraftPreview(activeChatId);
   });
 
@@ -2310,14 +2335,7 @@ function connectWebSocket() {
   window.addEventListener("online", reconnect);
   if (window.iChatAndroid) {
     const plugins = window.Capacitor?.Plugins;
-    let lastTransport;
-    plugins?.Network?.addListener('networkStatusChange', status => {
-      if (!status.connected) { lastTransport = 'none'; return; }
-      if (vaultSocket.isStopped()) return;
-      if (chatConn.isOnline() && lastTransport !== status.connectionType) chatConn.disconnect();
-      lastTransport = status.connectionType;
-      reconnect();
-    }).catch(() => {});
+    listenForAndroidNetwork(plugins, reconnect, vaultSocket);
     plugins?.App?.addListener('appStateChange', state => {
       if (state.isActive) {
         reconnect();
@@ -3684,14 +3702,26 @@ async function markRenderedConversationRead(conv, selectionVersion, history, ret
 }
 
 async function selectChat(chatId) {
+  const conversationId = Number(chatId);
+  const conv = conversationsById[conversationId];
+  if (!conv) return;
   saveActiveConversationDraftFromInput();
   closeChatSearch();
   activeSpecialChatId = null;
-  const conversationId = Number(chatId);
+  if (activeChatId !== conversationId && replyToMessage) {
+    replyToMessage = null;
+    window.MessageActions?.cancelReply?.();
+  }
   activeChatId = conversationId;
   const selectionVersion = ++chatSelectionVersion;
-  const conv = conversationsById[conversationId];
-  if (!conv) return;
+  // Never leave the previous conversation's text editable during key loading.
+  const composer = document.getElementById('chat-input-textarea');
+  if (composer) {
+    composer.readOnly = true;
+    composer.value = '';
+    composer.draftOwner = null;
+    updateMarkdownPreview();
+  }
   messages = [];
   window.iChatE2EEDetails?.reset?.();
   messagePage = 1;
@@ -3710,7 +3740,7 @@ async function selectChat(chatId) {
   if (headerMoreBtn) headerMoreBtn.classList.remove("bg-bgSearch", "text-textMain");
 
   // Derive session key
-  if (!keyPreview) await deriveActiveSessionKey(conversationId);
+  if (!keyPreview) await Promise.all([deriveActiveSessionKey(conversationId), draftHydration]);
   if (selectionVersion !== chatSelectionVersion || activeChatId !== conversationId) return;
 
   // Populate header
@@ -3798,11 +3828,12 @@ async function selectChat(chatId) {
     scrollToBottom();
     return;
   }
+  if (composer) composer.readOnly = false;
+  restoreDraftForActiveConversation();
   const history = await fetchMessages(conversationId);
   if (!isVisibleChatSelection(conversationId, selectionVersion)) return;
   renderMessages();
   scrollToBottom();
-  restoreDraftForActiveConversation();
   showRightPanelMainView();
   await updateDetailsPanelRich(conv);
   if (!isVisibleChatSelection(conversationId, selectionVersion)) return;
@@ -5359,6 +5390,7 @@ function restoreRejectedDraft(conversationId, text) {
 }
 
 async function sendMessage() {
+  const target = activeChatId;
   if (!e2eeKeyReady) {
     const recovered = await recoverE2EEKeyForSending();
     if (!recovered) {
@@ -5368,7 +5400,8 @@ async function sendMessage() {
   }
 
   const textarea = document.getElementById("chat-input-textarea");
-  if (!textarea) return;
+  if (!textarea || textarea.readOnly || target !== activeChatId ||
+      textarea.draftOwner !== activeChatId) return;
   const text = textarea.value.trim();
   if (!text) return;
 
@@ -8272,7 +8305,8 @@ function setupEventListeners() {
     setupFormatToolbar();
     setupComposerFileDropAndPaste(chatInput);
     chatInput.addEventListener("input", () => {
-      if (!activeChatId) return;
+      if (!activeChatId || chatInput.readOnly || chatInput.disabled) return;
+      chatInput.draftOwner = activeChatId;
       setConversationDraft(activeChatId, chatInput.value);
       refreshConversationDraftPreview(activeChatId);
     });

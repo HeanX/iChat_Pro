@@ -297,7 +297,32 @@ async function test_journal_transaction_is_bounded() {
   await flushed;
 }
 
+async function test_rewrapped_packet_survives_mirror_skew() {
+  for (const staleStore of ['local', 'journal', 'rejection']) {
+    const storage = makeStorage(), journal = makeFakeJournal('1:loginA');
+    const key = 'ichat:outgoing:1:loginA:msg1';
+    const sent = [];
+    const opts = { storage, journal, scope: '1:loginA', now: () => 1,
+      timers: { set() {}, clear() {} }, onDeliver: p => !!sent.push(p.data.ciphertext) };
+    const box = ChatConnection.createOutbox(opts);
+    const entry = box.track('msg1', PACKET);
+    await box.flush('msg1');
+    const old = storage.getItem(key);
+    box.failed('msg1', 'device change', false);
+    entry.envelope = { ...PACKET, data: { ...PACKET.data, ciphertext: 'fresh' } };
+    entry.retryable = true;
+    box.track('msg1', entry.envelope);
+    await box.flush('msg1');
+    if (staleStore === 'local') storage.setItem(key, old);
+    else await journal.set('msg1', staleStore === 'journal' ? old :
+      JSON.stringify({ finished: true, createdAt: 1, revision: 1, confirmed: false }));
+    await ChatConnection.createOutbox(opts).resendPending();
+    assert(sent.join() === 'fresh', 'only resend latest envelope with stale ' + staleStore);
+  }
+}
+
 const journalTests = [
+  test_rewrapped_packet_survives_mirror_skew,
   test_journal_transaction_is_bounded,
   test_journal_recovers_lost_localstorage_flush,
   test_journal_commit_gates_transport,

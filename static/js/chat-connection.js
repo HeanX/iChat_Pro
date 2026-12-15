@@ -300,9 +300,9 @@
       set: function (id, snapshot) { return transact("readwrite", function (s) { s.put(snapshot, keyOf(id)); }); },
       // Acknowledgements can reach disk before localStorage deletes the packet.
       // Keep only the terminal timestamp until the old mirror expires.
-      finish: function (id, createdAt) {
+      finish: function (id, createdAt, revision, confirmed) {
         return transact("readwrite", function (s) {
-          s.put(JSON.stringify({ finished: true, createdAt }), keyOf(id));
+          s.put(JSON.stringify({ finished: true, createdAt, revision, confirmed }), keyOf(id));
         });
       },
       del: function (id) { return transact("readwrite", function (s) { s.delete(keyOf(id)); }); },
@@ -375,34 +375,41 @@
               Promise.resolve(journal.del(id)).catch(function () {});
               return;
             }
+            // A retry can re-encrypt the same ID. Either store may reach disk first.
+            const revision = Number.isSafeInteger(saved.revision) ? saved.revision : 0;
+            const local = entries[id];
+            if (local && !local.restored) return;
+            if (local && o.storage && o.storage.getItem(key) !== local.stored) return;
             if (saved.finished === true) {
+              if (!saved.confirmed && local && local.revision > revision) return;
+              if (!local && o.storage && o.storage.getItem(key)) return;
               if (entries[id]?.restored) delete entries[id];
               if (!entries[id] && o.storage) o.storage.removeItem(key);
               return;
             }
-            if (entries[id]) return;
+            if (local && local.revision >= revision) return;
             if (!valid(id, saved.envelope) || !Number.isInteger(saved.attempts) ||
                 saved.attempts < 0 || saved.attempts > o.maxAttempts) return;
             var order = Number.isSafeInteger(saved.order) ? saved.order : 0;
-            var snapshot = JSON.stringify({ envelope: saved.envelope, createdAt: saved.createdAt, order: order,
+            var snapshot = JSON.stringify({ envelope: saved.envelope, createdAt: saved.createdAt, order: order, revision,
               attempts: saved.attempts, retryAt: saved.retryAt || 0 });
             // Re-arm the sync mirror so every existing cross-tab guard
-            // (stillPending) keeps working against localStorage. A differing
-            // local record stays authoritative; a failed write leaves the
+            // (stillPending) keeps working against localStorage. A concurrent
+            // local update stays authoritative; a failed write leaves the
             // entry journal-only.
             var armed = null;
             try {
               if (o.storage) {
                 var current = o.storage.getItem(prefix + id);
                 if (current === snapshot) armed = snapshot;
-                else if (!current) { o.storage.setItem(prefix + id, snapshot); armed = snapshot; }
+                else if (!current || current === local?.stored) { o.storage.setItem(prefix + id, snapshot); armed = snapshot; }
                 else return;
               }
             } catch (_) { armed = null; }
             nextOrder = Math.max(nextOrder, order);
             entries[id] = { id: id, envelope: saved.envelope, meta: {}, restored: true, stored: armed, order: order,
               retryAt: saved.retryAt || 0, status: MESSAGE_STATES.FAILED, attempts: saved.attempts,
-              createdAt: saved.createdAt, durable: null };
+              createdAt: saved.createdAt, revision, durable: null };
           } catch (_) { /* skip malformed journal row */ }
         });
       });
@@ -411,10 +418,11 @@
       ? journalReady.then(function () { return journalUsable ? hydrateJournal() : null; }).catch(function () {})
       : journalReady;
 
-    function commitJournal(entry, snapshotOrNull) {
+    function commitJournal(entry, snapshotOrNull, confirmed) {
+      const revision = entry.revision || 0;
       return journalReady.then(function () {
         if (!journalUsable) return;
-        if (snapshotOrNull === null && journal.finish) return bounded(journal.finish(entry.id, entry.createdAt));
+        if (snapshotOrNull === null && journal.finish) return bounded(journal.finish(entry.id, entry.createdAt, revision, confirmed));
         return bounded(snapshotOrNull === null ? journal.del(entry.id) : journal.set(entry.id, snapshotOrNull));
       }).catch(function () { /* journal write failures never block delivery */ });
     }
@@ -467,14 +475,14 @@
           durable = null;
         } else if (valid(entry.id, entry.envelope) && (!o.storage || stillPending(entry))) {
           const snapshot = JSON.stringify({
-            envelope: entry.envelope, createdAt: entry.createdAt, order: entry.order, attempts: entry.attempts, retryAt: entry.retryAt || 0
+            envelope: entry.envelope, createdAt: entry.createdAt, order: entry.order, revision: entry.revision || 0, attempts: entry.attempts, retryAt: entry.retryAt || 0
           });
           durable = snapshot;
           if (o.storage) o.storage.setItem(key, snapshot);
           entry.stored = o.storage ? snapshot : null;
         }
       } catch (_) { /* Storage unavailable: in-memory delivery remains active. */ }
-      if (journal && durable !== undefined) entry.durable = commitJournal(entry, durable);
+      if (journal && durable !== undefined) entry.durable = commitJournal(entry, durable, confirmed);
     }
     function refreshPending() {
       if (!prefix || !o.storage) return;
@@ -496,7 +504,8 @@
           const order = Number.isSafeInteger(saved.order) ? saved.order : 0;
           nextOrder = Math.max(nextOrder, order);
           entries[id] = { id: id, envelope: saved.envelope, meta: {}, restored: true, stored: snapshot, order, retryAt: saved.retryAt || 0,
-            status: MESSAGE_STATES.FAILED, attempts: saved.attempts, createdAt: saved.createdAt };
+            status: MESSAGE_STATES.FAILED, attempts: saved.attempts, createdAt: saved.createdAt,
+            revision: Number.isSafeInteger(saved.revision) ? saved.revision : 0 };
         }
       } catch (_) { /* No persistent storage. */ }
     }
@@ -555,6 +564,7 @@
           };
           entries[clientMessageId] = entry;
         }
+        entry.revision = (entry.revision || 0) + 1;
         setStatus(entry, MESSAGE_STATES.SENDING);
         save(entry);
         return entry;

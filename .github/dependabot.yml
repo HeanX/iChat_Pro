@@ -1,0 +1,29 @@
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+  - package-ecosystem: npm
+    directories:
+      - /
+      - /desktop
+      - /mobile
+      - /docs/course-delivery/build
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 4
+    groups:
+      capacitor:
+        patterns:
+          - "@capacitor/*"
+      tailwind:
+        patterns:
+          - "@tailwindcss/*"
+          - "tailwindcss"
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2

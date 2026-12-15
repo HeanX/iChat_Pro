@@ -1898,7 +1898,9 @@ def leave_group_view(request, conversation_id):
         _commit_group_membership_change(conversation, request.user.pk, member, 'group_dissolved')
         return JsonResponse({"status": "ok", "group_dissolved": True})
 
-    _commit_group_membership_change(conversation, request.user.pk, member, 'member_left')
+    _commit_group_membership_change(
+        conversation, request.user.pk, member, 'member_left', status=ConversationMember.Status.LEFT,
+    )
 
     return JsonResponse({"status": "ok"})
 

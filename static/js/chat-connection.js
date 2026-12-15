@@ -14,6 +14,13 @@
  *   sending → failed → sending | sent        (retry keeps the SAME
  *   client_message_id; a late ACK revives a timed-out entry)
  *
+ * Durable journal (T34): every already-encrypted transport envelope is
+ * mirrored into IndexedDB (strict durability where supported) BEFORE any
+ * transport is attempted, scoped per user and login digest. A Chromium
+ * crash before the delayed localStorage disk flush can no longer lose an
+ * enqueued message; readiness is bounded and the sync localStorage API is
+ * kept for tests and as the graceful fallback.
+ *
  * UMD: usable from the browser (window.ChatConnection) and Node (tests).
  */
 (function (root, factory) {
@@ -214,15 +221,106 @@
     };
   }
 
+  // Durable IndexedDB journal for encrypted text outboxes. Stores ONLY the
+  // transport envelope snapshot keyed by the same "ichat:outgoing:<scope>:<id>"
+  // string used by the sync localStorage mirror, so the journal is naturally
+  // scoped per user and login digest. Transactions request strict durability
+  // where the platform supports it and resolve on transaction completion.
+  function createIndexedDbJournal(opts) {
+    var o = Object.assign(
+      {
+        scope: null,
+        indexedDB: (() => { try { return globalThis.indexedDB; } catch (_) { return null; } })(),
+        database: "ichat-outbox-journal",
+        store: "outgoing",
+        durability: "strict",
+      },
+      opts || {}
+    );
+    var db = null;
+    var opening = null;
+
+    function keyOf(id) { return "ichat:outgoing:" + o.scope + ":" + id; }
+
+    function open() {
+      if (!o.indexedDB || !o.scope) return Promise.reject(new Error("journal unavailable"));
+      if (db) return Promise.resolve(db);
+      if (opening) return opening;
+      opening = new Promise(function (resolve, reject) {
+        var req;
+        try { req = o.indexedDB.open(o.database, 1); } catch (e) { reject(e); return; }
+        req.onupgradeneeded = function () {
+          try { req.result.createObjectStore(o.store); } catch (e) { /* exists */ }
+        };
+        req.onsuccess = function () { resolve(req.result); };
+        req.onerror = function () { reject(req.error || new Error("journal open failed")); };
+        req.onblocked = function () { reject(new Error("journal open blocked")); };
+      });
+      return opening.then(function (opened) { db = opened; return db; },
+        function (err) { opening = null; throw err; });
+    }
+
+    function transact(mode, fn) {
+      return open().then(function (handle) {
+        return new Promise(function (resolve, reject) {
+          var tx, store;
+          try {
+            tx = handle.transaction([o.store], mode, { durability: o.durability });
+            store = tx.objectStore(o.store);
+            fn(store);
+          } catch (e) { reject(e); return; }
+          // Resolve only after the transaction has committed to disk.
+          tx.oncomplete = function () { resolve(); };
+          tx.onabort = tx.onerror = function () { reject(tx.error || new Error("journal tx failed")); };
+        });
+      });
+    }
+
+    function readAll() {
+      return open().then(function (handle) {
+        return new Promise(function (resolve, reject) {
+          var tx, keysReq, valsReq;
+          try {
+            tx = handle.transaction([o.store], "readonly");
+            keysReq = tx.objectStore(o.store).getAllKeys();
+            valsReq = tx.objectStore(o.store).getAll();
+          } catch (e) { reject(e); return; }
+          tx.oncomplete = function () {
+            var keys = keysReq.result || [], vals = valsReq.result || [];
+            resolve(keys.map(function (k, i) { return { key: String(k), snapshot: vals[i] }; }));
+          };
+          tx.onabort = tx.onerror = function () { reject(tx.error || new Error("journal read failed")); };
+        });
+      });
+    }
+
+    return {
+      available: !!(o.indexedDB && o.scope),
+      ready: function () { return open().then(function () { return true; }, function () { return false; }); },
+      set: function (id, snapshot) { return transact("readwrite", function (s) { s.put(snapshot, keyOf(id)); }); },
+      // Acknowledgements can reach disk before localStorage deletes the packet.
+      // Keep only the terminal timestamp until the old mirror expires.
+      finish: function (id, createdAt) {
+        return transact("readwrite", function (s) {
+          s.put(JSON.stringify({ finished: true, createdAt }), keyOf(id));
+        });
+      },
+      del: function (id) { return transact("readwrite", function (s) { s.delete(keyOf(id)); }); },
+      all: readAll,
+    };
+  }
+
   function createOutbox(opts) {
     var o = Object.assign(
       {
         ackTimeout: 10000,
         maxAttempts: 5,
+        readyTimeout: 1500, // bounded journal readiness before the first resend
         timers: defaultTimers(),
         now: function () { return Date.now(); },
         onDeliver: null,  // (envelope) -> bool  (ws send); required
         onStatus: null,   // (entry, nextStatus)
+        journal: null,    // durable IndexedDB journal (createIndexedDbJournal)
       },
       opts || {}
     );
@@ -235,6 +333,92 @@
     var prefix = o.scope && "ichat:outgoing:" + o.scope + ":";
     var nextOrder = 0;
     var lifetime = 24 * 60 * 60 * 1000;
+
+    // Durable journal: strict-durability mirror of the pending envelopes so a
+    // crash before the localStorage disk flush cannot lose an enqueued message.
+    var journal = (o.journal && o.journal.available !== false && typeof o.journal.ready === "function") ? o.journal : null;
+    var journalUsable = false;
+    var journalReady = journal ? new Promise(function (resolve) {
+      var settled = false;
+      function settle(usable) {
+        if (settled) return;
+        settled = true;
+        journalUsable = !!usable;
+        resolve();
+      }
+      o.journal.ready().then(function (ok) { settle(ok !== false); }, function () { settle(false); });
+      // Bounded readiness: a slow or broken journal never delays the first
+      // resend beyond readyTimeout — the sync storage path takes over.
+      o.timers.set(function () { settle(false); }, o.readyTimeout);
+    }) : Promise.resolve();
+
+    // Opening the DB can succeed while a subsequent transaction stalls.
+    // Bound the read itself so a late result cannot revive an old packet.
+    function bounded(operation, fallback) {
+      return new Promise(function (resolve) {
+        var timer = o.timers.set(function () { resolve(fallback); }, o.readyTimeout);
+        function done(value) { o.timers.clear(timer); resolve(value); }
+        Promise.resolve(operation).then(done, function () { done(fallback); });
+      });
+    }
+
+    function hydrateJournal() {
+      return bounded(journal.all(), []).then(function (rows) {
+        (rows || []).forEach(function (row) {
+          try {
+            var key = String((row && row.key) || "");
+            if (!key.startsWith(prefix)) return;
+            var id = key.slice(prefix.length);
+            if (!id) return;
+            var saved = typeof (row && row.snapshot) === "string" ? JSON.parse(row.snapshot) : null;
+            if (!saved || !Number.isFinite(saved.createdAt) || o.now() - saved.createdAt >= lifetime) {
+              Promise.resolve(journal.del(id)).catch(function () {});
+              return;
+            }
+            if (saved.finished === true) {
+              if (entries[id]?.restored) delete entries[id];
+              if (!entries[id] && o.storage) o.storage.removeItem(key);
+              return;
+            }
+            if (entries[id]) return;
+            if (!valid(id, saved.envelope) || !Number.isInteger(saved.attempts) ||
+                saved.attempts < 0 || saved.attempts > o.maxAttempts) return;
+            var order = Number.isSafeInteger(saved.order) ? saved.order : 0;
+            var snapshot = JSON.stringify({ envelope: saved.envelope, createdAt: saved.createdAt, order: order,
+              attempts: saved.attempts, retryAt: saved.retryAt || 0 });
+            // Re-arm the sync mirror so every existing cross-tab guard
+            // (stillPending) keeps working against localStorage. A differing
+            // local record stays authoritative; a failed write leaves the
+            // entry journal-only.
+            var armed = null;
+            try {
+              if (o.storage) {
+                var current = o.storage.getItem(prefix + id);
+                if (current === snapshot) armed = snapshot;
+                else if (!current) { o.storage.setItem(prefix + id, snapshot); armed = snapshot; }
+                else return;
+              }
+            } catch (_) { armed = null; }
+            nextOrder = Math.max(nextOrder, order);
+            entries[id] = { id: id, envelope: saved.envelope, meta: {}, restored: true, stored: armed, order: order,
+              retryAt: saved.retryAt || 0, status: MESSAGE_STATES.FAILED, attempts: saved.attempts,
+              createdAt: saved.createdAt, durable: null };
+          } catch (_) { /* skip malformed journal row */ }
+        });
+      });
+    }
+    var hydration = journal && prefix
+      ? journalReady.then(function () { return journalUsable ? hydrateJournal() : null; }).catch(function () {})
+      : journalReady;
+
+    function commitJournal(entry, snapshotOrNull) {
+      return journalReady.then(function () {
+        if (!journalUsable) return;
+        if (snapshotOrNull === null && journal.finish) return bounded(journal.finish(entry.id, entry.createdAt));
+        return bounded(snapshotOrNull === null ? journal.del(entry.id) : journal.set(entry.id, snapshotOrNull));
+      }).catch(function () { /* journal write failures never block delivery */ });
+    }
+
     function valid(id, packet) {
       return packet && (packet.event === "message.single.send" || packet.event === "message.group.send") &&
         packet.request_id === id && packet.data && packet.data.client_message_id === id &&
@@ -263,27 +447,34 @@
       } catch (_) { return false; }
     }
     function save(entry, remove, confirmed = false) {
-      if (!prefix || !o.storage) return;
+      if (!prefix) return;
+      // Durable op: undefined = nothing to do, null = delete, string = put.
+      var durable = undefined;
       try {
         const key = prefix + entry.id;
         if (remove) {
-          // Rejection relates only to the attempted envelope. An ACK settles
-          // the idempotency ID even if a replacement was prepared meanwhile.
-          if (!confirmed) {
-            const current = o.storage.getItem(key);
-            if (current && current !== entry.stored &&
-                JSON.stringify(JSON.parse(current).envelope) !== JSON.stringify(entry.envelope)) return;
+          if (o.storage) {
+            // Rejection relates only to the attempted envelope. An ACK settles
+            // the idempotency ID even if a replacement was prepared meanwhile.
+            if (!confirmed) {
+              const current = o.storage.getItem(key);
+              if (current && current !== entry.stored &&
+                  JSON.stringify(JSON.parse(current).envelope) !== JSON.stringify(entry.envelope)) return;
+            }
+            o.storage.removeItem(key);
           }
-          o.storage.removeItem(key);
           entry.stored = null;
-        } else if (valid(entry.id, entry.envelope) && stillPending(entry)) {
+          durable = null;
+        } else if (valid(entry.id, entry.envelope) && (!o.storage || stillPending(entry))) {
           const snapshot = JSON.stringify({
             envelope: entry.envelope, createdAt: entry.createdAt, order: entry.order, attempts: entry.attempts, retryAt: entry.retryAt || 0
           });
-          o.storage.setItem(key, snapshot);
-          entry.stored = snapshot;
+          durable = snapshot;
+          if (o.storage) o.storage.setItem(key, snapshot);
+          entry.stored = o.storage ? snapshot : null;
         }
       } catch (_) { /* Storage unavailable: in-memory delivery remains active. */ }
+      if (journal && durable !== undefined) entry.durable = commitJournal(entry, durable);
     }
     function refreshPending() {
       if (!prefix || !o.storage) return;
@@ -400,11 +591,27 @@
         if (!entry) return false;
         return setStatus(entry, status);
       },
+      // Resolves once this entry's durable journal commit has completed
+      // (or immediately when no journal is supported). Callers transport
+      // only after this so a crash right after enqueue cannot lose the
+      // already-sent message.
+      flush: function (clientMessageId) {
+        if (!journal) return Promise.resolve();
+        var entry = entries[clientMessageId];
+        return Promise.all([hydration, entry ? entry.durable : null]).then(function () {}, function () {});
+      },
       // Re-deliver every entry that has not been confirmed, with the SAME
       // client_message_id (server-side idempotency makes this safe).
       resendPending: function () {
-        if (prefix && o.locks) return o.locks.request(prefix, resend);
-        return resend();
+        if (!journal) {
+          if (prefix && o.locks) return o.locks.request(prefix, resend);
+          return resend();
+        }
+        // Bounded journal readiness + hydration before the first resend.
+        return hydration.then(function () {
+          if (prefix && o.locks) return o.locks.request(prefix, resend);
+          return resend();
+        });
       },
       get: function (id) { return entries[id]; },
       all: function () { return Object.keys(entries).map(function (k) { return entries[k]; }); },
@@ -413,6 +620,7 @@
     function resend() {
       refreshPending();
       var resent = [];
+      var durableWaits = journal ? Promise.resolve() : null;
       Object.values(entries).sort((a, b) =>
         a.createdAt - b.createdAt || a.order - b.order || a.id.localeCompare(b.id)
       ).forEach(function (entry) {
@@ -430,15 +638,25 @@
           // Give an unconfirmed durable packet another budget after cooldown.
           entry.attempts = 0;
         }
-        if (o.onDeliver && o.onDeliver(entry.envelope, entry)) {
-          entry.attempts += 1;
-          entry.retryAt = o.now() + (entry.attempts >= o.maxAttempts ? 60000 : o.ackTimeout);
-          save(entry);
-          setStatus(entry, MESSAGE_STATES.SENDING);
-          armAckTimer(entry);
-          resent.push(entry);
-        }
+        var deliver = function () {
+          if (entry.retryable === false || !stillPending(entry) ||
+              [MESSAGE_STATES.SENT, MESSAGE_STATES.DELIVERED, MESSAGE_STATES.READ].includes(entry.status)) return;
+          if (o.onDeliver && o.onDeliver(entry.envelope, entry)) {
+            entry.attempts += 1;
+            entry.retryAt = o.now() + (entry.attempts >= o.maxAttempts ? 60000 : o.ackTimeout);
+            save(entry);
+            setStatus(entry, MESSAGE_STATES.SENDING);
+            armAckTimer(entry);
+            resent.push(entry);
+          }
+        };
+        // Durable save BEFORE transport when the journal is supported.
+        if (durableWaits) durableWaits = durableWaits.then(function () { return entry.durable; }).then(deliver);
+        else deliver();
       });
+      if (durableWaits) {
+        return durableWaits.then(function () { return resent; });
+      }
       return resent;
     }
   }
@@ -627,6 +845,7 @@
     canTransitionMessage: canTransitionMessage,
     createConnection: createConnection,
     createOutbox: createOutbox,
+    createIndexedDbJournal: createIndexedDbJournal,
     createSyncWalker: createSyncWalker,
     createApplyQueue: createApplyQueue,
     createSeenRegistry: createSeenRegistry,

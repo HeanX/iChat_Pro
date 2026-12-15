@@ -1,4 +1,10 @@
-"""Local Chromium smoke test. Uses a temporary SQLite database and loopback Daphne."""
+"""Local Chromium smoke test. Uses a temporary SQLite database and loopback Daphne.
+
+--weak-network --reliability-soak adds a bounded reliability regression that
+exits and restarts the real test browser process on one persistent profile and
+measures exactly-once recovery of pending encrypted outbox envelopes.
+"""
+import json
 import os
 import secrets
 import socket
@@ -57,6 +63,201 @@ def exercise_outbox_tabs(browser):
         print("Five pre-opened tabs share one resend and respect late ACK OK")
     finally:
         context.close()
+
+
+def soak_round_count(argv=None):
+    """Opt-in soak size: disabled unless --reliability-soak, bounded to 1..20.
+
+    Repeatable by design: --soak-rounds=N picks any bounded loop count and
+    every run starts from a disposable profile directory.
+    """
+    argv = list(sys.argv if argv is None else argv)
+    if "--reliability-soak" not in argv:
+        return 0
+    rounds = 3
+    for flag in argv:
+        if flag.startswith("--soak-rounds="):
+            try:
+                rounds = int(flag.partition("=")[2])
+            except ValueError:
+                raise SystemExit(f"--soak-rounds needs an integer, got {flag!r}")
+    return max(1, min(rounds, 20))
+
+
+def soak_summary(stats):
+    """Validate the measured soak counters and return the one-line report."""
+    fields = ("rounds", "deliveries", "duplicates", "pending_recovered",
+              "injected_losses", "session_boundaries")
+    missing = [field for field in fields if field not in stats]
+    if missing:
+        raise ValueError(f"Soak stats missing measurements: {', '.join(missing)}")
+    rounds = stats["rounds"]
+    if rounds < 1:
+        raise ValueError("Soak ran zero rounds")
+    if stats["injected_losses"] < 1:
+        raise ValueError("Soak recorded no injected transport errors")
+    if stats["deliveries"] != rounds or stats["pending_recovered"] != rounds:
+        raise ValueError(f"Soak lost or duplicated deliveries: {stats}")
+    if stats["duplicates"]:
+        raise ValueError(f"Soak delivered {stats['duplicates']} duplicates: {stats}")
+    if stats["session_boundaries"] != rounds:
+        raise ValueError(f"Soak missed document session boundaries: {stats}")
+    return (f"Reliability soak: {rounds} rounds, {stats['deliveries']} exactly-once deliveries, "
+            f"{stats['pending_recovered']} pending envelopes recovered after real browser exit, "
+            f"{stats['duplicates']} duplicates, {stats['injected_losses']} injected transport losses, "
+            f"{stats['session_boundaries']} fresh document sessions on one profile OK")
+
+
+def exercise_reliability_soak(pw, url, password, credential, peer, rounds):
+    """Opt-in soak: real Chromium exit and restart on one persistent profile.
+
+    Every bounded round drops one encrypted outbox send behind a fake ACK,
+    exits the browser process, relaunches the same profile and measures
+    exactly-once recovery of the persisted envelope from the live peer page.
+    Only Playwright-managed test browsers are started and stopped.
+    """
+    rounds = max(1, min(int(rounds), 20))
+    stats = {"rounds": rounds, "deliveries": 0, "duplicates": 0,
+             "pending_recovered": 0, "injected_losses": 0, "session_boundaries": 0}
+    soak_errors = []
+    # Runs before the app's own scripts: captures the outbox exactly as the
+    # previous browser process persisted it, plus the fresh session boundary.
+    snapshot_js = (
+        "window.__soakOutbox = {};"
+        "window.__soakSessionEntries = sessionStorage.length;"
+        "for (const [key, value] of Object.entries(localStorage))"
+        " if (key.startsWith('ichat:outgoing:')) window.__soakOutbox[key] = value;"
+    )
+    with tempfile.TemporaryDirectory(prefix="soak-profile-") as profile:
+
+        def launch():
+            context = pw.chromium.launch_persistent_context(profile)
+            context.add_init_script(snapshot_js)
+            page = context.new_page()
+            page.set_default_timeout(28000)
+            page.on("response", lambda response: soak_errors.append((response.status, response.url))
+                    if response.status >= 500 and "/api/" in response.url else None)
+            return context, page
+
+        def open_sender(page, first):
+            page.goto(url + "/", wait_until="domcontentloaded")
+            if "/login" in page.url:
+                assert first, "browser did not retain the authenticated session"
+                page.goto(url + "/login/?mode=password", wait_until="domcontentloaded")
+                page.fill('[name=username]', "syncAlice")
+                page.fill('[name=password]', password)
+                page.click("#submit-btn")
+                page.wait_for_url(url + "/", wait_until="domcontentloaded")
+            if first:
+                # One recovery per profile: later rounds restore the unlocked
+                # vault from the same IndexedDB without any user action.
+                page.wait_for_selector('#sidebar-chat-view [data-key-preview]')
+                page.wait_for_function("typeof conversationsById !== 'undefined' && !!conversationsById[1]")
+                page.evaluate("selectChat(1)")
+                page.click('#sidebar-chat-view [data-key-restore]')
+                page.click('[data-vault-action=recover]')
+                page.wait_for_selector('#key-vault-dialog:not([aria-busy]) [data-vault-view=unlock]:visible')
+                page.fill('[data-vault-view=unlock] [name=credential]', credential)
+                page.click('[data-vault-view=unlock] [type=submit]')
+            page.wait_for_function("!!window.iChatKeyVault?.current() && typeof conversationsById !== 'undefined' && !!conversationsById[1]")
+            page.wait_for_function("typeof chatStartupComplete !== 'undefined' && chatStartupComplete")
+            page.evaluate("selectChat(1)")
+
+        def verify_recovery(page, pending):
+            # Same profile, new browser process and document session: the
+            # persisted envelope must match byte for byte before the app runs.
+            assert page.evaluate("() => window.__soakSessionEntries") == 0, \
+                "sessionStorage survived the browser process exit"
+            snapshot = page.evaluate("() => window.__soakOutbox")
+            if pending["key"] in snapshot or "--crash-profile" not in sys.argv:
+                assert pending["key"] in snapshot, "pending record missing after browser restart"
+                assert json.loads(snapshot[pending["key"]])["envelope"] == pending["envelope"]
+            else:
+                # The durable journal must restore the identical transport packet
+                # even if the process died before localStorage reached disk.
+                page.wait_for_function("id => !!chatOutbox.get(id)", arg=pending["id"])
+                assert page.evaluate("id => chatOutbox.get(id)?.envelope", pending["id"]) == pending["envelope"]
+                stats["journal_only"] += 1
+            assert pending["text"] not in pending["payload"], "outbox stored plaintext"
+            for stale in set(snapshot) - {pending["key"]}:
+                assert not page.evaluate("id => !!chatOutbox.get(id)", json.loads(snapshot[stale])["envelope"]["request_id"]), "settled packet resurrected"
+            stats["session_boundaries"] += 1
+            stats["pending_recovered"] += 1
+            peer.wait_for_function(
+                "t => messages.some(m => m.text === t && typeof m.id === 'number')",
+                arg=pending["text"], timeout=30000)
+            seen = peer.evaluate("t => messages.filter(m => m.text === t).length", pending["text"])
+            stats["deliveries"] += seen
+            stats["duplicates"] += seen - 1
+            page.wait_for_function("!Object.keys(localStorage).some(k => k.startsWith('ichat:outgoing:'))",
+                                   timeout=30000)
+            page.wait_for_function("t => messages.filter(m => m.text === t).length === 1",
+                                   arg=pending["text"], timeout=30000)
+
+        # Start with an established login. A crash immediately after signing
+        # in can drop the browser cookie before its first disk checkpoint.
+        context, page = launch()
+        try:
+            open_sender(page, first=True)
+        finally:
+            context.close()
+        stats["journal_only"] = 0
+        pending = None
+        for index in range(1, rounds + 1):
+            text = f"soak-r{index}"
+            context, page = launch()
+            try:
+                open_sender(page, first=False)
+                if pending:
+                    verify_recovery(page, pending)
+                # Drop one send after encryption but before any ACK: a fake
+                # success leaves the encrypted envelope pending in localStorage.
+                page.evaluate("wsClient.sendPayload = () => true")
+                page.fill("#chat-input-textarea", text)
+                page.evaluate("sendMessage()")
+                page.wait_for_function("Object.keys(localStorage).some(k => k.startsWith('ichat:outgoing:'))")
+                keys = page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('ichat:outgoing:'))")
+                assert len(keys) == 1, keys
+                payload = page.evaluate("key => localStorage[key]", keys[0])
+                assert text not in payload, 'plaintext in pending envelope'
+                pending = {"key": keys[0], "payload": payload, "text": text}
+                pending["envelope"] = json.loads(payload)["envelope"]
+                pending["id"] = pending["envelope"]["request_id"]
+                stats["injected_losses"] += 1
+                if "--crash-profile" in sys.argv:
+                    # Crash before the usual localStorage disk checkpoint.
+                    # Only the disposable Playwright browser receives this command.
+                    from playwright.sync_api import Error
+                    page.wait_for_function("id => chatOutbox.get(id)?.attempts > 0", arg=pending["id"])
+                    page.evaluate("id => chatOutbox.flush(id)", pending["id"])
+                    # Force a missing mirror on alternate rounds, regardless of
+                    # platform flush timing. Keep IndexedDB untouched.
+                    if index % 2 == 1:
+                        page.evaluate("key => localStorage.removeItem(key)", pending["key"])
+                    browser = context.browser
+                    assert browser and browser.is_connected()
+                    cdp = browser.new_browser_cdp_session()
+                    try:
+                        cdp.send("Browser.crash")
+                    except Error:
+                        if browser.is_connected():
+                            raise
+                    assert not browser.is_connected(), "browser did not exit"
+                    print(f"Disposable Chromium crashed after enqueue, round {index}")
+            finally:
+                # Real browser process exit: Playwright tears down the Chromium
+                # instance it launched; only the profile directory persists.
+                if context.browser and context.browser.is_connected():
+                    context.close()
+        # A final relaunch recovers the last round's pending envelope.
+        context, page = launch()
+        try:
+            open_sender(page, first=False)
+            verify_recovery(page, pending)
+        finally:
+            context.close()
+    assert not soak_errors, soak_errors
+    print(soak_summary(stats), "journal-only recoveries:", stats["journal_only"])
 
 
 def exercise(url, password, secondary_url, restart=None):
@@ -238,7 +439,7 @@ def exercise(url, password, secondary_url, restart=None):
             if manual or recover or resume:
                 page.wait_for_selector("#sidebar-chat-view [data-key-preview]")
                 # PostgreSQL and SQLite order empty conversations differently.
-                page.wait_for_function("!!conversationsById[1]")
+                page.wait_for_function("typeof conversationsById !== 'undefined' && !!conversationsById[1]")
                 page.evaluate("selectChat(1)")
                 page.wait_for_selector(".key-sync-placeholder")
                 assert not page.locator("#key-vault-dialog").is_visible()
@@ -468,8 +669,8 @@ def exercise(url, password, secondary_url, restart=None):
                     started = time.monotonic()
                     a.evaluate("syncCatchUp()")
                     a.wait_for_function("typeof chatSyncInFlight === 'object' && !chatSyncInFlight[1]")
-                    recovery = time.monotonic() - started
-                    assert hits["throttled"] >= 1 and recovery >= latency_ms / 1000, (hits, recovery)
+                    recovery_seconds = time.monotonic() - started
+                    assert hits["throttled"] >= 1 and recovery_seconds >= latency_ms / 1000, (hits, recovery_seconds)
                     a.wait_for_function("messages.some(m => m.text === 'weak-network')")
                     healed = hits["throttled"]
                     # A healed cursor walk must not re-apply anything.
@@ -479,7 +680,7 @@ def exercise(url, password, secondary_url, restart=None):
                     assert a.evaluate("messages.filter(m => m.text === 'weak-network').length") == 1
                     assert peer.evaluate("messages.filter(m => m.text === 'weak-network').length") == 1
                     print(f"Weak network: {hits['lost']} hits lost, recovery on throttled catch-up "
-                          f"in {recovery:.1f}s, no duplicates OK")
+                          f"in {recovery_seconds:.1f}s, no duplicates OK")
                 finally:
                     broken[0] = False
                     a.unroute("**/api/conversations/*/sync/**", throttled_sync)
@@ -496,6 +697,9 @@ def exercise(url, password, secondary_url, restart=None):
                 assert peer.evaluate("messages.filter(m => m.text === 'after-server-restart').length") == 1
                 assert a.evaluate("messages.filter(m => m.text === 'after-server-restart').length") == 1
                 print("Server restart auto-reconnect and single delivery OK")
+            soak_rounds = soak_round_count(sys.argv)
+            if soak_rounds:
+                exercise_reliability_soak(pw, url, password, recovery["syncAlice"], peer, soak_rounds)
             browser.close()
             return
         if "--scan-races" in sys.argv:
@@ -734,8 +938,12 @@ def exercise(url, password, secondary_url, restart=None):
 
 
 def main():
+    if "--crash-profile" in sys.argv and "--reliability-soak" not in sys.argv:
+        raise SystemExit("--crash-profile requires --reliability-soak")
     if "--weak-network" in sys.argv and not __debug__:
         raise SystemExit("--weak-network needs unoptimized Python: -O would strip its assertions")
+    if "--reliability-soak" in sys.argv and "--weak-network" not in sys.argv:
+        raise SystemExit("--reliability-soak runs inside the --weak-network regression")
     root = Path(__file__).resolve().parents[1]
     os.chdir(root)
     sys.path.insert(0, str(root))

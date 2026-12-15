@@ -2234,6 +2234,9 @@ function connectWebSocket() {
   const requestBinding = () => vaultSocket.requestBind(window.iChatKeyVault?.sessionState?.());
   for (const event of ['ichat:vault-ready', 'ichat:vault-unlocked', 'ichat:vault-locked']) {
     window.addEventListener(event, requestBinding);
+    window.addEventListener(event, () => {
+      if (document.getElementById('key-status-text')?.getClientRects().length) void refreshKeyUI();
+    });
   }
   window.addEventListener('ichat:vault-compat-synced', event => {
     clearE2EEKeyError();
@@ -9514,6 +9517,15 @@ async function refreshKeyUI() {
   const uploadBtn = document.getElementById('btn-key-upload');
 
   const infoCard = document.getElementById('key-info-card');
+  const session = window.iChatKeyVault?.sessionState?.();
+  if (session && !session.unlocked && !session.legacyAllowed) {
+    if (statusText) statusText.textContent = session.ready ? window.t('vault_locked_device') : '…';
+    if (infoCard) infoCard.hidden = true;
+    if (fpEl) fpEl.textContent = '';
+    if (genBtn) genBtn.disabled = true;
+    if (uploadBtn) uploadBtn.disabled = true;
+    return;
+  }
   if (infoCard) infoCard.hidden = !record?.key_fingerprint;
   if (fpEl) fpEl.textContent = record?.key_fingerprint ? displayKeyFingerprint(record.key_fingerprint) : '';
   if (record && record.key_fingerprint) {

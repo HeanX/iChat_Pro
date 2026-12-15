@@ -1,5 +1,5 @@
 {% load static %}
-<link rel="stylesheet" href="{% static 'css/key-vault.css' %}?v=20261214-vault2">
+<link rel="stylesheet" href="{% static 'css/key-vault.css' %}?v=20261215-sync5">
 <link rel="stylesheet" href="{% static 'css/auth.css' %}?v=20261203-auth-v8">
 <dialog id="key-vault-dialog" class="key-vault-dialog" aria-labelledby="key-vault-title"
         data-online-sync="{{ e2ee_online_sync|yesno:'true,false' }}"
@@ -34,6 +34,14 @@
         </button>
       </div>
       <button type="button" data-vault-action="saved" class="auth-submit" data-vault-primary data-i18n="vault_saved">I saved it</button>
+    </section>
+
+    <section data-vault-view="reminder" hidden>
+      <p class="vault-lead" data-i18n="vault_pending_help"></p>
+      <div class="vault-btn-stack">
+        <button type="button" class="auth-submit" data-vault-action="secure-device" data-i18n="vault_manage_vault">Manage devices</button>
+        <button type="button" class="vault-btn-secondary" data-vault-action="backup-confirmed" data-i18n="vault_saved">I saved it</button>
+      </div>
     </section>
 
     <section data-vault-view="retry" hidden>

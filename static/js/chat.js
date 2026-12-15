@@ -415,6 +415,10 @@ Object.defineProperty(window, 'replyToMessage', {
   enumerable: true, configurable: true
 });
 Object.defineProperty(window, 'typingUsers', { get() { return typingUsers; }, enumerable: true, configurable: true });
+// Read-only pagination state for satellite modules (e.g. history-search.js)
+// that need to page history toward a specific message id.
+Object.defineProperty(window, 'messagePage', { get() { return messagePage; }, enumerable: true, configurable: true });
+Object.defineProperty(window, 'hasMoreMessages', { get() { return hasMoreMessages; }, enumerable: true, configurable: true });
 
 function formatClockTime(date = new Date()) {
   let timeFormat = '24h';
@@ -2234,6 +2238,9 @@ function connectWebSocket() {
   const requestBinding = () => vaultSocket.requestBind(window.iChatKeyVault?.sessionState?.());
   for (const event of ['ichat:vault-ready', 'ichat:vault-unlocked', 'ichat:vault-locked']) {
     window.addEventListener(event, requestBinding);
+    window.addEventListener(event, () => {
+      if (document.getElementById('key-status-text')?.getClientRects().length) void refreshKeyUI();
+    });
   }
   window.addEventListener('ichat:vault-compat-synced', event => {
     clearE2EEKeyError();
@@ -2976,6 +2983,7 @@ function trackReadExpiry(conversationId, messageId, deadline) {
   if (readTimers.has(key)) return;
   const expire = () => {
     readTimers.delete(key);
+    window.HistorySearch?.invalidate();
     // Keep expiry terminal even if an older history request or decrypt resolves later.
     messageMutations.set(key, { deleted: true, expired: true });
     if (Number(activeChatId) === Number(conversationId)) {
@@ -3049,6 +3057,7 @@ function applyMessageMutation(msg, { deleted = false, sender_id }) {
 }
 
 function handleMessageRecalled(data) {
+  window.HistorySearch?.invalidate();
   const payload = data.data || data;
   refreshAfterMutation(payload);
   if (payload.conversation_id != null && Number(payload.conversation_id) !== Number(activeChatId)) return;
@@ -3060,6 +3069,7 @@ function handleMessageRecalled(data) {
 }
 
 function handleMessageDeleted(data) {
+  window.HistorySearch?.invalidate();
   const payload = data.data || data;
   refreshAfterMutation(payload, true);
   if (payload.conversation_id != null && Number(payload.conversation_id) !== Number(activeChatId)) return;
@@ -4206,6 +4216,7 @@ function isChatSearchOpen() {
 }
 
 function openChatSearch() {
+  if (window.HistorySearch?.open) return window.HistorySearch.open('current');
   const els = getChatSearchEls();
   if (!els.overlay || !els.input) return;
   const header = document.getElementById("chat-header-normal");
@@ -7697,6 +7708,7 @@ function runFileDownload(btn, container, conv, fileId) {
     window.showToast && window.showToast('File transfer module not loaded.');
     return Promise.resolve(null);
   }
+  if (btn.classList.contains?.('downloading')) return Promise.resolve(null);
   btn.classList.add('downloading');
   btn.innerHTML = '<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i> Downloading...';
   lucide.createIcons();
@@ -7723,6 +7735,11 @@ function runFileDownload(btn, container, conv, fileId) {
     btn.classList.remove('downloading');
     btn.innerHTML = '<i data-lucide="alert-circle" class="w-4 h-4"></i> Failed';
     lucide.createIcons();
+    if (err?.code === 'download_resume_failed') {
+      btn.textContent = '继续下载';
+      window.showToast?.('下载中断，点击继续下载可复用已验证的分块。');
+      return null;
+    }
     console.error('File download failed:', err);
     window.showToast && window.showToast('Download failed: ' + ((err && err.message) || 'Unknown error'));
     return null;
@@ -9514,6 +9531,15 @@ async function refreshKeyUI() {
   const uploadBtn = document.getElementById('btn-key-upload');
 
   const infoCard = document.getElementById('key-info-card');
+  const session = window.iChatKeyVault?.sessionState?.();
+  if (session && !session.unlocked && !session.legacyAllowed) {
+    if (statusText) statusText.textContent = session.ready ? window.t('vault_locked_device') : '…';
+    if (infoCard) infoCard.hidden = true;
+    if (fpEl) fpEl.textContent = '';
+    if (genBtn) genBtn.disabled = true;
+    if (uploadBtn) uploadBtn.disabled = true;
+    return;
+  }
   if (infoCard) infoCard.hidden = !record?.key_fingerprint;
   if (fpEl) fpEl.textContent = record?.key_fingerprint ? displayKeyFingerprint(record.key_fingerprint) : '';
   if (record && record.key_fingerprint) {
@@ -9976,7 +10002,7 @@ window.toggleTheme = function() {
 };
 
   // ── File transfer: paperclip / attach button ─────────────────────
-  const attachBtn = document.querySelector('.telegram-composer-action[title="Attach Document"]');
+  const attachBtn = document.querySelector('.telegram-composer-action[data-i18n-title="attach_document"]');
   if (attachBtn) {
     attachBtn.addEventListener('click', function (e) {
       e.preventDefault();

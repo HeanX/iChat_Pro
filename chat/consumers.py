@@ -940,7 +940,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             'sender_name': sender_name,
             'sender_initials': ChatConsumer.initials(sender_name),
             'sender_avatar_color': ChatConsumer.avatar_color(sender_name),
-            'sender_avatar_url': ChatConsumer.avatar_url(group_msg.sender),
+            'sender_avatar_url': ChatConsumer.avatar_url(group_msg.sender, viewer_id or recipient.receiver_id),
             'receiver_id': recipient.receiver_id,
             'message_type': group_msg.message_type,
             **messaging.group_recipient_envelope(recipient, viewer_id, device_id),
@@ -989,7 +989,10 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         return file_obj
 
     @staticmethod
-    def avatar_url(user):
+    def avatar_url(user, viewer_id):
+        from accounts.models import may_see_avatar
+        if not may_see_avatar(viewer_id, user):
+            return ""
         try:
             if user.profile and user.profile.avatar:
                 timestamp = int(user.profile.updated_at.timestamp())

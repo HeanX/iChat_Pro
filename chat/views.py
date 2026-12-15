@@ -145,6 +145,10 @@ def _visible_peer_profile_payload(request, peer):
     can_view_birthday = _can_view_privacy_field(request.user, peer, 'birthday_visibility')
     can_view_photo = _can_view_privacy_field(request.user, peer, 'profile_photo_visibility')
     is_contact = _are_contacts(request.user, peer)
+    # Location has no per-user visibility policy column (adding one would
+    # require a migration), so it fails closed: only the user themself and
+    # their established contacts may see it in peer payloads.
+    can_view_location = request.user == peer or is_contact
 
     return {
         'peer_email': peer.email if (request.user == peer or is_contact) else '',
@@ -152,7 +156,7 @@ def _visible_peer_profile_payload(request, peer):
         'peer_last_name': peer.last_name,
         'peer_bio': (profile.bio if profile and can_view_bio else ''),
         'peer_phone_number': (profile.phone_number if profile and can_view_phone else ''),
-        'peer_location': (profile.location if profile else ''),
+        'peer_location': (profile.location if profile and can_view_location else ''),
         'peer_birthday': profile.birthday.isoformat() if profile and profile.birthday and can_view_birthday else '',
         'peer_can_view_bio': can_view_bio,
         'peer_can_view_phone_number': can_view_phone,
@@ -2538,52 +2542,99 @@ def _deep_merge(base, override):
 # ---------------------------------------------------------------------------
 # P2 T06: Privacy & Security API
 # ---------------------------------------------------------------------------
+#
+# Audit of supported policy data — which settings the server actually reads
+# and enforces today:
+#
+#   last_seen_visibility       → user_presence_view (presence/last seen)
+#   profile_photo_visibility   → _avatar_url (every chat/avatar payload)
+#   phone_number_visibility    → _visible_peer_profile_payload, QR card
+#   bio_visibility             → _visible_peer_profile_payload, QR card
+#   birthday_visibility        → _visible_peer_profile_payload
+#   who_can_send_messages      → _can_initiate_conversation /
+#                                _can_send_private_message (conversation
+#                                creation gate; in-conversation sends between
+#                                active members are intentionally not gated)
+#   who_can_add_me_to_groups   → group_invitation_denial, create_group_view,
+#                                group_invite_candidates_view
+#   self_destruct_seconds      → read-timer enforcement (messaging service,
+#                                consumers)
+#   auto_delete_messages_days  → _effective_auto_delete_seconds
+#
+# Everything else in UserPrivacySettings is legacy data with NO backing
+# feature.  No code path reads it to change behaviour, so the UI must not
+# offer it, and writes to it are refused (fail closed) instead of saved to
+# feign support.  Four legacy fields are still writable purely for backward
+# compatibility with older clients/tests that already persist them
+# (gifts_visibility, saved_music_visibility, passkey_enabled, login_email);
+# they remain stored-only and are reported as unimplemented.
 
-_PRIVACY_STRING_FIELDS = {
+# Visibility fields whose policy is genuinely enforced server-side.
+_IMPLEMENTED_VISIBILITY_FIELDS = {
     'last_seen_visibility',
     'profile_photo_visibility',
     'phone_number_visibility',
     'bio_visibility',
-    'forward_link_visibility',
     'birthday_visibility',
+}
+
+# Stored for backward compatibility only; the corresponding features
+# (gifts, saved music) do not exist, so no view ever reads them.
+_LEGACY_VISIBILITY_FIELDS = {
     'gifts_visibility',
     'saved_music_visibility',
+}
+
+# Group invitations also support nobody.
+_IMPLEMENTED_PERMISSION_FIELDS = {
+    'who_can_send_messages',
     'who_can_add_me_to_groups',
 }
 
-# Permission fields only accept 'everyone' or 'contacts' - 'nobody' is NOT valid here
-_PRIVACY_PERMISSION_FIELDS = {
-    'who_can_send_messages',
-    'who_can_voice_video_call',
-}
+# Legacy toggles with no backing feature.  Kept writable only so existing
+# clients/tests that persist them keep working; nothing enforces them.
+_LEGACY_BOOL_FIELDS = {'passkey_enabled'}
+_LEGACY_EMAIL_FIELDS = {'login_email'}
 
-_PRIVACY_BOOL_FIELDS = {
+# Unsupported toggles: writes are refused outright (fail closed).  There is
+# no feature behind them and no compatibility contract requires storing them.
+_UNSUPPORTED_PRIVACY_FIELDS = frozenset({
+    'forward_link_visibility',        # forwards never link back to the author
+    'who_can_voice_video_call',       # no calling feature exists
+    'sensitive_content_filter',       # no media filtering feature exists
+    'passcode_lock_enabled',          # no passcode lock feature exists
+    'two_step_verification_enabled',  # no 2SV flow exists
+    'passcode',                       # placeholder column, never functional
+})
+
+_IMPLEMENTED_PRIVACY_FIELDS = (
+    _IMPLEMENTED_VISIBILITY_FIELDS
+    | _IMPLEMENTED_PERMISSION_FIELDS
+    | {'self_destruct_seconds', 'auto_delete_messages_days'}
+)
+
+_UNIMPLEMENTED_PRIVACY_FIELDS = frozenset({
+    'forward_link_visibility',
+    'gifts_visibility',
+    'saved_music_visibility',
+    'who_can_voice_video_call',
     'sensitive_content_filter',
     'passcode_lock_enabled',
     'two_step_verification_enabled',
     'passkey_enabled',
-}
-
-_PRIVACY_INT_FIELDS = {
-    'auto_delete_messages_days',
-}
-
-_PRIVACY_EMAIL_FIELDS = {
     'login_email',
-}
-
-_ALLOWED_PRIVACY_FIELDS = (
-    _PRIVACY_STRING_FIELDS
-    | _PRIVACY_PERMISSION_FIELDS
-    | _PRIVACY_BOOL_FIELDS
-    | _PRIVACY_INT_FIELDS
-    | {'self_destruct_seconds'}
-    | _PRIVACY_EMAIL_FIELDS
-)
+    'passcode',
+})
 
 
 def _serialize_privacy_settings(ps):
-    """Convert a UserPrivacySettings instance to a JSON-safe dict."""
+    """Convert a UserPrivacySettings instance to a JSON-safe dict.
+
+    Serializes the stored value of every column so older clients keep
+    working; callers must consult ``implemented_fields`` /
+    ``unimplemented_fields`` in the response before presenting anything,
+    because several columns are legacy data with no enforcing feature.
+    """
     return {
         'last_seen_visibility': ps.last_seen_visibility,
         'profile_photo_visibility': ps.profile_photo_visibility,
@@ -2606,33 +2657,55 @@ def _serialize_privacy_settings(ps):
     }
 
 
+def _privacy_field_metadata():
+    """Clearly identify which policy fields are enforced vs stored-only."""
+    return {
+        'implemented_fields': sorted(_IMPLEMENTED_PRIVACY_FIELDS),
+        'unimplemented_fields': sorted(_UNIMPLEMENTED_PRIVACY_FIELDS),
+    }
+
+
 @login_required(login_url='login')
 def privacy_settings_view(request):
     """Get or update privacy settings for the current user."""
     ps, _ = UserPrivacySettings.objects.get_or_create(user=request.user)
 
     if request.method == 'GET':
-        return JsonResponse({'settings': _serialize_privacy_settings(ps)})
+        return JsonResponse({
+            'settings': _serialize_privacy_settings(ps),
+            **_privacy_field_metadata(),
+        })
 
     if request.method == 'POST':
         data = _json_body(request)
         if not data:
             return JsonResponse({'error': 'Invalid JSON.'}, status=400)
 
+        # Fail closed on unsupported toggles instead of persisting a value
+        # that no feature would ever honour.
+        attempted_unsupported = _UNSUPPORTED_PRIVACY_FIELDS.intersection(data)
+        if attempted_unsupported:
+            return JsonResponse({
+                'error': 'unsupported_setting',
+                'detail': 'These privacy options are not implemented and cannot be changed.',
+                'unsupported_fields': sorted(attempted_unsupported),
+                **_privacy_field_metadata(),
+            }, status=400)
+
         updated_fields = []
 
-        for field in _PRIVACY_STRING_FIELDS:
+        for field in _IMPLEMENTED_VISIBILITY_FIELDS | _LEGACY_VISIBILITY_FIELDS:
             if field in data and data[field] in ('everyone', 'contacts', 'nobody'):
                 setattr(ps, field, data[field])
                 updated_fields.append(field)
 
-        # Permission fields only accept 'everyone' or 'contacts' - NOT 'nobody'
-        for field in _PRIVACY_PERMISSION_FIELDS:
-            if field in data and data[field] in ('everyone', 'contacts'):
+        for field in _IMPLEMENTED_PERMISSION_FIELDS:
+            allowed = ('everyone', 'contacts', 'nobody') if field == 'who_can_add_me_to_groups' else ('everyone', 'contacts')
+            if field in data and data[field] in allowed:
                 setattr(ps, field, data[field])
                 updated_fields.append(field)
 
-        for field in _PRIVACY_BOOL_FIELDS:
+        for field in _LEGACY_BOOL_FIELDS:
             if field in data:
                 raw = data[field]
                 # Accept JSON booleans, 0/1 ints, or string "true"/"false"
@@ -2653,7 +2726,7 @@ def privacy_settings_view(request):
             ps.self_destruct_seconds = seconds
             updated_fields.append('self_destruct_seconds')
 
-        for field in _PRIVACY_INT_FIELDS:
+        for field in {'auto_delete_messages_days'}:
             if field in data:
                 try:
                     val = int(data[field])
@@ -2663,7 +2736,7 @@ def privacy_settings_view(request):
                 except (ValueError, TypeError):
                     pass
 
-        for field in _PRIVACY_EMAIL_FIELDS:
+        for field in _LEGACY_EMAIL_FIELDS:
             if field in data:
                 value = str(data[field]).strip()
                 # Allow clearing the email (empty string)
@@ -2682,6 +2755,7 @@ def privacy_settings_view(request):
             'status': 'ok',
             'settings': _serialize_privacy_settings(ps),
             'updated_fields': updated_fields,
+            **_privacy_field_metadata(),
         })
 
 # ──── T27: Auto-delete messages API ──────────────────────────────────────────────────────────────────────
@@ -3387,22 +3461,20 @@ def create_upload_session_view(request):
             if _is_blocked_by(request.user, other_member.user):
                 return JsonResponse({'error': 'conversation_forbidden', 'detail': 'You have blocked this user. Unblock them first.'}, status=403)
 
-    # ── Check concurrent upload limit ──
-    active_uploads = EncryptedFile.objects.filter(
-        owner=request.user, status=EncryptedFile.Status.UPLOADING,
-    ).count()
-    if active_uploads >= _MAX_CONCURRENT_UPLOADS:
-        return JsonResponse({
-            'error': 'upload_rate_limited',
-            'detail': f'Too many active upload sessions. Limit: {_MAX_CONCURRENT_UPLOADS}.',
-        }, status=429)
-
     # ── Idempotency check ──
     existing = EncryptedFile.objects.filter(
         owner=request.user, client_file_id=client_file_id,
     ).first()
     if existing:
+        if (existing.conversation_id != conversation.pk or existing.message_kind != message_kind
+                or existing.total_size_bytes != total_size_bytes or existing.chunk_count != chunk_count
+                or existing.chunk_size_bytes != chunk_size_bytes or existing.algorithm != algorithm
+                or any(getattr(existing, name) != str(data.get(name, ''))
+                       for name in ('encrypted_metadata', 'metadata_nonce', 'metadata_auth_tag'))):
+            return JsonResponse({'error': 'client_file_id_conflict'}, status=409)
         if existing.status == EncryptedFile.Status.UPLOADING:
+            if existing.expires_at and existing.expires_at <= timezone.now():
+                return JsonResponse({'error': 'upload_expired'}, status=410)
             uploaded_chunks = list(
                 EncryptedFileChunk.objects.filter(file=existing)
                 .values_list('chunk_index', flat=True)
@@ -3430,6 +3502,16 @@ def create_upload_session_view(request):
                 'error': 'client_file_id_conflict',
                 'detail': 'This client_file_id was already used and cannot be reused.',
             }, status=409)
+
+    # ── Check concurrent upload limit ──
+    active_uploads = EncryptedFile.objects.filter(
+        owner=request.user, status=EncryptedFile.Status.UPLOADING,
+    ).count()
+    if active_uploads >= _MAX_CONCURRENT_UPLOADS:
+        return JsonResponse({
+            'error': 'upload_rate_limited',
+            'detail': f'Too many active upload sessions. Limit: {_MAX_CONCURRENT_UPLOADS}.',
+        }, status=429)
 
     # ── Create the file record ──
     upload_id = str(uuid_lib.uuid4())

@@ -2,11 +2,16 @@ from django.contrib.auth import views as auth_views
 from django.urls import path, reverse_lazy
 from . import e2ee_views
 
-from . import email_auth, qr_login, views
+from . import email_auth, login_step, qr_login, views
 
 urlpatterns = [
     # Auth
     path('login/', views.login_view, name='login'),
+    # Optional email second step for password login
+    path('login/step/', login_step.login_step_view, name='login-step'),
+    path('login/step/code/', login_step.send_login_step_code, name='login-step-code'),
+    path('settings/login-step/', login_step.login_step_settings_view, name='login-step-settings'),
+    path('settings/login-step/code/', login_step.send_login_step_setting_code, name='login-step-setting-code'),
     path('login/qr/start/', qr_login.start, name='qr-login-start'),
     path('login/qr/status/', qr_login.status, name='qr-login-status'),
     path('login/qr/confirm/<str:token>/', qr_login.confirm, name='qr-login-confirm'),

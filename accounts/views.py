@@ -36,6 +36,7 @@ from .e2ee_access import REVOKED, error_response, logout_scope, request_session,
 from .e2ee_vault import end_device_session, revocation_scope
 from .email_auth import INVALID_CODE, REGISTRATION, consume_email_code
 from .forms import ProfileForm, RegistrationForm
+from .login_step import begin_login_step
 from .models import (
     Contact,
     FriendRequest,
@@ -43,7 +44,7 @@ from .models import (
     KeyTrust,
     UserChatFolderSettings,
     UserGeneralSettings,
-    UserPrivacySettings,
+    UserPrivacySettings, may_see_avatar,
     UserProfile,
     UserPublicKey,
     UserKeyVault,
@@ -303,6 +304,9 @@ def login_view(request):
             )
 
             if user is not None:
+                step_response = begin_login_step(request, user, _safe_next_url(next_url))
+                if step_response is not None:
+                    return step_response
                 login(request, user)
                 request.session.pop('sync_login', None)
                 messages.success(
@@ -511,7 +515,8 @@ def contact_list_view(request):
 
 
 def _avatar_url(request, user):
-    """Return absolute avatar image URL for a user, or empty string if none set."""
+    if not may_see_avatar(request.user.pk, user):
+        return ""
     try:
         if user.profile and user.profile.avatar:
             timestamp = int(user.profile.updated_at.timestamp())
@@ -903,7 +908,7 @@ def avatar_crop_save_view(request):
                             "user_id": request.user.id,
                             "username": request.user.username,
                             "display_name": display_name,
-                            "avatar_url": avatar_url,
+                            "avatar_url": avatar_url if may_see_avatar(pid, request.user) else "",
                         }
                     }
                 )
@@ -2031,23 +2036,29 @@ def notification_settings_update_view(request):
 @login_required
 @require_GET
 def qr_card_view(request):
-    """Return the current user's public card data for QR code sharing."""
+    """Return the current user's public card data for QR code sharing.
+
+    The QR card is meant to be shared outside established chats, so only
+    fields whose visibility policy is 'everyone' are embedded (this matches
+    the phone-number rule and is stricter than the in-app chat payloads,
+    which honour 'contacts' too).  Unimplemented toggles are not consulted.
+    """
     profile, _ = UserProfile.objects.get_or_create(user=request.user)
     privacy, _ = UserPrivacySettings.objects.get_or_create(user=request.user)
     avatar_url = ''
-    if profile.avatar and privacy.profile_photo_visibility != 'nobody':
+    if profile.avatar and privacy.profile_photo_visibility == 'everyone':
         try:
             timestamp = int(profile.updated_at.timestamp())
             avatar_url = request.build_absolute_uri(f"{profile.avatar.url}?t={timestamp}")
         except Exception:
             avatar_url = request.build_absolute_uri(profile.avatar.url)
-            
+
     return JsonResponse({
         'user_id': request.user.id,
         'username': request.user.username,
         'nickname': profile.nickname or request.user.username,
         'avatar': avatar_url,
-        'bio': profile.bio if privacy.bio_visibility != 'nobody' else '',
+        'bio': profile.bio if privacy.bio_visibility == 'everyone' else '',
         'phone_number': profile.phone_number if privacy.phone_number_visibility == 'everyone' else '',
     })
 

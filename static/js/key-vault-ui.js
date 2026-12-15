@@ -155,7 +155,7 @@
     const title = find('#key-vault-title');
     const titles = {
       manage: 'manage_vault', pin: disablePin ? 'pin_disable' : client.enabledSlots?.includes(vault.PIN) ? 'pin_change' : 'pin_enable',
-      backup: 'recovery', revoke: 'manage_device', tier2: 'tier2', root: 'reset_confirm',
+      reminder: 'backup_pending', backup: 'recovery', revoke: 'manage_device', tier2: 'tier2', root: 'reset_confirm',
       'root-warning': 'reset_confirm', setup: 'create', unlock: 'backup_title'
     };
     const titleKey = titles[name] || 'title';
@@ -663,6 +663,19 @@
     }
   }
 
+  // Only a per-account reminder survives reload. Never store the recovery text.
+  const pendingKey = 'ichat:backup-pending:' + client.uid;
+  function pendingBackup() {
+    try { return localStorage.getItem(pendingKey) === '1'; }
+    catch { return showing === 'backup'; }
+  }
+  function markPending(pending) {
+    try {
+      if (pending) localStorage.setItem(pendingKey, '1');
+      else localStorage.removeItem(pendingKey);
+    } catch { /* Storage may be unavailable in a private WebView. */ }
+  }
+
   function startConnection() {
     if (!connection) connection = client.connect().catch(error => {
       retryStartup = online && transientSyncError(error);
@@ -674,6 +687,7 @@
         const recovery = vault.generateRecovery();
         try {
           await client.initialize(recovery);
+          markPending(true);
           view('backup');
           forms.backup.querySelector('[data-vault-recovery]').textContent = recovery;
         } catch (error) {
@@ -684,6 +698,7 @@
         state = client.state;
       }
       connected = true;
+      if (state === 'unlocked' && pendingBackup() && !panel.open) view('reminder');
       // beforeChat may reconnect after the eager startup failed, before
       // the retry timer fires. A leftover retry dialog blocks syncStep.
       if (showing === 'retry' && !busy) {
@@ -701,6 +716,15 @@
 
   async function signOut(mode, url) {
     if (signingOut) return;
+    if (showing === 'backup' && !window.confirm(t('leave_backup'))) return;
+    if (online && showing !== 'backup' && mode === 'normal' && client.state === 'unlocked') {
+      let otherActive = false;
+      try {
+        const devices = await client.listDevices();
+        otherActive = devices.some(d => !d.is_current && !d.is_revoked && d.is_active);
+      } catch { /* Fall back to a warning when device status is unavailable. */ }
+      if (!window.confirm(t(otherActive ? 'logout_unlock' : 'logout_single'))) return;
+    }
     signingOut = true;
     vault.cancelVaultUpdate();
     try {
@@ -725,6 +749,7 @@
       if (!response.ok || !result.redirect_url) throw new vault.VaultError('logout_failed');
       try {
         await client.logout(mode);
+        if (mode === 'public') markPending(false);
       } finally {
         clearInputs();
         window.location.assign(result.redirect_url);
@@ -733,6 +758,16 @@
       signingOut = false;
       throw error;
     }
+  }
+
+  async function chooseUnlockPath(next) {
+    manual = true;
+    while (syncing) await new Promise(resolve => setTimeout(resolve, 50));
+    resumeConnect = false;
+    if (client.state === 'unlocked') return finish();
+    if (client.onlinePairing) await client.cancelPairing();
+    releaseEnrollment?.();
+    await next();
   }
 
   const clicks = {
@@ -749,20 +784,20 @@
         wake();
       } else if (!blocked()) finish();
     },
-    saved: finish,
+    saved: () => {
+      markPending(false);
+      finish();
+    },
+    'backup-confirmed': () => {
+      markPending(false);
+      finish();
+    },
+    'secure-device': () => manage(),
     copy: async () => {
       await navigator.clipboard.writeText(forms.backup.querySelector('[data-vault-recovery]').textContent);
       setStatus(t('copied'), 'success');
     },
-    manual: async () => {
-      manual = true;
-      while (syncing) await new Promise(resolve => setTimeout(resolve, 50));
-      resumeConnect = false;
-      if (client.state === 'unlocked') return finish();
-      if (client.onlinePairing) await client.cancelPairing();
-      releaseEnrollment?.();
-      await clicks['pair-start']();
-    },
+    manual: () => chooseUnlockPath(clicks['pair-start']),
     online: async () => {
       manual = false;
       retries = 0;
@@ -967,6 +1002,7 @@
           const type = values.get('credential_type');
           if (type === vault.PIN) vault.validatePin(values.get('credential'), false);
           await client.unlock(type, values.get('credential'));
+          if (type === vault.RECOVERY && client.state === 'unlocked') markPending(false);
           if (client.state === 'unlocked') finish();
           else await openState();
           break;
@@ -1002,6 +1038,7 @@
           try {
             if (!form.elements.saved.checked || !recoveryKey) throw new vault.VaultError('invalid_recovery_key');
             await client.resetRoot(values.get('password'), recoveryKey, values.get('pin') || null);
+            markPending(false);
             // The reset cycles the Django session. Its old socket must be replaced.
             signingOut = true;
             clearInputs();
@@ -1016,7 +1053,12 @@
   });
 
   document.addEventListener('click', event => {
-    if (canPreview() && event.target.closest('[data-key-restore], [data-open-key-vault]')) {
+    if (canPreview() && event.target.closest('[data-key-backup], [data-open-key-vault]')) {
+      event.preventDefault();
+      void action(() => chooseUnlockPath(openState));
+      return;
+    }
+    if (canPreview() && event.target.closest('[data-key-restore]')) {
       event.preventDefault();
       void action(clicks.manual);
       return;

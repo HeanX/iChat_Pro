@@ -1435,6 +1435,7 @@ body.keys-pending #chat-input-normal-wrapper {
   border: 0;
 }
 
+.key-sync-notice [data-key-backup],
 .key-sync-notice [data-key-restart] {
   border: 1px solid currentColor;
   background: transparent;

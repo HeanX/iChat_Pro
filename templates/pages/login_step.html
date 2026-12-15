@@ -1,0 +1,121 @@
+{% extends 'base_auth.html' %}
+{% load static %}
+
+{% block title %}{{ page_title }} — iChat Pro{% endblock %}
+
+{% block auth_card %}
+{% for message in messages %}
+  <p role="alert" class="auth-section-sub">{{ message }}</p>
+{% endfor %}
+{% if mode == 'login' %}
+  <h1 class="auth-section-title">登录第二步</h1>
+  {% if delivery_error %}<p role="alert">{{ delivery_error }}</p>{% else %}
+  <p class="auth-section-sub">验证码已发送至 <strong>{{ email }}</strong>，请在 10 分钟内输入。</p>{% endif %}
+  {% if form.code.errors or form.non_field_errors %}
+    <div class="auth-error is-visible" role="alert">
+      <i data-lucide="alert-circle"></i>
+      <div>{{ form.code.errors }}{{ form.non_field_errors }}</div>
+    </div>
+  {% endif %}
+  <form method="post">
+    {% csrf_token %}
+    {% url 'login-step-code' as email_code_url %}
+    {% include 'components/email_code_field.html' %}
+    <button type="submit" class="auth-submit">验证并登录</button>
+  </form>
+  <div class="auth-nav auth-nav-standalone">
+    <a href="{% url 'login' %}">返回登录</a>
+  </div>
+{% elif stage == 'pending' %}
+  <h1 class="auth-section-title">
+    {% if desired == 'enable' %}开启登录第二步{% else %}关闭登录第二步{% endif %}
+  </h1>
+  <p class="auth-section-sub">验证码已发送至 <strong>{{ email }}</strong>，输入以确认本次操作。</p>
+  {% if form.code.errors or form.non_field_errors %}
+    <div class="auth-error is-visible" role="alert">
+      <i data-lucide="alert-circle"></i>
+      <div>{{ form.code.errors }}{{ form.non_field_errors }}</div>
+    </div>
+  {% endif %}
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="confirm">
+    {% url 'login-step-setting-code' as email_code_url %}
+    {% include 'components/email_code_field.html' %}
+    <button type="submit" class="auth-submit">确认操作</button>
+  </form>
+  <div class="auth-card-footer is-centered">
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="cancel">
+      <button type="submit" class="auth-ghost-btn">取消本次操作</button>
+    </form>
+  </div>
+{% else %}
+  <div class="auth-status-panel">
+    <div class="auth-status-icon {% if enrollment_active %}is-success{% else %}is-error{% endif %}" aria-hidden="true">
+      <i data-lucide="{% if enrollment_active %}shield-check{% else %}shield-off{% endif %}"></i>
+    </div>
+    <h1 class="auth-section-title">登录第二步（邮箱验证码）</h1>
+    <p class="auth-section-sub">
+      {% if enrollment_active %}
+        已开启：密码登录后，还需输入发送至 {{ email }} 的邮箱验证码。
+      {% elif enrollment_enabled %}
+        已开启，但绑定已失效（密码或已验证邮箱变更），请重新开启。
+      {% else %}
+        未开启。开启后，密码登录需要再输入发送至已验证邮箱的验证码。
+      {% endif %}
+    </p>
+  </div>
+
+  {% if password_error %}
+    <div class="auth-error is-visible" role="alert">
+      <i data-lucide="alert-circle"></i>
+      <div>{{ password_error }}</div>
+    </div>
+  {% endif %}
+
+  {% if desired == 'enable' and not email %}
+    <div class="auth-status-panel">
+      <p class="auth-section-sub">当前账号尚未验证邮箱。第二步仅使用账号已验证的邮箱，请先完成验证。</p>
+    </div>
+    <div class="auth-nav auth-nav-standalone">
+      <a href="{% url 'verify-account-email' %}">前往验证邮箱</a>
+    </div>
+  {% else %}
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="begin">
+      <input type="hidden" name="desired" value="{{ desired }}">
+      <div class="auth-field">
+        <label class="auth-label" for="current-password">当前密码</label>
+        <div class="auth-input-wrap">
+          <span class="auth-input-icon" aria-hidden="true">
+            <i data-lucide="lock"></i>
+          </span>
+          <input
+            id="current-password"
+            class="auth-input"
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            required
+          >
+        </div>
+      </div>
+      <button type="submit" class="auth-submit">
+        {% if desired == 'enable' %}开启第二步{% else %}关闭第二步{% endif %}
+      </button>
+    </form>
+    <div class="auth-nav auth-nav-standalone">
+      <a href="{% url 'index' %}">返回 iChat Pro</a>
+    </div>
+  {% endif %}
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+{% if mode == 'login' or stage == 'pending' %}
+<script src="{% static 'js/email-code.js' %}?v=20261203-auth-v3" defer></script>
+{% endif %}
+{% endblock %}

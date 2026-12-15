@@ -1,0 +1,308 @@
+# Client builds (P4, #175 / Android 构建进 CI): build the Android debug APK and
+# the Windows NSIS installer on GitHub-hosted runners for push to main, pull
+# requests and manual dispatch, archive versioned binaries with SHA-256 and
+# commit provenance via upload-artifact (no secrets, no release publish), and
+# run the Android JVM unit tests and the emulator instrumentation suite
+# (including VaultVectorTest) as distinct jobs.
+#
+# Build chain per docs/handoff/android-mobile.md §6:
+#   ICHAT_MOBILE_SERVER_URL (process env, not mobile/.env) -> npm run
+#   config:generate (writes www/js/mobile-env.js + capacitor.config.json,
+#   release shape: no server block) -> npm run cap:sync -> gradlew
+#   assembleDebug. Skipping the config step would ship a start screen stuck on
+#   "未配置" (AND-01), so it is a required build step, not a nicety.
+name: Client builds
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Release origin used for build-time mobile config injection. Not a secret:
+# it is the documented production origin from tests and docs. Release builds
+# never emit a capacitor `server` block (live reload stays dev-only).
+env:
+  ICHAT_MOBILE_SERVER_URL: 'https://chat.20060810.xyz:8443'
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Android JVM unit tests (no emulator): OriginPolicyTest, VmkKeystoreBridgeTest
+  # ---------------------------------------------------------------------------
+  android-jvm-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          # Capacitor 8's capacitor.build.gradle targets VERSION_21 (JDK 21+).
+          cache: gradle
+
+      - name: Set up Android SDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+
+      - name: Install mobile dependencies
+        run: npm ci --no-audit
+        working-directory: mobile
+
+      - name: Generate mobile config (release shape)
+        run: npm run config:generate
+        working-directory: mobile
+
+      - name: Sync web assets into the Android project
+        run: npm run cap:sync
+        working-directory: mobile
+
+      - name: Run Android JVM unit tests
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:testDebugUnitTest
+        working-directory: mobile/android
+
+      - name: Publish JVM test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-jvm-test-results
+          path: mobile/android/app/build/test-results/
+          if-no-files-found: warn
+          retention-days: 7
+
+  # ---------------------------------------------------------------------------
+  # Android debug APK build + versioned archive with SHA-256 and provenance
+  # ---------------------------------------------------------------------------
+  android-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Set up Android SDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+
+      - name: Install mobile dependencies
+        run: npm ci --no-audit
+        working-directory: mobile
+
+      - name: Generate mobile config (release shape)
+        run: npm run config:generate
+        working-directory: mobile
+
+      - name: Sync web assets into the Android project
+        run: npm run cap:sync
+        working-directory: mobile
+
+      - name: Build debug APK
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:assembleDebug
+        working-directory: mobile/android
+
+      - name: Archive versioned APK with SHA-256 and provenance
+        env:
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          apk='mobile/android/app/build/outputs/apk/debug/app-debug.apk'
+          if [ ! -f "$apk" ]; then
+            echo "Missing build output: $apk" >&2
+            exit 1
+          fi
+          version="$(sed -n 's/^        versionName "\(.*\)"$/\1/p' mobile/android/app/build.gradle)"
+          if [ -z "$version" ]; then
+            echo 'Could not resolve versionName from mobile/android/app/build.gradle' >&2
+            exit 1
+          fi
+          short="${COMMIT::7}"
+          mkdir -p dist
+          cp "$apk" "dist/iChat-Pro-android-debug-v${version}-${short}.apk"
+          ( cd dist && sha256sum -- *.apk > SHA256SUMS.txt )
+          cat > dist/PROVENANCE.json <<EOF
+          {
+            "repository": "${GITHUB_REPOSITORY}",
+            "ref": "${GITHUB_REF}",
+            "commit": "${GITHUB_SHA}",
+            "event": "${GITHUB_EVENT_NAME}",
+            "run_id": "${GITHUB_RUN_ID}",
+            "run_number": "${GITHUB_RUN_NUMBER}",
+            "actor": "${GITHUB_ACTOR}",
+            "component": "android-debug-apk",
+            "version": "${version}"
+          }
+          EOF
+          cat dist/SHA256SUMS.txt
+          cat dist/PROVENANCE.json
+
+      - name: Upload APK archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-debug-apk
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  # ---------------------------------------------------------------------------
+  # Windows NSIS installer build + versioned archive with SHA-256 and provenance
+  # ---------------------------------------------------------------------------
+  windows-nsis:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Build Windows NSIS installer
+        shell: pwsh
+        working-directory: desktop
+        run: |
+          npm ci --no-audit
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run dist
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Archive versioned installer with SHA-256 and provenance
+        shell: pwsh
+        env:
+          COMMIT: ${{ github.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Get-ChildItem -LiteralPath desktop/dist -Filter 'iChat-Pro-Setup-*.exe' -File |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $installer) { Write-Error 'No NSIS installer found in desktop/dist.'; exit 1 }
+          $version = node -p "require('./desktop/package.json').version"
+          $short = $env:COMMIT.Substring(0, 7)
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $target = Join-Path dist "iChat-Pro-windows-nsis-v$version-$short.exe"
+          Copy-Item -LiteralPath $installer.FullName -Destination $target
+          $hash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $(Split-Path -Leaf $target)" | Out-File -Encoding utf8NoBOM -FilePath dist/SHA256SUMS.txt
+          [ordered]@{
+            repository = $env:GITHUB_REPOSITORY
+            ref        = $env:GITHUB_REF
+            commit     = $env:GITHUB_SHA
+            event      = $env:GITHUB_EVENT_NAME
+            run_id     = $env:GITHUB_RUN_ID
+            run_number = $env:GITHUB_RUN_NUMBER
+            actor      = $env:GITHUB_ACTOR
+            component  = 'windows-nsis-installer'
+            version    = $version
+          } | ConvertTo-Json | Out-File -Encoding utf8NoBOM -FilePath dist/PROVENANCE.json
+          Get-Content dist/SHA256SUMS.txt
+          Get-Content dist/PROVENANCE.json
+
+      - name: Upload installer archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-nsis-installer
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  # ---------------------------------------------------------------------------
+  # Android emulator instrumentation (hosted Ubuntu with KVM), including
+  # VaultVectorTest per docs/testing/no-phone-20261215.md
+  # ---------------------------------------------------------------------------
+  android-instrumentation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Enable KVM
+        run: |
+          if [ ! -e /dev/kvm ]; then
+            echo "No /dev/kvm on this runner; hardware acceleration is required." >&2
+            exit 1
+          fi
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Set up Android SDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+
+      - name: Install mobile dependencies
+        run: npm ci --no-audit
+        working-directory: mobile
+
+      - name: Generate mobile config (release shape)
+        run: npm run config:generate
+        working-directory: mobile
+
+      - name: Sync web assets into the Android project
+        run: npm run cap:sync
+        working-directory: mobile
+
+      - name: Run instrumentation tests on emulator (includes VaultVectorTest)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          working-directory: mobile/android
+          script: ./gradlew --no-daemon :app:connectedDebugAndroidTest
+
+      - name: Require WebView crypto vector result
+        run: |
+          python - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          cases = [case for report in pathlib.Path("mobile/android/app/build/outputs/androidTest-results").rglob("TEST-*.xml")
+                   for case in ET.parse(report).iter("testcase")
+                   if case.get("classname") == "com.ichat.pro.VaultVectorTest"]
+          if not cases or any(len(case) for case in cases):
+              raise SystemExit("Missing, failed or skipped VaultVectorTest")
+          PY
+
+      - name: Publish instrumentation test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-instrumentation-results
+          path: mobile/android/app/build/outputs/androidTest-results/
+          if-no-files-found: warn
+          retention-days: 7

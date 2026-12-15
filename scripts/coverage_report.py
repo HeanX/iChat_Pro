@@ -1026,6 +1026,8 @@ def main() -> int:
             '写错位置会被 Django 以 exit 2 拒绝，不会写快照。'
         ),
     )
+    parser.add_argument('--export-json', action='store_true',
+                        help='在完整快照验证通过后同时写入 coverage.json')
     parser.add_argument(
         '--no-markdown',
         action='store_true',
@@ -1145,6 +1147,9 @@ def _measure_and_publish(args, extra, subset_reason, parallel, data_file, origin
     try:
         _write_snapshot(_render_markdown(data, exit_code, extra, is_subset,
                                          test_count, skipped), original)
+        if getattr(args, 'export_json', False) and not is_subset:
+            (REPO_ROOT / 'coverage.json').write_text(
+                json.dumps(data, ensure_ascii=False), encoding='utf-8')
     except (OSError, ValueError) as error:
         _safe_echo(f'未写入 docs/quality/coverage-report.md：{error}\n', sys.stderr)
         return 2

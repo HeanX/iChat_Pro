@@ -15,8 +15,8 @@
     "test:files": "node --test ../chat/tests/js/desktop_file_io.test.js"
   },
   "devDependencies": {
-    "electron": "^39.0.0",
-    "electron-builder": "^25.1.8",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "rcedit": "^5.0.0"
   },
   "build": {
@@ -33,8 +33,14 @@
       "offline.html"
     ],
     "extraResources": [
-      { "from": "build/icon.ico", "to": "branding/icon.ico" },
-      { "from": "build/icon.png", "to": "branding/icon.png" }
+      {
+        "from": "build/icon.ico",
+        "to": "branding/icon.ico"
+      },
+      {
+        "from": "build/icon.png",
+        "to": "branding/icon.png"
+      }
     ],
     "directories": {
       "output": "dist"

@@ -1,0 +1,66 @@
+# Export the verified full run before the temporary data is cleaned up.
+name: Coverage
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt -r requirements-dev.txt
+
+      # QA-01 (same guard as the Django checks workflow): bash is a hard
+      # requirement of the ops suite. A runner image change that removes it
+      # must fail here, not silently skip suites — skipped tests would
+      # deflate the measured coverage and could mask a real regression.
+      - name: Require bash for the ops shell regressions
+        run: |
+          set -euo pipefail
+          command -v bash
+          bash --version | head -n 1
+
+      - name: Run coverage-floor gate unit tests
+        run: python scripts/test_coverage_floor.py
+
+      # One full-suite measurement (--parallel 1, ICHAT_TEST_BASH pointing at
+      # /bin/bash so the ops suite runs instead of skipping), then the
+      # blocking comparison against the committed baseline. The gate drives
+      # the existing coverage_report CLI in-process with exactly
+      # `-- --parallel 1`; see scripts/check_coverage_floor.py.
+      - name: Run full coverage suite and gate against the committed baseline
+        env:
+          ICHAT_TEST_BASH: /bin/bash
+        run: |
+          python -I scripts/coverage_report.py --export-json -- --parallel 1
+          python -I scripts/check_coverage_floor.py
+
+      # coverage.json (this run's per-file data) and the freshly published
+      # Markdown snapshot are attached for download even when the gate fails,
+      # so the regression is investigable from the artifacts.
+      - name: Upload coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-reports
+          path: |
+            coverage.json
+            docs/quality/coverage-report.md
+          if-no-files-found: warn

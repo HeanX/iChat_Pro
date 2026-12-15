@@ -10,7 +10,7 @@
 - `P4 T01–T54` 为54个工程任务，`P4 Test T01–T24` 为24个测试任务；两套编号不能合并或省略Test。
 - 任务卡对应关系：工程任务 `P4 Txx` → Issue `#127+xx`（#128–#181），测试任务 `P4 Test Txx` → Issue `#181+xx`（#182–#205）。领取任务时在对应 Issue 上记录进展，完成后关闭并回填本表状态列。
 - “工作包”是[Agent交接文档](agent-handoff.md)中的实施组织；测试包可在各开发包中同步协作。
-- 本次按原卡状态和证据核对：44 项关闭、34 项开放；工程 36/54、测试 8/24。开放项“未完成”指完整验收未闭环，不等于完全没有实现。需求专项通过仍须查追踪矩阵，不能由任务关闭直接推定。
+- 本次按原卡状态和证据核对：46 项关闭、32 项开放；工程 38/54、测试 8/24。开放项“未完成”指完整验收未闭环，不等于完全没有实现。需求专项通过仍须查追踪矩阵，不能由任务关闭直接推定。
 - 下方依赖为原文，包含跨工程/测试编号的范围简写；按实际逐项前置条件核对。可提前做设计和骨架，但最终完成必须满足依赖。
 - 原需求与任务有少量优先级差异，见[需求文档第7节](requirements.md#7-原始材料冲突与处理)，不静默改写原Issue范围。
 
@@ -21,8 +21,8 @@
 | 优先级 | 开放数 | 适用范围 |
 | --- | ---: | --- |
 | [P0](https://github.com/HeanX/iChat_Pro/issues?q=is%3Aissue+is%3Aopen+label%3AP0) | 5 | 核心使用或设备密钥保护的阻塞项，含上线前必须验证的能力 |
-| [P1](https://github.com/HeanX/iChat_Pro/issues?q=is%3Aissue+is%3Aopen+label%3AP1) | 17 | 日常体验、稳定性与正式发布 |
-| [P2](https://github.com/HeanX/iChat_Pro/issues?q=is%3Aissue+is%3Aopen+label%3AP2) | 12 | 工程质量、测试建设与课程交付 |
+| [P1](https://github.com/HeanX/iChat_Pro/issues?q=is%3Aissue+is%3Aopen+label%3AP1) | 16 | 日常体验、稳定性与正式发布 |
+| [P2](https://github.com/HeanX/iChat_Pro/issues?q=is%3Aissue+is%3Aopen+label%3AP2) | 11 | 工程质量、测试建设与课程交付 |
 | [P3](https://github.com/HeanX/iChat_Pro/issues?q=is%3Aissue+is%3Aopen+label%3AP3) | 0 | 可选优化与后续迭代 |
 
 例如，完全退出后的云推送 #157 影响日常使用，从课程 P2 调至开发 P1。测试总结 #203 按开发 P2 排期，课程仍要求按原 P0 标准交付。安全专项按验证范围排期，若确认出现密钥泄露或消息丢失，应另列 P0 缺陷及时处理。
@@ -80,9 +80,9 @@
 | P4 T43 | WP05 | 研究历史密钥迁移 | 设计文档或安全原型 | 仅经用户授权，失败和撤销路径明确 | P2 | — | P4 T42 | 已关闭 [#170](https://github.com/HeanX/iChat_Pro/issues/170)。已交付历史密钥迁移方案比较、授权条件、失败与撤销路径。按研究任务归档，完整历史迁移和所有平台实现仍需另验。 [证据](t43-historical-key-migration-study.md) |
 | P4 T44 | WP07 | 接入静态检查和格式门禁 | CI 配置 | 检查失败时流水线失败 | P0 | — | P4 T02 | 已关闭 [#171](https://github.com/HeanX/iChat_Pro/issues/171)。静态与增量格式检查已接入，错误样本阻断，主分支质量检查通过。[证据](../testing/no-phone-20261215.md) |
 | P4 T45 | WP07 | 接入 Django、迁移和自动化测试 | CI 配置 | 任一核心测试失败时禁止合并 | P0 | — | P4 Test T01、P4 T02 | 已关闭 [#172](https://github.com/HeanX/iChat_Pro/issues/172)。main 已启用五项严格必需检查，覆盖 Django、迁移、集成、JS、Windows 构建及静态检查。[证据](../testing/no-phone-20261215.md) |
-| P4 T46 | WP07 | 接入覆盖率门禁 | CI 报告 | 低于阈值时阻断或产生审批例外记录 | P0 | P2 | P4 Test T12 | 未完成（[Issue #173](https://github.com/HeanX/iChat_Pro/issues/173) 开放） |
+| P4 T46 | WP07 | 接入覆盖率门禁 | CI 报告 | 低于阈值时阻断或产生审批例外记录 | P0 | — | P4 Test T12 | 已完成（[#173](https://github.com/HeanX/iChat_Pro/issues/173)）。[构建和门禁证据](../testing/release-339.md) |
 | P4 T47 | WP07 | 接入依赖与秘密扫描 | 安全流水线 | 高危漏洞或密钥泄露阻断发布 | P1 | P1 | P4 T11、P4 Test T17 | 开放 [#174](https://github.com/HeanX/iChat_Pro/issues/174)。Dependabot 告警、秘密扫描和推送保护已开启，PR 增量依赖门禁已配置，存量依赖风险及发布阻断待处理。[证据](../testing/no-phone-20261215.md) |
-| P4 T48 | WP07 | 自动/标准化构建客户端 | 构建流水线和产物 | 安装包带版本号、校验值和构建记录 | P1 | P1 | P4 T15、P4 T24 | [#175](https://github.com/HeanX/iChat_Pro/issues/175) 开放。Windows 与 Android Debug 均有[本地包和哈希](../testing/stage-20261215.md)，待统一构建流水线与归档 |
+| P4 T48 | WP07 | 自动/标准化构建客户端 | 构建流水线和产物 | 安装包带版本号、校验值和构建记录 | P1 | — | P4 T15、P4 T24 | 已完成（[#175](https://github.com/HeanX/iChat_Pro/issues/175)）。[构建和门禁证据](../testing/release-339.md) |
 | P4 T49 | WP07 | 部署独立测试环境 | 测试环境流水线 | 与生产配置、数据和密钥隔离 | P1 | P1 | P4 T07～P4 T11 | 开放 [#176](https://github.com/HeanX/iChat_Pro/issues/176)。临时 Linux 环境真实 PG、Redis 隔离正反例通过，常驻环境待验。[证据](../testing/no-phone-20261215.md) |
 | P4 T50 | WP07 | 建立生产发布审批与回滚 | 发布流程 | 可追踪发布人、版本、时间并可恢复稳定版本 | P1 | P1 | P4 T13、P4 Test T23 | 开放 [#177](https://github.com/HeanX/iChat_Pro/issues/177)。临时环境三次部署与回切通过，正式发布审批与生产恢复待验。[证据](../testing/no-phone-20261215.md) |
 | P4 T51 | WP08 | 建立 AI 使用记录 | AI 实践日志 | 记录任务、用途、人工修改和验证结果 | P1 | — | P4 T01 | 已完成（[Issue #178](https://github.com/HeanX/iChat_Pro/issues/178)）；AI 实践日志、PR #304 实测与复核记录；2026-10-07 证据核对补关，见 [完成索引](completion-audit-20261007.md) |

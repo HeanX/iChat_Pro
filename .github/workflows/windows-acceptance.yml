@@ -1,14 +1,18 @@
 # Windows acceptance: build the NSIS installer on a GitHub-hosted Windows
-# runner, install it silently to a fresh path under RUNNER_TEMP, verify the
-# installed EXE/app.asar hashes match the unpacked build, run the packaged
-# bridge E2E against the installed app, then silently uninstall. Hosted-runner
-# only, ephemeral, nothing is uploaded or released.
+# runner, build a synthetic previous version 0.9.99, run an actual in-place
+# upgrade regression (previous install -> marker in an isolated APPDATA ->
+# current install over the same dir, marker retained, binaries equal the
+# current build), verify the installed EXE/app.asar hashes match the unpacked
+# build, run the packaged bridge E2E against the installed app, then silently
+# uninstall. Hosted-runner only, ephemeral, all install/profile state lives
+# under runner.temp, nothing is uploaded or released.
 name: Windows acceptance
 
 on:
   push:
     branches:
       - main
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -17,7 +21,7 @@ permissions:
 jobs:
   windows-acceptance:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
     env:
       PYTHONUTF8: '1'
     steps:
@@ -55,6 +59,126 @@ jobs:
           $asar = 'dist/win-unpacked/resources/app.asar'
           foreach ($f in @($exe, $asar)) {
             if (-not (Test-Path -LiteralPath $f)) { Write-Error "Missing build output: $f"; exit 1 }
+          }
+
+      - name: Build synthetic previous version 0.9.99
+        timeout-minutes: 15
+        shell: pwsh
+        working-directory: desktop
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Same electron-builder pipeline as the current build, only version
+          # and output directory overridden; output stays inside the runner.
+          npm pkg set version=0.9.99
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run dist -- --config.directories.output=dist-old
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git restore --worktree -- package.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($f in @('dist-old/win-unpacked/iChat Pro.exe', 'dist-old/win-unpacked/resources/app.asar')) {
+            if (-not (Test-Path -LiteralPath $f)) { Write-Error "Missing previous-version build output: $f"; exit 1 }
+          }
+
+      - name: "Upgrade regression: 0.9.99 install, marker, in-place upgrade to current"
+        timeout-minutes: 12
+        shell: pwsh
+        env:
+          UPGRADE_DIR: ${{ runner.temp }}\ichat-acceptance-upgrade-install
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Use the disposable runner's real shell folder. NSIS resolves
+          # $APPDATA via Windows, independently of environment overrides.
+          $installDir = $env:UPGRADE_DIR
+          $profileDir = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'ichat-pro-desktop'
+          $marker = Join-Path $profileDir 'upgrade-marker.json'
+          foreach ($d in @($installDir, $profileDir)) {
+            if (Test-Path -LiteralPath $d) { throw "Expected a fresh path: $d" }
+          }
+
+          # Strict-fail wrapper: hard timeout, never a silent hang.
+          function Wait-Installer {
+            param([string]$FilePath, [string[]]$ArgumentList, [int]$TimeoutSeconds)
+            $proc = Start-Process -FilePath $FilePath -ArgumentList $ArgumentList -PassThru
+            if (-not $proc.WaitForExit($TimeoutSeconds * 1000)) {
+              try { $proc.Kill(); $proc.WaitForExit() } catch {}
+              throw "STRICT TIMEOUT: installer did not finish within ${TimeoutSeconds}s: $FilePath"
+            }
+            if ($proc.ExitCode -ne 0) { throw "Installer exited with code $($proc.ExitCode): $FilePath" }
+          }
+
+          # Stop only owned exe instances under the dedicated install path.
+          function Stop-Owned {
+            param([string]$InstallPath)
+            Get-Process -Name 'iChat Pro' -ErrorAction SilentlyContinue |
+              Where-Object { $_.Path -eq (Join-Path $InstallPath 'iChat Pro.exe') } |
+              ForEach-Object { Write-Host "Stopping owned instance: $($_.Path)"; Stop-Process -Id $_.Id -Force }
+          }
+
+          try {
+            $oldInstaller = Get-ChildItem -LiteralPath desktop/dist-old -Filter 'iChat-Pro-Setup-0.9.99.exe' -File |
+              Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            if (-not $oldInstaller) { Write-Error 'No 0.9.99 NSIS installer found in desktop/dist-old.'; exit 1 }
+            $newInstaller = Get-ChildItem -LiteralPath desktop/dist -Filter 'iChat-Pro-Setup-*.exe' -File |
+              Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            if (-not $newInstaller) { Write-Error 'No current NSIS installer found in desktop/dist.'; exit 1 }
+
+            Write-Host "Installing previous 0.9.99: $($oldInstaller.FullName) -> $installDir"
+            Wait-Installer -FilePath $oldInstaller.FullName -ArgumentList '/S', "/D=$installDir" -TimeoutSeconds 300
+            $oldAsar = Join-Path $installDir 'resources/app.asar'
+            if (-not (Test-Path -LiteralPath $oldAsar)) { throw 'Previous version did not install resources/app.asar.' }
+            # Sanity: the previous build must actually differ from the current
+            # one, otherwise the upgrade equality check below proves nothing.
+            $currentAsarHash = (Get-FileHash -LiteralPath 'desktop/dist/win-unpacked/resources/app.asar' -Algorithm SHA256).Hash
+            $oldAsarHash = (Get-FileHash -LiteralPath $oldAsar -Algorithm SHA256).Hash
+            if ($oldAsarHash -eq $currentAsarHash) { throw 'Synthetic 0.9.99 build is identical to the current build.' }
+
+            # 2. Marker simulating previous-version user data, in the isolated
+            # hosted APPDATA\ichat-pro-desktop profile.
+            New-Item -ItemType Directory -Path $profileDir -Force | Out-Null
+            Set-Content -LiteralPath $marker -Value '{"version":"0.9.99","marker":"upgrade-regression"}' -Encoding utf8
+            $markerHashBefore = (Get-FileHash -LiteralPath $marker -Algorithm SHA256).Hash
+
+            # 3. Current installer over the same dedicated directory.
+            Write-Host "Upgrading in place: $($newInstaller.FullName) -> $installDir"
+            Wait-Installer -FilePath $newInstaller.FullName -ArgumentList '/S', "/D=$installDir" -TimeoutSeconds 300
+            Stop-Owned -InstallPath $installDir
+
+            # 4. Marker must be retained (byte-identical) after the upgrade.
+            if (-not (Test-Path -LiteralPath $marker)) { throw 'Upgrade regression FAILED: profile marker was removed by the upgrade.' }
+            if ((Get-FileHash -LiteralPath $marker -Algorithm SHA256).Hash -ne $markerHashBefore) {
+              throw 'Upgrade regression FAILED: profile marker content changed during the upgrade.'
+            }
+            Write-Host 'Marker retained after upgrade.'
+
+            # 5. Upgraded EXE/app.asar must equal the current build.
+            $pairs = @(
+              @{ Installed = Join-Path $installDir 'iChat Pro.exe';      Unpacked = 'desktop/dist/win-unpacked/iChat Pro.exe' },
+              @{ Installed = Join-Path $installDir 'resources/app.asar'; Unpacked = 'desktop/dist/win-unpacked/resources/app.asar' }
+            )
+            foreach ($pair in $pairs) {
+              if (-not (Test-Path -LiteralPath $pair.Installed)) { throw "Not installed after upgrade: $($pair.Installed)" }
+              $h1 = (Get-FileHash -LiteralPath $pair.Installed -Algorithm SHA256).Hash
+              $h2 = (Get-FileHash -LiteralPath $pair.Unpacked -Algorithm SHA256).Hash
+              Write-Host "$($pair.Unpacked): current=$h2 upgraded=$h1"
+              if ($h1 -ne $h2) {
+                throw "Upgrade regression FAILED: SHA256 mismatch for $($pair.Unpacked)."
+              }
+            }
+            Write-Host 'Upgrade regression passed: marker retained and upgraded binaries match the current build.'
+          } finally {
+            Stop-Owned -InstallPath $installDir
+            # Leave nothing behind: silent uninstall of the upgrade dir, then
+            # remove the dedicated paths. Strict on uninstaller exit code.
+            $uninstaller = Join-Path $installDir 'Uninstall iChat Pro.exe'
+            if (Test-Path -LiteralPath $uninstaller) {
+              # NSIS delegates removal to a temporary child process.
+              # -Wait observes the whole process tree, bounded by the step timeout.
+              $uninstall = Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru
+              if ($uninstall.ExitCode -ne 0) { throw "Uninstall failed: $($uninstall.ExitCode)" }
+            }
+            if (Test-Path -LiteralPath (Join-Path $installDir 'iChat Pro.exe')) {
+              throw 'Upgrade installation still present after silent uninstall'
+            }
           }
 
       - name: Install silently to fresh path and verify hashes

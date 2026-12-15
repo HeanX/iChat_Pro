@@ -2194,12 +2194,19 @@ function connectWebSocket() {
 
   // T33: message outbox — ACK timeout, late-ACK revival, same-ID resend.
   msgApplyQueue = ChatConnection.createApplyQueue();
+  const outboxScope = (() => {
+    const digest = document.getElementById('key-vault-dialog')?.dataset.sessionDigest;
+    return digest && typeof myUserId === 'number' && myUserId > 0 ? myUserId + ':' + digest : null;
+  })();
   chatOutbox = ChatConnection.createOutbox({
     storage: (() => { try { return window.localStorage; } catch (_) { return null; } })(),
-    scope: (() => {
-      const digest = document.getElementById('key-vault-dialog')?.dataset.sessionDigest;
-      return digest && typeof myUserId === 'number' && myUserId > 0 ? myUserId + ':' + digest : null;
-    })(),
+    scope: outboxScope,
+    // T34 crash durability: encrypted envelopes only, scoped per user and
+    // login digest; strict durability where the platform supports it, with
+    // graceful fallback to the sync localStorage API.
+    journal: outboxScope && ChatConnection.createIndexedDbJournal
+      ? ChatConnection.createIndexedDbJournal({ scope: outboxScope })
+      : null,
     locks: window.navigator?.locks,
     onWake: () => {
       if (vaultSocket?.canChat()) void chatOutbox?.resendPending();
@@ -5457,6 +5464,7 @@ async function sendMessage() {
         entry.envelope = envelope;
         entry.retryable = true;
         chatOutbox.track(clientMsgId, envelope);
+        await chatOutbox.flush(clientMsgId);
         try {
           return await sendHttp(envelope);
         } catch (cause) {
@@ -5478,6 +5486,11 @@ async function sendMessage() {
       conversationId: conv.id,
       conversationType: conv.type,
     });
+    // T34 crash durability: commit the encrypted envelope to the IndexedDB
+    // journal (best-effort, bounded) BEFORE any transport is attempted, so a
+    // crash after enqueue cannot lose the message even when the localStorage
+    // disk flush is delayed.
+    await chatOutbox.flush(clientMsgId);
     pendingOutgoingMessages[clientMsgId] = {
       conversationId: conv.id,
       conversationType: conv.type,

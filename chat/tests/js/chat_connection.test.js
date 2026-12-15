@@ -88,6 +88,267 @@ const ChatConnection = require("../../../static/js/chat-connection.js");
   ids.forEach(id => restarted.accepted(id));
 }
 
+// ── T34: durable IndexedDB journal ──────────────────────────────────────────
+const PACKET = { request_id: 'msg1', event: 'message.single.send',
+  data: { client_message_id: 'msg1', algorithm: 'AES-256-GCM', ciphertext: 'opaque' } };
+
+function makeStorage() {
+  const rows = new Map();
+  return {
+    rows,
+    get length() { return rows.size; }, key: i => [...rows.keys()][i],
+    getItem: k => rows.get(k), setItem: (k, v) => rows.set(k, v), removeItem: k => rows.delete(k),
+  };
+}
+
+// In-memory journal standing in for the IndexedDB adapter. `gate()` holds
+// journal WRITES until released so tests can prove ordering; `blockReady()`
+// hangs readiness so tests can prove the bound.
+function makeFakeJournal(scope) {
+  const rows = new Map();
+  const keyOf = id => 'ichat:outgoing:' + scope + ':' + id;
+  let writeGates = [];
+  let readyGate = null;
+  const gate = () => {
+    let resolve;
+    const p = new Promise(r => { resolve = r; });
+    writeGates.push(p);
+    return () => { writeGates = writeGates.filter(g => g !== p); resolve(); };
+  };
+  const pass = fn => Promise.all(writeGates).then(fn);
+  return {
+    available: true,
+    ready: () => (readyGate ? readyGate.then(() => true) : Promise.resolve(true)),
+    set: (id, snapshot) => pass(() => { rows.set(keyOf(id), snapshot); }),
+    del: id => pass(() => { rows.delete(keyOf(id)); }),
+    all: () => pass(() => [...rows].map(([key, snapshot]) => ({ key, snapshot }))),
+    get size() { return rows.size; },
+    snapshot: id => rows.get(keyOf(id)),
+    gate,
+    blockReady() {
+      let resolve;
+      readyGate = new Promise(r => { resolve = r; });
+      return () => { readyGate = null; resolve(); };
+    },
+  };
+}
+
+const settle = () => new Promise(r => setTimeout(r, 0));
+
+async function test_journal_recovers_lost_localstorage_flush() {
+  // Crash 2.5s after enqueue: the in-memory localStorage mirror existed but
+  // its disk flush was delayed, so the crash discards it; the strict-
+  // durability journal survives.
+  let clock = 1;
+  const journal = makeFakeJournal('1:loginA');
+  const sent = [];
+  const crashed = ChatConnection.createOutbox({
+    storage: makeStorage(), scope: '1:loginA', journal, now: () => clock, timers: { set() {}, clear() {} },
+    onDeliver: p => !!sent.push(p),
+  });
+  crashed.track('msg1', PACKET, { text: 'do-not-store' });
+  await settle();
+  assert(journal.size === 1, 'durable copy committed before any transport');
+  assert(!journal.snapshot('msg1').includes('do-not-store'), 'journal stays ciphertext-only');
+
+  // Fresh process: localStorage lost, durable journal survives.
+  const reborn = ChatConnection.createOutbox({
+    storage: makeStorage(), scope: '1:loginA', journal, now: () => clock, timers: { set() {}, clear() {} },
+    onDeliver: () => true,
+  });
+  await reborn.flush('msg1'); // bounded readiness + hydration
+  assert(reborn.get('msg1').restored, 'durable envelope restored');
+  const resent = await reborn.resendPending();
+  assert(resent.length === 1 && resent[0].id === 'msg1' &&
+    JSON.stringify(resent[0].envelope) === JSON.stringify(PACKET), 'durable envelope replays with the same ID');
+  assert(reborn.get('msg1').stored, 'localStorage mirror re-armed from the journal');
+  reborn.accepted('msg1');
+  await settle();
+  assert(!reborn.get('msg1').stored && journal.size === 0, 'ACK removes both durable copies');
+  const again = ChatConnection.createOutbox({
+    storage: makeStorage(), scope: '1:loginA', journal, now: () => clock, timers: { set() {}, clear() {} },
+    onDeliver: () => true,
+  });
+  assert(!(await again.resendPending()).length, 'no resurrection after ACK');
+  assert(journal.size === 0, 'ACK keeps the journal empty');
+}
+
+async function test_journal_commit_gates_transport() {
+  const storage = makeStorage();
+  const journal = makeFakeJournal('1:loginA');
+  const release = journal.gate(); // hold the durable write
+  let clock = 1;
+  const delivered = [];
+  const outbox = ChatConnection.createOutbox({
+    storage, scope: '1:loginA', journal, now: () => clock, timers: { set() {}, clear() {} },
+    onDeliver: p => !!delivered.push(p),
+  });
+  outbox.track('msg1', PACKET);
+  const pending = outbox.resendPending();
+  await settle();
+  assert(delivered.length === 0, 'transport waits for the durable commit');
+  assert(journal.size === 0, 'commit still in flight');
+  release();
+  await pending;
+  assert(delivered.length === 1, 'delivered only after the durable save');
+  assert(journal.size === 1, 'durable copy matches the attempt state');
+}
+
+async function test_journal_readiness_is_bounded() {
+  const h = createHarness();
+  const journal = makeFakeJournal('1:loginA');
+  journal.blockReady(); // ready() never resolves
+  const delivered = [];
+  const outbox = ChatConnection.createOutbox({
+    storage: makeStorage(), scope: '1:loginA', journal, now: h.now, timers: h.timers,
+    readyTimeout: 500, onDeliver: p => !!delivered.push(p),
+  });
+  outbox.track('msg1', PACKET);
+  const pending = outbox.resendPending();
+  h.timers.advance(500); // readiness bound fires
+  const resent = await pending;
+  assert(resent.length === 1 && delivered.length === 1, 'a hung journal cannot block the first resend');
+  assert(journal.size === 0, 'degraded journal is not written');
+}
+
+async function test_journal_respects_lifetime() {
+  const journal = makeFakeJournal('1:loginA');
+  const clock = 1;
+  const crashed = ChatConnection.createOutbox({
+    storage: makeStorage(), scope: '1:loginA', journal, now: () => clock, timers: { set() {}, clear() {} },
+    onDeliver: () => true,
+  });
+  crashed.track('msg1', PACKET);
+  await settle();
+  assert(journal.size === 1, 'durable copy stored');
+  const expired = ChatConnection.createOutbox({
+    storage: makeStorage(), scope: '1:loginA', journal, now: () => 86400001,
+    timers: { set() {}, clear() {} }, onDeliver: () => true,
+  });
+  assert(!(await expired.resendPending()).length, 'expired journal rows do not replay');
+  assert(journal.size === 0, 'expired durable copy removed');
+}
+
+function fakeIndexedDB() {
+  const stores = new Map();
+  let seenDurability;
+  return {
+    durability: () => seenDurability,
+    open(name, version) {
+      const request = { onupgradeneeded: null, onsuccess: null, onerror: null, onblocked: null };
+      setTimeout(() => {
+        const db = {
+          createObjectStore(n) { stores.set(n, new Map()); },
+          transaction(names, mode, opts) {
+            if (mode === 'readwrite') seenDurability = opts && opts.durability;
+            const tx = { oncomplete: null, onerror: null, onabort: null, error: null };
+            const data = stores.get(names[0]);
+            tx.objectStore = () => ({
+              put(value, key) { data.set(key, value); },
+              delete(key) { data.delete(key); },
+              getAllKeys() { const r = {}; queueMicrotask(() => { r.result = [...data.keys()]; r.onsuccess && r.onsuccess(); }); return r; },
+              getAll() { const r = {}; queueMicrotask(() => { r.result = [...data.values()]; r.onsuccess && r.onsuccess(); }); return r; },
+            });
+            setTimeout(() => { tx.oncomplete && tx.oncomplete(); }, 0);
+            return tx;
+          },
+        };
+        request.result = db;
+        request.onupgradeneeded && request.onupgradeneeded();
+        request.onsuccess && request.onsuccess();
+      }, 0);
+      return request;
+    },
+  };
+}
+
+async function test_indexeddb_journal_adapter() {
+  const idb = fakeIndexedDB();
+  const journal = ChatConnection.createIndexedDbJournal({ scope: '2:digestX', indexedDB: idb });
+  assert(journal.available, 'adapter available with a scoped indexedDB');
+  assert(await journal.ready(), 'ready opens the database');
+  await journal.set('msg9', '{"envelope":{}}');
+  const rows = await journal.all();
+  assert(rows.length === 1 && rows[0].key === 'ichat:outgoing:2:digestX:msg9', 'durable key scoped per user and digest');
+  assert(idb.durability() === 'strict', 'strict durability requested');
+  await journal.del('msg9');
+  assert((await journal.all()).length === 0, 'durable delete commits');
+  const unscoped = ChatConnection.createIndexedDbJournal({ scope: null, indexedDB: idb });
+  assert(!unscoped.available && !(await unscoped.ready()), 'unscoped journal falls back gracefully');
+}
+
+async function test_journal_transaction_is_bounded() {
+  const h = createHarness();
+  const journal = makeFakeJournal('1:loginA');
+  const release = journal.gate();
+  const box = ChatConnection.createOutbox({
+    scope: '1:loginA', storage: makeStorage(), journal, now: h.now,
+    timers: h.timers, readyTimeout: 500, onDeliver: () => true,
+  });
+  box.track('msg1', PACKET);
+  let done = false;
+  const flushed = box.flush('msg1').then(() => { done = true; });
+  await settle();
+  assert(!done, 'waits for a pending transaction');
+  h.timers.advance(500);
+  await settle();
+  assert(done, 'an open database with a stalled read or write falls back');
+  release();
+  await flushed;
+}
+
+async function test_rewrapped_packet_survives_mirror_skew() {
+  for (const staleStore of ['local', 'journal', 'rejection']) {
+    const storage = makeStorage(), journal = makeFakeJournal('1:loginA');
+    const key = 'ichat:outgoing:1:loginA:msg1';
+    const sent = [];
+    const opts = { storage, journal, scope: '1:loginA', now: () => 1,
+      timers: { set() {}, clear() {} }, onDeliver: p => !!sent.push(p.data.ciphertext) };
+    const box = ChatConnection.createOutbox(opts);
+    const entry = box.track('msg1', PACKET);
+    await box.flush('msg1');
+    const old = storage.getItem(key);
+    box.failed('msg1', 'device change', false);
+    entry.envelope = { ...PACKET, data: { ...PACKET.data, ciphertext: 'fresh' } };
+    entry.retryable = true;
+    box.track('msg1', entry.envelope);
+    await box.flush('msg1');
+    if (staleStore === 'local') storage.setItem(key, old);
+    else await journal.set('msg1', staleStore === 'journal' ? old :
+      JSON.stringify({ finished: true, createdAt: 1, revision: 1, confirmed: false }));
+    await ChatConnection.createOutbox(opts).resendPending();
+    assert(sent.join() === 'fresh', 'only resend latest envelope with stale ' + staleStore);
+  }
+}
+
+async function test_overlapping_resends_without_locks() {
+  const storage = makeStorage(), journal = makeFakeJournal('1:loginA');
+  const sent = [];
+  let clock = 1;
+  const opts = { storage, journal, scope: '1:loginA', now: () => clock,
+    timers: { set() {}, clear() {} }, onDeliver: p => !!sent.push(p.request_id) };
+  const box = ChatConnection.createOutbox(opts);
+  box.track('msg1', PACKET);
+  await box.flush('msg1');
+  await Promise.all(Array.from({ length: 6 }, () => box.resendPending()));
+  await box.flush('msg1');
+  assert(sent.length === 1 && box.get('msg1').attempts === 1, 'overlapping retries share one attempt');
+  clock += 10001;
+  await ChatConnection.createOutbox(opts).resendPending();
+  assert(sent.length === 2, 'pending packet survives restart and retries after deadline');
+}
+
+const journalTests = [
+  test_overlapping_resends_without_locks,
+  test_rewrapped_packet_survives_mirror_skew,
+  test_journal_transaction_is_bounded,
+  test_journal_recovers_lost_localstorage_flush,
+  test_journal_commit_gates_transport,
+  test_journal_readiness_is_bounded,
+  test_journal_respects_lifetime,
+  test_indexeddb_journal_adapter,
+];
+
 function assert(cond, message) {
   if (!cond) throw new Error("assert failed: " + message);
 }
@@ -788,6 +1049,7 @@ const tests = [
   test_outbox_ack_timeout_and_late_ack,
   test_outbox_resend_uses_same_id_and_gives_up,
   test_message_status_monotonic,
+  ...journalTests,
 ];
 
 (async () => {

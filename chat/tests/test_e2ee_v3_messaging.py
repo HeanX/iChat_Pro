@@ -858,7 +858,8 @@ class V3WebSocketTests(MessageFixture, TransactionTestCase):
                 member = ConversationMember.objects.get(pk=before.pk)
                 self.assertEqual((member.unread_count, member.last_read_message_id),
                                  (before.unread_count, before.last_read_message_id))
-                self.assertEqual(member.status, ConversationMember.Status.REMOVED)
+                expected = ConversationMember.Status.LEFT if action == 'leave' else ConversationMember.Status.REMOVED
+                self.assertEqual(member.status, expected)
 
     def test_delayed_receipts_ignore_recalled_private_and_group_messages(self):
         for conv, model in ((self.single, EncryptedMessage), (self.group, GroupMessage)):
@@ -1076,8 +1077,8 @@ class V3WebSocketTests(MessageFixture, TransactionTestCase):
                 sender_pid = []
                 original = views._commit_group_membership_change
 
-                def hold_after_update(*args):
-                    original(*args)
+                def hold_after_update(*args, **kwargs):
+                    original(*args, **kwargs)
                     changed.set()
                     if not release.wait(15):
                         raise TimeoutError('membership transaction was not released')
@@ -1098,11 +1099,11 @@ class V3WebSocketTests(MessageFixture, TransactionTestCase):
                         connections.close_all()
 
                 # Block removal may touch other shared groups, so hold only this group's update.
-                def observe_change(group, actor, member, change):
+                def observe_change(group, actor, member, change, **kwargs):
                     if group.pk == conv.pk:
-                        hold_after_update(group, actor, member, change)
+                        hold_after_update(group, actor, member, change, **kwargs)
                     else:
-                        original(group, actor, member, change)
+                        original(group, actor, member, change, **kwargs)
 
                 with (
                     ThreadPoolExecutor(max_workers=2) as pool,
@@ -1137,7 +1138,7 @@ class V3WebSocketTests(MessageFixture, TransactionTestCase):
                 conv.refresh_from_db()
                 self.assertEqual(conv.membership_version, 2)
                 self.assertEqual(ConversationMember.objects.get(conversation=conv, user=self.user).status,
-                                 ConversationMember.Status.REMOVED)
+                                 ConversationMember.Status.LEFT if name == 'leave' else ConversationMember.Status.REMOVED)
                 self.assertFalse(EncryptedFileKey.objects.filter(file=file).exists())
                 self.result(self.owner.get(f'/api/files/{file.pk}/'), 403, 'file_forbidden')
 

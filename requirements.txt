@@ -6,6 +6,6 @@ channels-redis==4.3.0
 asgiref==3.13.0
 sqlparse==0.5.5
 tzdata==2026.2
-cryptography==48.0.1
+cryptography==51.0.1
 psycopg[binary]==3.3.10
 redis==8.2.1

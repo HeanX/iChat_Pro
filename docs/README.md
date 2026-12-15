@@ -1,12 +1,12 @@
 # iChat Pro 文档总览
 
-> 2026-12-14 更新。以[项目现状](current-status.md)查看各组件、生产版本 `2ab2f0c`、主分支差异及验收顺序。原始任务 38/78 关闭，历史报告保留当时统计。
+> 2026-12-15 更新。生产发布记录为 `360a992`。[项目现状](current-status.md) · [测试证据](testing/README.md) · [阶段汇报](course-delivery/2026-12-15/README.md)
 
 ## 从哪里开始
 
-2026-10-12 新增：[项目交接文档](项目交接文档.md)（接手、环境、代码入口与签收）、[GitHub 协作开发指南](GitHub协作开发指南.md)（成员加入、Issue、分支、PR 与冲突处理）。两份文档依据本地代码整理，生产和验收状态引用 2026-10-07 记录，未重新验证在线状态。
+第一次接手可先读[项目交接文档](项目交接文档.md)和[协作指南](GitHub协作开发指南.md)。准备汇报可直接使用[17 页演示文稿与离线包](course-delivery/2026-12-15/README.md)。
 
-2026-10-13 新增（第四次实验）：[第四次实验-单元测试与代码评审报告](course-testing/%E7%AC%AC%E5%9B%9B%E6%AC%A1%E5%AE%9E%E9%AA%8C-%E5%8D%95%E5%85%83%E6%B5%8B%E8%AF%95%E4%B8%8E%E4%BB%A3%E7%A0%81%E8%AF%84%E5%AE%A1%E6%8A%A5%E5%91%8A.md)、[项目中期完成情况报告](course-testing/%E9%A1%B9%E7%9B%AE%E4%B8%AD%E6%9C%9F%E5%AE%8C%E6%88%90%E6%83%85%E5%86%B5%E6%8A%A5%E5%91%8A.md)，并提供同名 PDF/Word。测试与评审数据为 2026-10-13 本机实测与 Git 历史统计。
+2026-10-13 新增（第四次实验）：第四次实验-单元测试与代码评审报告（仅本地）、[项目中期完成情况报告](course-testing/%E9%A1%B9%E7%9B%AE%E4%B8%AD%E6%9C%9F%E5%AE%8C%E6%88%90%E6%83%85%E5%86%B5%E6%8A%A5%E5%91%8A.md)，并提供同名 PDF/Word。测试与评审数据为 2026-10-13 本机实测与 Git 历史统计。
 
 | 顺序 | 文档 | 用途 |
 | --- | --- | --- |
@@ -15,7 +15,7 @@
 | 3 | [Phase4 任务](phase4/tasks.md) / [需求追踪](phase4/traceability-matrix.md) | 78 项任务及 114 条 NEW-* 的证据状态 |
 | 4 | [现行技术方案](phase4/technical-design.md) / [协议](phase4/protocol.md) | 代码入口、模型、幂等、补取、状态机和存储边界 |
 | 5 | [部署 Runbook](../deploy/runbook.md) / [部署架构](phase4/deploy-architecture.md) | 发布、备份、恢复、续期及端口 |
-| 6 | [课程交付现状报告](course-delivery/交付状态报告-20261007.md) | 可提交的日期快照，另有同名 Word/PDF |
+| 6 | [课程交付目录](course-delivery/README.md) | 12 月项目汇报与 10 月历史材料 |
 
 本学期范围是 Windows/Android、公网部署、可靠消息、E2EE 与软件测试实践。早期 Phase4 的 Channel/Bot/Agent 生态规划单独保留，不复用本学期任务号。
 
@@ -23,7 +23,7 @@
 
 [SRS V2.0](course-testing/iChat%20Pro%20软件需求规格说明书.md)、[原始任务拆解](course-testing/第一次实验-需求分析与任务拆解报告.md)、[Phase4 需求](phase4/requirements.md) 保留要求与优先级。需求存在不等于实现完成；单项代码测试通过不等于跨端专项验收完成。
 
-Windows 有安装与托盘等历史验收，当前布局复跑失败。Android 工程和设备密钥管理已落地，还需真机与跨端复验。见[多设备同步](phase4/online-key-sync.md)和 [M6 验收记录](phase4/e2ee-v3-acceptance-evidence.md)。
+Windows 打包程序与 Android 16 真机在隔离环境完成跨账号私聊、群聊和双向附件传输，4 个附件解密后均与原件一致。同账号配对由 Android 与 Windows Chrome 验证。摄像头、系统通知、原生文件保存和正式安装版联调仍需单独验收。见[真机记录](testing/android-real-device-20261215.md)、[多设备同步](phase4/online-key-sync.md)和 [V3 专项](phase4/e2ee-v3-acceptance-evidence.md)。
 
 ## 专题与旧版本
 

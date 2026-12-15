@@ -1,14 +1,14 @@
 # 全部文档维护索引
 
-> 2026-12-15 已核对生产版本 `cb3e0d4`、主分支验收基线 `a36ba94`、[桌面与演示记录](testing/stage-20261215.md)、[任务台账](phase4/tasks.md)和[需求矩阵](phase4/traceability-matrix.md)。组件进度以[项目现状](current-status.md)为准。专题、设计与课程归档沿用各自的基线日期。
+> 2026-12-15 更新。以 [PR #348](https://github.com/HeanX/iChat_Pro/pull/348) 合并版本 `360a992` 的发布记录和当日联调证据为准。[项目现状](current-status.md) · [测试证据](testing/README.md) · [阶段汇报](course-delivery/2026-12-15/README.md)
 
-现行事实入口是 [项目现状](current-status.md)。同名旧 PDF/Word 并非 Markdown 本次状态补注的镜像；原需求/实验成果按当时版本归档，新交付状态报告另提供三个同步格式。未核实的姓名、学号、责任与验收不虚填。
+[图文报告](testing/ichat-progress-20261215.md)记录业务流程、端到端加密和真机结果。[课程交付目录](course-delivery/README.md)列出可演示文件。[任务台账](phase4/tasks.md)和[需求矩阵](phase4/traceability-matrix.md)保留任务与证据映射。下列带日期的条目按当时环境阅读，历史 Word、PDF 和测试数量不随当前版本改写。
 
 ## 文档清单
 
 2026-10-12 增补：[项目交接文档](项目交接文档.md) 与 [GitHub 协作开发指南](GitHub协作开发指南.md)。用于成员接手与共同开发，已核对本地配置、脚本和 CI 定义；生产、Issue 与专项验收沿用原日期证据，本次未复验。
 
-2026-10-13 增补：[第四次实验-单元测试与代码评审报告](course-testing/%E7%AC%AC%E5%9B%9B%E6%AC%A1%E5%AE%9E%E9%AA%8C-%E5%8D%95%E5%85%83%E6%B5%8B%E8%AF%95%E4%B8%8E%E4%BB%A3%E7%A0%81%E8%AF%84%E5%AE%A1%E6%8A%A5%E5%91%8A.md) 与 [项目中期完成情况报告](course-testing/%E9%A1%B9%E7%9B%AE%E4%B8%AD%E6%9C%9F%E5%AE%8C%E6%88%90%E6%83%85%E5%86%B5%E6%8A%A5%E5%91%8A.md)。测试与评审数据为本机实测，评审统计取自 Git 提交历史；同时修复了头像测试向仓库 `media/` 写入真实文件的测试污染缺陷。
+2026-10-13 增补：第四次实验-单元测试与代码评审报告（仅本地） 与 [项目中期完成情况报告](course-testing/%E9%A1%B9%E7%9B%AE%E4%B8%AD%E6%9C%9F%E5%AE%8C%E6%88%90%E6%83%85%E5%86%B5%E6%8A%A5%E5%91%8A.md)。测试与评审数据为本机实测，评审统计取自 Git 提交历史；同时修复了头像测试向仓库 `media/` 写入真实文件的测试污染缺陷。
 
 
 2026-10-18 增补：[ADR-P4-04 跨平台 E2EE 威胁模型与数据流](phase4/e2ee-threat-model.md)（P4 T38 / #165）。覆盖现有 Web 与 Windows 实现，含资产表、信任边界、DFD、攻击面、威胁清单与"不可保存数据"硬约束；Android 与设备级密钥明确标为未覆盖。代码基线 `cfe53be`，文中每条现行实现均标注 `文件:行`。**该文档不构成安全验收结论**，#165 仍保持开放。
@@ -30,8 +30,8 @@
 | [docs/项目交接文档.md](%E9%A1%B9%E7%9B%AE%E4%BA%A4%E6%8E%A5%E6%96%87%E6%A1%A3.md) | 现行说明/专题；接手顺序、环境搭建、代码入口、待办与签收表 |
 | [docs/course-delivery/iChat Pro 项目课程交付总结报告.docx](course-delivery/iChat%20Pro%20%E9%A1%B9%E7%9B%AE%E8%AF%BE%E7%A8%8B%E4%BA%A4%E4%BB%98%E6%80%BB%E7%BB%93%E6%8A%A5%E5%91%8A.docx) | 原课程/需求/实验二进制快照；保留原文件，今日状态用新报告与现状页 |
 | [docs/course-delivery/iChat Pro 项目课程交付总结报告.pdf](course-delivery/iChat%20Pro%20%E9%A1%B9%E7%9B%AE%E8%AF%BE%E7%A8%8B%E4%BA%A4%E4%BB%98%E6%80%BB%E7%BB%93%E6%8A%A5%E5%91%8A.pdf) | 原课程/需求/实验二进制快照；保留原文件，今日状态用新报告与现状页 |
-| [docs/course-delivery/iChat Pro 项目课程交付总结报告_v2.docx](course-delivery/iChat%20Pro%20%E9%A1%B9%E7%9B%AE%E8%AF%BE%E7%A8%8B%E4%BA%A4%E4%BB%98%E6%80%BB%E7%BB%93%E6%8A%A5%E5%91%8A_v2.docx) | 原课程/需求/实验二进制快照；保留原文件，今日状态用新报告与现状页 |
-| [docs/course-delivery/iChat Pro 项目课程交付总结报告_v2.pdf](course-delivery/iChat%20Pro%20%E9%A1%B9%E7%9B%AE%E8%AF%BE%E7%A8%8B%E4%BA%A4%E4%BB%98%E6%80%BB%E7%BB%93%E6%8A%A5%E5%91%8A_v2.pdf) | 原课程/需求/实验二进制快照；保留原文件，今日状态用新报告与现状页 |
+| docs/course-delivery/iChat Pro 项目课程交付总结报告_v2.docx（仅本地） | 原课程/需求/实验二进制快照；保留原文件，今日状态用新报告与现状页 |
+| docs/course-delivery/iChat Pro 项目课程交付总结报告_v2.pdf（仅本地） | 原课程/需求/实验二进制快照；保留原文件，今日状态用新报告与现状页 |
 | [docs/course-delivery/交付状态报告-20261007.docx](course-delivery/%E4%BA%A4%E4%BB%98%E7%8A%B6%E6%80%81%E6%8A%A5%E5%91%8A-20261007.docx) | 2026-10-07 新状态报告；从同名 Markdown 生成并渲染核对 |
 | [docs/course-delivery/交付状态报告-20261007.md](course-delivery/%E4%BA%A4%E4%BB%98%E7%8A%B6%E6%80%81%E6%8A%A5%E5%91%8A-20261007.md) | 现行说明/专题；更新实现、运行/协议/存储/验收边界或文档入口 |
 | [docs/course-delivery/交付状态报告-20261007.pdf](course-delivery/%E4%BA%A4%E4%BB%98%E7%8A%B6%E6%80%81%E6%8A%A5%E5%91%8A-20261007.pdf) | 2026-10-07 新状态报告；从同名 Markdown 生成并渲染核对 |
@@ -42,11 +42,11 @@
 | [docs/course-testing/小组分工表.md](course-testing/%E5%B0%8F%E7%BB%84%E5%88%86%E5%B7%A5%E8%A1%A8.md) | 现行说明/专题；更新实现、运行/协议/存储/验收边界或文档入口 |
 | [docs/course-testing/第一次实验-需求分析与任务拆解报告.md](course-testing/%E7%AC%AC%E4%B8%80%E6%AC%A1%E5%AE%9E%E9%AA%8C-%E9%9C%80%E6%B1%82%E5%88%86%E6%9E%90%E4%B8%8E%E4%BB%BB%E5%8A%A1%E6%8B%86%E8%A7%A3%E6%8A%A5%E5%91%8A.md) | 历史阶段/实测/规划；追加现行结论及日期，保留原结果 |
 | [docs/course-testing/第一次实验-需求分析与任务拆解报告.pdf](course-testing/%E7%AC%AC%E4%B8%80%E6%AC%A1%E5%AE%9E%E9%AA%8C-%E9%9C%80%E6%B1%82%E5%88%86%E6%9E%90%E4%B8%8E%E4%BB%BB%E5%8A%A1%E6%8B%86%E8%A7%A3%E6%8A%A5%E5%91%8A.pdf) | 原课程/需求/实验二进制快照；保留原文件，今日状态用新报告与现状页 |
-| [docs/course-testing/第二次实验-软件工程全链路与AI实践报告.md](course-testing/%E7%AC%AC%E4%BA%8C%E6%AC%A1%E5%AE%9E%E9%AA%8C-%E8%BD%AF%E4%BB%B6%E5%B7%A5%E7%A8%8B%E5%85%A8%E9%93%BE%E8%B7%AF%E4%B8%8EAI%E5%AE%9E%E8%B7%B5%E6%8A%A5%E5%91%8A.md) | 历史阶段/实测/规划；追加现行结论及日期，保留原结果 |
-| [docs/course-testing/第二次实验-软件工程全链路与AI实践报告.pdf](course-testing/%E7%AC%AC%E4%BA%8C%E6%AC%A1%E5%AE%9E%E9%AA%8C-%E8%BD%AF%E4%BB%B6%E5%B7%A5%E7%A8%8B%E5%85%A8%E9%93%BE%E8%B7%AF%E4%B8%8EAI%E5%AE%9E%E8%B7%B5%E6%8A%A5%E5%91%8A.pdf) | 原课程/需求/实验二进制快照；保留原文件，今日状态用新报告与现状页 |
-| [docs/course-testing/第四次实验-单元测试与代码评审报告.md](course-testing/%E7%AC%AC%E5%9B%9B%E6%AC%A1%E5%AE%9E%E9%AA%8C-%E5%8D%95%E5%85%83%E6%B5%8B%E8%AF%95%E4%B8%8E%E4%BB%A3%E7%A0%81%E8%AF%84%E5%AE%A1%E6%8A%A5%E5%91%8A.md) | 本次实验记录；单元测试分层/规模/设计与实测结果、代码评审流程与真实评审轮次、发现的测试缺陷 |
-| [docs/course-testing/第四次实验-单元测试与代码评审报告.pdf](course-testing/%E7%AC%AC%E5%9B%9B%E6%AC%A1%E5%AE%9E%E9%AA%8C-%E5%8D%95%E5%85%83%E6%B5%8B%E8%AF%95%E4%B8%8E%E4%BB%A3%E7%A0%81%E8%AF%84%E5%AE%A1%E6%8A%A5%E5%91%8A.pdf) | 本次实验提交格式；从同名 Markdown 生成并渲染核对 |
-| [docs/course-testing/第四次实验-单元测试与代码评审报告.docx](course-testing/%E7%AC%AC%E5%9B%9B%E6%AC%A1%E5%AE%9E%E9%AA%8C-%E5%8D%95%E5%85%83%E6%B5%8B%E8%AF%95%E4%B8%8E%E4%BB%A3%E7%A0%81%E8%AF%84%E5%AE%A1%E6%8A%A5%E5%91%8A.docx) | 本次实验提交格式；从同名 Markdown 生成 |
+| docs/course-testing/第二次实验-软件工程全链路与AI实践报告.md（仅本地） | 历史阶段/实测/规划；追加现行结论及日期，保留原结果 |
+| docs/course-testing/第二次实验-软件工程全链路与AI实践报告.pdf（仅本地） | 原课程/需求/实验二进制快照；保留原文件，今日状态用新报告与现状页 |
+| docs/course-testing/第四次实验-单元测试与代码评审报告.md（仅本地） | 本次实验记录；单元测试分层/规模/设计与实测结果、代码评审流程与真实评审轮次、发现的测试缺陷 |
+| docs/course-testing/第四次实验-单元测试与代码评审报告.pdf（仅本地） | 本次实验提交格式；从同名 Markdown 生成并渲染核对 |
+| docs/course-testing/第四次实验-单元测试与代码评审报告.docx（仅本地） | 本次实验提交格式；从同名 Markdown 生成 |
 | [docs/course-testing/项目中期完成情况报告.md](course-testing/%E9%A1%B9%E7%9B%AE%E4%B8%AD%E6%9C%9F%E5%AE%8C%E6%88%90%E6%83%85%E5%86%B5%E6%8A%A5%E5%91%8A.md) | 本次实验记录；中期文档/界面/代码完成情况、Bug 与修复、需求中期调整 |
 | [docs/course-testing/项目中期完成情况报告.pdf](course-testing/%E9%A1%B9%E7%9B%AE%E4%B8%AD%E6%9C%9F%E5%AE%8C%E6%88%90%E6%83%85%E5%86%B5%E6%8A%A5%E5%91%8A.pdf) | 本次实验提交格式；从同名 Markdown 生成并渲染核对 |
 | [docs/course-testing/项目中期完成情况报告.docx](course-testing/%E9%A1%B9%E7%9B%AE%E4%B8%AD%E6%9C%9F%E5%AE%8C%E6%88%90%E6%83%85%E5%86%B5%E6%8A%A5%E5%91%8A.docx) | 本次实验提交格式；从同名 Markdown 生成 |

@@ -1,5 +1,9 @@
 # 模块 8：Android / 移动端（从零立项）
 
+> 2026-12-15 · [生产真机记录](../testing/android-real-device-20261215.md)覆盖升级、竖屏修复和同账号配对。[隔离联调](../testing/ichat-progress-20261215.md)覆盖手机与 Windows 跨账号收发、图片与文档双向核验及重启补收。
+
+优先复测直接强停后的登录态、重复传图等待、摄像头切后台恢复、系统通知和文件保存。正式安装版连接生产服务仍待验证。下文保留交接时的环境。
+
 > 交接对象：负责在 Windows/Web 之外增加 Android 端的 Agent。
 > 核对日期 2026-10-18，基线 `cfe53be`。规范见 [conventions.md](conventions.md)。
 

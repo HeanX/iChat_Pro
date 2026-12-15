@@ -11582,10 +11582,13 @@ function updateAiHeaderModel() {
     document.getElementById("ai-header-avatar"),
     "chat-header-avatar overflow-hidden"
   );
-  applyAiAvatarToElement(
-    document.getElementById("ai-greeting-avatar"),
-    "message-avatar"
-  );
+  // History can render before the model status arrives. Keep the bubbles in place.
+  const avatars = aiServiceStatus.label === "ai_status_checking"
+    ? "#ai-greeting-avatar"
+    : "#ai-history-container .message-avatar";
+  document.querySelectorAll(avatars).forEach(avatar => {
+    applyAiAvatarToElement(avatar, "message-avatar");
+  });
   const headerStatus = document.getElementById("ai-header-model-status");
   if (headerStatus) {
     headerStatus.dataset.i18n = aiServiceStatus.label;

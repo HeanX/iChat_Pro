@@ -6,6 +6,8 @@ import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.net.ConnectivityManager;
+import android.net.Network;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Bundle;
@@ -179,6 +181,23 @@ public class MainActivity extends BridgeActivity {
     private String localOrigin = "https://localhost";
     private String serverOrigin = null;
     private NativeChatBridge nativeChat;
+    private ConnectivityManager connectivity;
+    private final ConnectivityManager.NetworkCallback networkCallback =
+        new ConnectivityManager.NetworkCallback() {
+            @Override public void onAvailable(Network network) { notifyNetwork(true); }
+            @Override public void onLost(Network network) { notifyNetwork(false); }
+        };
+
+    // The remote chat document does not necessarily load Capacitor's JS plugins.
+    private void notifyNetwork(boolean available) {
+        runOnUiThread(() -> {
+            if (connectivity == null || serverOrigin == null || getBridge() == null) return;
+            WebView view = getBridge().getWebView();
+            if (view == null || !OriginPolicy.isSameOrigin(view.getUrl(), serverOrigin)) return;
+            view.evaluateJavascript("window.dispatchEvent(new CustomEvent('ichat:network',"
+                + "{detail:" + available + "}))", null);
+        });
+    }
     private final ActivityResultLauncher<ScanOptions> qrScanner =
         registerForActivityResult(new ScanContract(), result -> {
             String contents = result.getContents();
@@ -209,6 +228,14 @@ public class MainActivity extends BridgeActivity {
                 localOrigin = normalizedLocal;
             }
             configureWebView(currentBridge);
+            connectivity = getSystemService(ConnectivityManager.class);
+            if (connectivity != null) {
+                try {
+                    connectivity.registerDefaultNetworkCallback(networkCallback);
+                } catch (RuntimeException unavailable) {
+                    connectivity = null; // Keep browser online and visibility retries.
+                }
+            }
         }
 
         // Capacitor 8's built-in SystemBars plugin owns systemBars/cutout/IME
@@ -268,6 +295,10 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
+        if (connectivity != null) {
+            connectivity.unregisterNetworkCallback(networkCallback);
+            connectivity = null;
+        }
         if (nativeChat != null) nativeChat.close();
         super.onDestroy();
     }

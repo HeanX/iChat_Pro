@@ -25,6 +25,71 @@ function functionSource(name) {
   return next < 0 ? tail : tail.slice(0, next);
 }
 
+test('preview reselect cannot overwrite an unrestored draft, explicit clearing still persists', () => {
+  const input = { value: '' };
+  const drafts = { 1: 'waiting', 2: 'second' };
+  const ctx = vm.createContext({
+    activeChatId: 1, document: { getElementById: () => input },
+    getConversationDraft: id => drafts[id],
+    setConversationDraft: (id, value) => { drafts[id] = value; },
+    adjustTextareaHeight() {}, updateMarkdownPreview() {}, refreshConversationDraftPreview() {},
+  });
+  vm.runInContext(functionSource('saveActiveConversationDraftFromInput') +
+    functionSource('restoreDraftForActiveConversation'), ctx);
+  ctx.saveActiveConversationDraftFromInput();
+  ctx.restoreDraftForActiveConversation();
+  assert.equal(input.value, 'waiting');
+  input.value = '';
+  ctx.saveActiveConversationDraftFromInput();
+  assert.equal(drafts[1], '');
+  ctx.activeChatId = 2;
+  ctx.saveActiveConversationDraftFromInput();
+  assert.equal(drafts[2], 'second');
+});
+
+test('Android network fallback handles missing or rejected plugins and respects vault shutdown', async () => {
+  for (const plugins of [undefined, { Network: { addListener: async () => { throw Error(); } } }]) {
+    let handler, stopped = false;
+    const calls = [];
+    const ctx = vm.createContext({
+      window: { addEventListener(name, fn) { assert.equal(name, 'ichat:network'); handler = fn; } },
+      chatConn: { isOnline: () => true, disconnect: () => calls.push('close') },
+    });
+    vm.runInContext(functionSource('listenForAndroidNetwork'), ctx);
+    ctx.listenForAndroidNetwork(plugins, () => calls.push('retry'), { isStopped: () => stopped });
+    await Promise.resolve();
+    handler({ detail: false });
+    assert.deepEqual(calls, []);
+    handler({ detail: true });
+    stopped = true;
+    handler({ detail: true });
+    assert.deepEqual(calls, ['close', 'retry']);
+  }
+});
+
+test('a new default network replaces an unfinished handshake', () => {
+  const calls = [];
+  let handler;
+  const ctx = vm.createContext({
+    window: { addEventListener(name, fn) { handler = fn; } },
+    chatConn: { isOnline: () => false, state: () => 'connecting', disconnect: () => calls.push('close') },
+  });
+  vm.runInContext(functionSource('listenForAndroidNetwork'), ctx);
+  ctx.listenForAndroidNetwork(null, () => calls.push('retry'), { isStopped: () => false });
+  handler({ detail: true });
+  assert.deepEqual(calls, ['close', 'retry']);
+});
+
+test('Capacitor network registration avoids duplicate native listeners', () => {
+  let notify, closes = 0;
+  const ctx = vm.createContext({ chatConn: { isOnline: () => true, disconnect: () => closes++ } });
+  vm.runInContext(functionSource('listenForAndroidNetwork'), ctx);
+  ctx.listenForAndroidNetwork({ Network: { async addListener(name, cb) { notify = cb; } } },
+    () => {}, { isStopped: () => false });
+  for (const connectionType of ['wifi', 'wifi', 'cellular']) notify({ connected: true, connectionType });
+  assert.equal(closes, 2);
+});
+
 function deferred() {
   let resolve, reject;
   const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
@@ -319,17 +384,35 @@ test('switching conversations clears the old message DOM before asynchronous his
   const keyReady = deferred();
   const h = fixture({ activeChatId: 6 });
   const timeline = ['previous conversation'];
-  h.state.document.getElementById = id => id === 'message-history-container'
+  const input = { value: 'private draft', draftOwner: 6 };
+  const drafts = { 7: 'existing draft' };
+  let preview = input.value;
+  h.state.document.getElementById = id => id === 'chat-input-textarea' ? input : id === 'message-history-container'
     ? { replaceChildren: () => timeline.splice(0) } : null;
   h.state.chatSelectionVersion = 1;
-  h.state.saveActiveConversationDraftFromInput = () => {};
+  Object.assign(h.state, {
+    replyToMessage: null, draftHydration: Promise.resolve(), e2eeKeyReady: true,
+    updateMarkdownPreview() { preview = input.value; },
+    setConversationDraft: (id, text) => { drafts[id] = text; },
+    refreshConversationDraftPreview() {}, chatInput: input,
+  });
   h.state.closeChatSearch = () => {};
   h.state.deriveActiveSessionKey = () => keyReady.promise;
-  vm.runInContext(functionSource('selectChat'), h.context);
+  vm.runInContext(functionSource('saveActiveConversationDraftFromInput') +
+    functionSource('selectChat') + functionSource('sendMessage'), h.context);
+  const inputHandler = source.match(/chatInput\.addEventListener\("input", (\(\) => \{[\s\S]*?\n    \})\);/)[1];
+  const type = vm.runInContext(inputHandler, h.context);
 
   const loading = h.context.selectChat('7');
   assert.equal(h.state.activeChatId, 7);
   assert.deepEqual(timeline, []);
+  assert.equal(input.value, '');
+  assert.equal(input.readOnly, true);
+  assert.equal(preview, '');
+  input.value = 'queued input';
+  type();
+  await h.context.sendMessage();
+  assert.deepEqual(drafts, { 6: 'private draft', 7: 'existing draft' });
   h.state.activeChatId = 8;
   keyReady.resolve();
   await loading;

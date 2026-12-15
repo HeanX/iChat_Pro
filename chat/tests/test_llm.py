@@ -8,8 +8,11 @@ from django.test import SimpleTestCase, TestCase
 
 from chat.llm import (
     ANTHROPIC_DEFAULT_MODEL,
+    AnthropicMessagesProvider,
     OpenAICompatibleProvider,
     _content_to_text,
+    _provider_opener,
+    _provider_url,
     normalize_chat_completions_endpoint,
 )
 from chat.models import UserLLMConfig
@@ -21,6 +24,43 @@ PUBLIC_ADDR_INFO = [
 
 
 class LlmEndpointNormalizationTests(SimpleTestCase):
+    @patch.dict(os.environ, {"LLM_ALLOWED_HOSTS": ""})
+    @patch("chat.llm._resolve_host", return_value=PUBLIC_ADDR_INFO)
+    def test_public_provider_bases_and_explicit_paths(self, _resolve):
+        for path, chat, catalog in (
+            ("", "/v1/chat/completions", "/v1/models"),
+            ("/v1", "/v1/chat/completions", "/v1/models"),
+            ("/api/v1/", "/api/v1/chat/completions", "/api/v1/models"),
+            ("/v1/chat/completions", "/v1/chat/completions", "/v1/models"),
+            ("/v1/models", "/v1/chat/completions", "/v1/models"),
+            ("/custom/chat", "/custom/chat", "/custom/chat/models"),
+        ):
+            root = "https://www.poke2api.com"
+            with self.subTest(path=path):
+                provider = OpenAICompatibleProvider(endpoint=root + path, api_key="test", model="demo")
+                self.assertEqual(provider.endpoint, root + chat)
+                self.assertEqual(_provider_url(root + path, catalog=True), root + catalog)
+        for path in ("/v1", "/v1/messages"):
+            provider = AnthropicMessagesProvider("test", "https://api.anthropic.com" + path)
+            self.assertEqual(provider.url, "https://api.anthropic.com/v1/messages")
+
+    @patch.dict(os.environ, {"LLM_ALLOWED_HOSTS": ""})
+    @patch("chat.llm._resolve_host", return_value=PUBLIC_ADDR_INFO)
+    @patch("chat.llm.socket.create_connection", side_effect=OSError("offline"))
+    def test_provider_connection_dials_validated_address(self, connect, _resolve):
+        from urllib.error import URLError
+
+        with self.assertRaises(URLError):
+            _provider_opener().open("https://provider.example/v1/models", timeout=5)
+        connect.assert_called_once_with(("93.184.216.34", 443), 5, None)
+
+    @patch("chat.llm._resolve_host", return_value=PUBLIC_ADDR_INFO)
+    def test_explicit_operator_host_policy_is_preserved(self, _resolve):
+        with patch.dict(os.environ, {"LLM_ALLOWED_HOSTS": "custom.example"}):
+            normalize_chat_completions_endpoint("https://custom.example/v1")
+            with self.assertRaises(ValueError):
+                normalize_chat_completions_endpoint("https://unlisted.example/v1")
+
     @patch("chat.llm._resolve_host", return_value=PUBLIC_ADDR_INFO)
     def test_4router_preset_endpoint_is_allowed(self, _mock_getaddrinfo):
         endpoint = "https://4router.net/v1/chat/completions"

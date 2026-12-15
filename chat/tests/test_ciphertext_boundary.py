@@ -535,7 +535,7 @@ class LogBoundaryTests(TestCase):
                             BytesIO(b"diagnostic from test upstream"),
                         )
 
-                    with patch.object(llm.urllib.request, "urlopen", side_effect=provider_error):
+                    with patch.object(llm.urllib.request.OpenerDirector, "open", side_effect=provider_error):
                         with self.assertLogs(llm.__name__, level="ERROR") as logs:
                             with self.assertRaisesRegex(RuntimeError, "502"):
                                 result = getattr(provider, method)(messages=[])

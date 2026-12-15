@@ -7,7 +7,7 @@ import urllib.request
 import urllib.error
 from socket import getaddrinfo as _resolve_host
 from urllib.parse import urlencode, urlparse, urlunparse
-from http.client import HTTPException
+from http.client import HTTPException, HTTPSConnection
 from concurrent.futures import ThreadPoolExecutor
 
 logger = logging.getLogger(__name__)
@@ -26,48 +26,68 @@ DEFAULT_ALLOWED_LLM_HOSTS = {
 }
 
 
-def _allowed_llm_hosts():
+def _public_addresses(host, port):
     configured = {
-        host.strip().lower()
-        for host in os.environ.get("LLM_ALLOWED_HOSTS", "").split(",")
-        if host.strip()
+        value.strip().lower().rstrip(".")
+        for value in os.environ.get("LLM_ALLOWED_HOSTS", "").split(",")
+        if value.strip()
     }
-    return DEFAULT_ALLOWED_LLM_HOSTS | configured
-
-
-def _host_matches_allowed(host, allowed_host):
-    return host == allowed_host or host.endswith(f".{allowed_host}")
+    if configured and not any(
+        host == allowed or host.endswith("." + allowed)
+        for allowed in DEFAULT_ALLOWED_LLM_HOSTS | configured
+    ):
+        raise ValueError("Model request endpoint host is not allowed.")
+    try:
+        addresses = _resolve_host(host, port, type=socket.SOCK_STREAM)
+    except (socket.gaierror, UnicodeError) as error:
+        raise ValueError("Model request endpoint host could not be resolved.") from error
+    if not addresses:
+        raise ValueError("Model request endpoint host could not be resolved.")
+    for info in addresses:
+        ip = ipaddress.ip_address(info[4][0])
+        if not ip.is_global or ip.is_multicast or ip.is_reserved:
+            raise ValueError("Model request endpoint resolved to a blocked network address.")
+    return addresses
 
 
 def validate_llm_endpoint(endpoint: str):
     parsed = urlparse(endpoint or "")
-    if parsed.scheme != "https" or not parsed.hostname:
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username is not None:
         raise ValueError("Model request endpoint must be an HTTPS URL.")
+    if parsed.port == 0 or any(c in parsed.netloc for c in ("%", "\\", " ")):
+        raise ValueError("Invalid model request endpoint.")
+    _public_addresses(parsed.hostname.rstrip("."), parsed.port or 443)
 
-    host = parsed.hostname.lower().rstrip(".")
-    allowed = _allowed_llm_hosts()
-    if not any(_host_matches_allowed(host, allowed_host) for allowed_host in allowed):
-        raise ValueError("Model request endpoint host is not allowed.")
 
-    try:
-        # Module-level seam: tests patch chat.llm._resolve_host instead of the
-        # global socket.getaddrinfo, which would also hijack unrelated
-        # connections (e.g. Redis) made while the patch is active.
-        addr_infos = _resolve_host(host, parsed.port or 443, type=socket.SOCK_STREAM)
-    except socket.gaierror as error:
-        raise ValueError("Model request endpoint host could not be resolved.") from error
+class _ProviderConnection(HTTPSConnection):
+    """Dial only validated addresses while retaining the hostname for TLS and HTTP."""
 
-    for addr_info in addr_infos:
-        ip = ipaddress.ip_address(addr_info[4][0])
-        if (
-            ip.is_private
-            or ip.is_loopback
-            or ip.is_link_local
-            or ip.is_multicast
-            or ip.is_reserved
-            or ip.is_unspecified
-        ):
-            raise ValueError("Model request endpoint resolved to a blocked network address.")
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._create_connection = self._connect_public
+
+    @staticmethod
+    def _connect_public(address, timeout, source_address):
+        host, port = address
+        addresses = _public_addresses(host.lower().rstrip("."), port)
+        for index, info in enumerate(addresses):
+            try:
+                return socket.create_connection((info[4][0], port), timeout, source_address)
+            except OSError:
+                if index == len(addresses) - 1:
+                    raise
+
+
+class _ProviderHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_ProviderConnection, req, context=self._context)
+
+
+def _provider_opener():
+    return urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), _ProviderHandler(), _NoModelRedirects(),
+    )
+
 
 def normalize_chat_completions_endpoint(endpoint: str) -> str:
     endpoint = (endpoint or "").strip()
@@ -91,9 +111,30 @@ def normalize_anthropic_messages_endpoint(endpoint: str) -> str:
 
 def is_anthropic_messages_endpoint(endpoint: str) -> bool:
     parsed = urlparse(endpoint or "")
-    host = parsed.netloc.lower()
+    host = (parsed.hostname or "").lower().rstrip(".")
     path = parsed.path.rstrip("/")
-    return "anthropic.com" in host or path.endswith("/v1/messages")
+    return host == "api.anthropic.com" or path.endswith("/messages")
+
+
+def _provider_url(endpoint, *, catalog=False):
+    """Keep full request paths and expand versioned API bases at send time."""
+    parsed = urlparse(endpoint)
+    path = parsed.path.rstrip("/")
+    if not path:
+        path = "/v1"
+    if catalog:
+        for suffix in ("/chat/completions", "/messages", "/models"):
+            if path.endswith(suffix):
+                path = path[:-len(suffix)]
+                break
+        path += "/models"
+    else:
+        if path.endswith("/models"):
+            path = path[:-len("/models")]
+        elif not path.endswith("/v1"):
+            return endpoint
+        path += "/messages" if is_anthropic_messages_endpoint(endpoint) else "/chat/completions"
+    return urlunparse(parsed._replace(path=path))
 
 
 class _NoModelRedirects(urllib.request.HTTPRedirectHandler):
@@ -103,21 +144,15 @@ class _NoModelRedirects(urllib.request.HTTPRedirectHandler):
 
 def list_provider_models(endpoint, api_key):
     """Read a validated provider's catalog without forwarding credentials on redirects."""
-    parsed = urlparse(endpoint)
-    path = parsed.path.rstrip("/")
     anthropic = is_anthropic_messages_endpoint(endpoint)
-    for suffix in ("/chat/completions", "/messages", "/models"):
-        if path.endswith(suffix):
-            path = path[:-len(suffix)]
-            break
-    url = urlunparse(parsed._replace(path=(path or "/v1") + "/models"))
+    url = _provider_url(endpoint, catalog=True)
     headers = {"Accept": "application/json"}
     if anthropic:
         headers.update({"x-api-key": api_key, "anthropic-version": "2023-06-01"})
     else:
         headers["Authorization"] = f"Bearer {api_key}"
 
-    opener = urllib.request.build_opener(_NoModelRedirects())
+    opener = _provider_opener()
     models = {}
     cursor = None
     for _ in range(10):
@@ -205,7 +240,7 @@ class MockProvider(LlmProvider):
 
 class OpenAICompatibleProvider(LlmProvider):
     def __init__(self, *, endpoint, api_key, model):
-        self.endpoint = normalize_chat_completions_endpoint(endpoint)
+        self.endpoint = _provider_url(normalize_chat_completions_endpoint(endpoint))
         self.api_key = api_key
         self.model = model
 
@@ -269,7 +304,7 @@ class OpenAICompatibleProvider(LlmProvider):
         )
 
         try:
-            with urllib.request.urlopen(req, timeout=30) as response:
+            with _provider_opener().open(req, timeout=30) as response:
                 res_body = response.read().decode("utf-8")
                 data = json.loads(res_body)
                 choices = data.get("choices") or []
@@ -309,7 +344,7 @@ class OpenAICompatibleProvider(LlmProvider):
         )
 
         try:
-            with urllib.request.urlopen(req, timeout=60) as response:
+            with _provider_opener().open(req, timeout=60) as response:
                 for raw_line in response:
                     line = raw_line.decode("utf-8", errors="replace").strip()
                     if not line or line.startswith(":"):
@@ -334,7 +369,7 @@ class OpenAICompatibleProvider(LlmProvider):
 class AnthropicMessagesProvider(LlmProvider):
     def __init__(self, api_key, endpoint="https://api.anthropic.com/v1/messages", model=ANTHROPIC_DEFAULT_MODEL):
         self.api_key = api_key
-        self.url = normalize_anthropic_messages_endpoint(endpoint)
+        self.url = _provider_url(normalize_anthropic_messages_endpoint(endpoint))
         self.model = model
 
     def complete(self, *, messages, system=None) -> str:
@@ -362,7 +397,7 @@ class AnthropicMessagesProvider(LlmProvider):
         
         try:
             # Set a 20-second timeout to prevent blocking thread pool indefinitely
-            with urllib.request.urlopen(req, timeout=20) as response:
+            with _provider_opener().open(req, timeout=20) as response:
                 res_body = response.read().decode("utf-8")
                 data = json.loads(res_body)
                 content = _content_to_text(data.get("content"))
@@ -405,7 +440,7 @@ class AnthropicMessagesProvider(LlmProvider):
 
         yielded = False
         try:
-            with urllib.request.urlopen(req, timeout=60) as response:
+            with _provider_opener().open(req, timeout=60) as response:
                 for raw_line in response:
                     line = raw_line.decode("utf-8", errors="replace").strip()
                     if not line or line.startswith(":") or not line.startswith("data:"):

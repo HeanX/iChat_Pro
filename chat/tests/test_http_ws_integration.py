@@ -918,6 +918,18 @@ class FileApiHttpTests(MessagingHttpBase):
             content_type="application/json",
         )
 
+    def test_resume_at_capacity_checks_original_metadata(self):
+        first = self.post_upload(self.upload_payload())
+        self.assertEqual(first.status_code, 201)
+        for i in range(4):
+            self.assertEqual(self.post_upload(self.upload_payload(client_file_id=f"extra-{i}")).status_code, 201)
+        self.assertEqual(self.post_upload(self.upload_payload(client_file_id="overflow")).status_code, 429)
+        resumed = self.post_upload(self.upload_payload())
+        self.assertEqual(resumed.status_code, 200)
+        self.assertEqual(resumed.json()["upload_id"], first.json()["upload_id"])
+        self.assertEqual(self.post_upload(self.upload_payload(total_size_bytes=33)).status_code, 409)
+        self.assertEqual(self.post_upload(self.upload_payload(metadata_nonce="other")).status_code, 409)
+
     def test_file_01_missing_metadata_is_rejected(self):
         cases = {
             "client_file_id": self.upload_payload(client_file_id=""),

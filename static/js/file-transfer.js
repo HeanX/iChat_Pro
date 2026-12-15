@@ -114,8 +114,11 @@
      * @param {number} chunkIndex
      * @returns {{ciphertext: Uint8Array, nonce: Uint8Array, authTag: Uint8Array, ciphertextSha256: string}}
      */
-    async function encryptFileChunk(chunkBytes, fileKey, clientFileId, chunkIndex) {
-        const nonce = window.crypto.getRandomValues(new Uint8Array(12));
+    async function encryptFileChunk(chunkBytes, fileKey, clientFileId, chunkIndex, fixedNonce) {
+        // A fixed nonce (restored from the resume store) reproduces the
+        // byte-identical ciphertext of the original session; fresh uploads
+        // draw a random one.
+        const nonce = fixedNonce || window.crypto.getRandomValues(new Uint8Array(12));
         const aadStr = 'ichat-file-chunk-v1:' + clientFileId + ':' + chunkIndex;
         const aad = new TextEncoder().encode(aadStr);
 
@@ -290,15 +293,33 @@
          */
         constructor(file, conversationId, conversationType, messageKind, options) {
             options = options || {};
+            const resume = options.resume || null;
             this.file = file;
             this.conversationId = conversationId;
             this.conversationType = conversationType;
             this.messageKind = messageKind;
             this.caption = String(options.caption || '').trim();
             this.replyToMessageId = options.replyToMessageId || null;
-            this.clientFileId = crypto.randomUUID();
+            // Resume plan (from upload-resume.js): same client_file_id, key,
+            // metadata ciphertext and chunk nonces as the interrupted session.
+            this.resumePlan = resume;
+            this.clientFileId = resume ? resume.record.clientFileId : crypto.randomUUID();
             this.chunkSize = CHUNK_SIZE;
             this.chunkCount = Math.ceil(file.size / this.chunkSize);
+            // Chunk nonces are drawn up front and persisted by the resume
+            // store so a resumed session re-encrypts every chunk with the
+            // same nonce → identical ciphertext to the original session.
+            this.chunkNonces = new Array(this.chunkCount);
+            const storedNonces = resume ? (resume.record.chunkNonces || []) : null;
+            for (let i = 0; i < this.chunkCount; i++) {
+                this.chunkNonces[i] = (storedNonces && storedNonces[i])
+                    ? base64ToBytes(storedNonces[i])
+                    : window.crypto.getRandomValues(new Uint8Array(12));
+            }
+            this.digestHex = (resume && resume.digestHex) || options.digestHex || null;
+            this.resumeRecordKey = null;
+            this.serverExpiresAt = null;
+            this._alreadyAvailable = false;
             this.fileId = null;
             this.uploadId = null;
             this.fileKey = null;
@@ -315,7 +336,15 @@
         async init() {
             if (this.status !== 'pending') return;
 
-            if (!this.encryptedMetadata) {
+            const resume = this.resumePlan;
+            if (resume) {
+                // Resuming: reuse the persisted key and metadata ciphertext so
+                // chunks already on the server stay decryptable and the
+                // metadata bytes are identical to the original session.
+                this.fileKey = resume.fileKey;
+                this.fileKeyBytes = resume.fileKeyBytes;
+                this.encryptedMetadata = resume.record.encryptedMetadata;
+            } else if (!this.encryptedMetadata) {
                 const { fileKey, fileKeyBytes } = await generateFileKey();
                 const meta = {
                     original_name: this.file.name,
@@ -332,25 +361,48 @@
             }
 
             // 3. Create upload session via REST API
-            const resp = await window.apiFetch('/api/files/uploads/', {
-                method: 'POST',
-                body: JSON.stringify({
-                    client_file_id: this.clientFileId,
-                    conversation_id: this.conversationId,
-                    conversation_type: this.conversationType,
-                    message_kind: this.messageKind,
-                    total_size_bytes: this.file.size,
-                    chunk_count: this.chunkCount,
-                    chunk_size_bytes: this.chunkSize,
-                    algorithm: FILE_ALGORITHM,
-                    encrypted_metadata: this.encryptedMetadata.encrypted_metadata,
-                    metadata_nonce: this.encryptedMetadata.metadata_nonce,
-                    metadata_auth_tag: this.encryptedMetadata.metadata_auth_tag,
-                }),
-            });
+            let resp;
+            try {
+                resp = await window.apiFetch('/api/files/uploads/', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        client_file_id: this.clientFileId,
+                        conversation_id: this.conversationId,
+                        conversation_type: this.conversationType,
+                        message_kind: this.messageKind,
+                        total_size_bytes: this.file.size,
+                        chunk_count: this.chunkCount,
+                        chunk_size_bytes: this.chunkSize,
+                        algorithm: FILE_ALGORITHM,
+                        encrypted_metadata: this.encryptedMetadata.encrypted_metadata,
+                        metadata_nonce: this.encryptedMetadata.metadata_nonce,
+                        metadata_auth_tag: this.encryptedMetadata.metadata_auth_tag,
+                    }),
+                });
+            } catch (err) {
+                // A conflicting client_file_id (server-side failed/deleted
+                // session) can never succeed again; drop the stale local
+                // resume record so the next attempt starts fresh. Transient
+                // failures keep the record intact.
+                if (err && (err.code === 'client_file_id_conflict' || err.status === 409)) {
+                    if (window.iChatUploadResume && typeof window.iChatUploadResume.discardSession === 'function') {
+                        window.iChatUploadResume.discardSession(this);
+                    }
+                }
+                throw err;
+            }
 
             this.fileId = resp.file_id;
             this.uploadId = resp.upload_id;
+            this.serverExpiresAt = resp.expires_at || null;
+
+            if (resp.status === 'available') {
+                // The server already merged the full ciphertext (e.g. the
+                // upload completed before a reload). Nothing left to upload;
+                // complete() short-circuits and the message flow continues.
+                this._alreadyAvailable = true;
+                for (let i = 0; i < this.chunkCount; i++) this.uploadedChunks.add(i);
+            }
 
             // If server returned existing uploaded chunks (idempotent resume)
             if (resp.uploaded_chunks && resp.uploaded_chunks.length > 0) {
@@ -359,6 +411,13 @@
                 }
             }
             this.status = 'uploading';
+
+            // Persist (or refresh) the resume record now that the server has
+            // confirmed the session. No plaintext file bytes or raw key bytes
+            // are stored — see static/js/upload-resume.js.
+            if (window.iChatUploadResume && typeof window.iChatUploadResume.persistSession === 'function') {
+                await window.iChatUploadResume.persistSession(this);
+            }
         }
 
         /** Upload all chunks with concurrency control. */
@@ -394,7 +453,8 @@
                 const start = chunkIndex * this.chunkSize;
                 const end = Math.min(start + this.chunkSize, this.file.size);
                 const plainChunk = new Uint8Array(await this.file.slice(start, end).arrayBuffer());
-                encrypted = await encryptFileChunk(plainChunk, this.fileKey, this.clientFileId, chunkIndex);
+                encrypted = await encryptFileChunk(plainChunk, this.fileKey, this.clientFileId, chunkIndex,
+                    this.chunkNonces[chunkIndex]);
                 this.encryptedChunks.set(chunkIndex, encrypted);
             }
 
@@ -426,6 +486,9 @@
             }
 
             this.uploadedChunks.add(chunkIndex);
+            if (window.iChatUploadResume && typeof window.iChatUploadResume.onChunkUploaded === 'function') {
+                await window.iChatUploadResume.onChunkUploaded(this, chunkIndex);
+            }
         }
 
         /** Complete the upload — merge chunks server-side. */
@@ -436,17 +499,31 @@
             }
 
             // Hash the locally produced ciphertext in file order before the server assembles it.
-            const chunks = Array.from({ length: this.chunkCount }, (_, index) => this.encryptedChunks.get(index)?.ciphertext);
-            if (chunks.some(chunk => !chunk)) throw fileIntegrityError();
+            // Chunks restored from the server during a resume are not in
+            // encryptedChunks; re-encrypt them (deterministic — same key,
+            // same persisted nonce) so the hash covers every chunk.
+            const chunks = [];
+            for (let index = 0; index < this.chunkCount; index++) {
+                let encrypted = this.encryptedChunks.get(index);
+                if (!encrypted) {
+                    const start = index * this.chunkSize;
+                    const end = Math.min(start + this.chunkSize, this.file.size);
+                    const plainChunk = new Uint8Array(await this.file.slice(start, end).arrayBuffer());
+                    encrypted = await encryptFileChunk(plainChunk, this.fileKey, this.clientFileId, index,
+                        this.chunkNonces[index]);
+                }
+                chunks.push(encrypted.ciphertext);
+            }
             const ciphertext = await new Blob(chunks).arrayBuffer();
             this.ciphertextSha256 = bytesToHex(new Uint8Array(await window.crypto.subtle.digest('SHA-256', ciphertext)));
-            const resp = await window.apiFetch(
+            const resp = this._alreadyAvailable ? { file_id: this.fileId, status: 'available', ciphertext_sha256: this.ciphertextSha256 } : await window.apiFetch(
                 '/api/files/uploads/' + encodeURIComponent(this.uploadId) + '/complete/',
                 { method: 'POST', body: JSON.stringify({ ciphertext_sha256: this.ciphertextSha256 }) }
             );
             this.encryptedChunks.clear();
 
             this.status = 'completed';
+            await this._clearResumeRecord();
             return resp;
         }
 
@@ -463,6 +540,14 @@
                 // Best-effort cancel
             }
             this.status = 'cancelled';
+            await this._clearResumeRecord();
+        }
+
+        /** The upload is finished or abandoned for good — drop the resume record. */
+        _clearResumeRecord() {
+            if (window.iChatUploadResume && typeof window.iChatUploadResume.onComplete === 'function') {
+                return window.iChatUploadResume.onComplete(this);
+            }
         }
 
         _reportProgress(percent) {
@@ -547,13 +632,17 @@
 
     async function decryptV3File(fileId, { fileKey, fileMeta: meta, authenticatedHash, metadata }) {
         try {
-            const ciphertext = await downloadCiphertext(fileId);
+            const ciphertext = window.iChatDownloadResume && metadata.chunk_count > 1
+                ? await window.iChatDownloadResume(fileId, meta, authenticatedHash, {
+                    'X-CSRFToken': getCookie('csrftoken'), ...window.iChatAuthenticatedE2EE?.capabilityHeaders,
+                }) : await downloadCiphertext(fileId);
             const hash = await window.iChatCrossSigning.hexDigest(ciphertext);
             if (hash !== authenticatedHash || meta.ciphertext_sha256 !== authenticatedHash) throw fileIntegrityError();
             const plaintext = await assembleVerifiedFile(ciphertext, meta.chunks, fileKey, meta.client_file_id,
                 metadata.chunk_count, metadata.plain_size_bytes);
             return { blob: new Blob(plaintext, { type: metadata.mime_type }), metadata, fileMeta: meta };
         } catch (cause) {
+            if (cause?.code === 'download_resume_failed') throw cause;
             throw cause.code === 'file_integrity_failed' ? cause : fileIntegrityError(cause);
         }
     }
@@ -573,17 +662,10 @@
         const clientFileId = metadata.client_file_id;
         const chunksMeta = metadata.chunks || [];
 
-        // Download the complete ciphertext
-        const resp = await fetch('/api/files/' + fileId + '/download/', {
-            headers: { 'X-CSRFToken': getCookie('csrftoken'), ...window.iChatAuthenticatedE2EE?.capabilityHeaders },
-        });
-        if (!resp.ok) {
-            let detail = resp.statusText;
-            try { const body = await resp.json(); detail = body.error || body.detail || detail; } catch (_) {}
-            throw new Error('Download failed: ' + detail);
-        }
-
-        const ciphertextBytes = new Uint8Array(await resp.arrayBuffer());
+        const ciphertextBytes = window.iChatDownloadResume && chunksMeta.length > 1 && metadata.ciphertext_sha256
+            ? await window.iChatDownloadResume(fileId, metadata, metadata.ciphertext_sha256, {
+                'X-CSRFToken': getCookie('csrftoken'), ...window.iChatAuthenticatedE2EE?.capabilityHeaders,
+            }) : await downloadCiphertext(fileId);
 
         // Slice by chunk offsets and decrypt each
         const decryptedChunks = [];
@@ -875,7 +957,8 @@
             }
         } catch (err) {
             console.error('File upload failed:', err);
-            const fallback = 'Upload failed: ' + (err.message || 'Unknown error');
+            const fallback = 'Upload failed: ' + (err.message || 'Unknown error') +
+                (err.resumeGuidance ? ' — ' + err.resumeGuidance : '');
             window.showToast?.(window.e2eeSendErrorLabel?.(err.code, fallback) || fallback);
         }
     }
@@ -926,19 +1009,54 @@
      * Full upload → complete → send message flow.
      */
     async function startUploadFlow(file, conversationId, conversationType, messageKind, options) {
+        options = options || {};
+
+        // Ask the resume store whether this exact file (matched by full-file
+        // SHA-256 digest) has an unfinished upload for this conversation. A
+        // matching plan reuses the same client_file_id, key, metadata
+        // ciphertext and chunk nonces so chunks already on the server stay
+        // valid and are not re-uploaded.
+        const plan = window.iChatUploadResume && typeof window.iChatUploadResume.planUpload === 'function'
+            ? await window.iChatUploadResume.planUpload(file, {
+                conversationId: conversationId,
+                conversationType: conversationType,
+                messageKind: messageKind,
+            })
+            : { resume: false };
+        if (plan.digestHex) options = Object.assign({}, options, { digestHex: plan.digestHex });
+        if (plan.resume) {
+            options = Object.assign({}, options, { resume: plan });
+        }
+
         const session = new UploadSession(file, conversationId, conversationType, messageKind, options);
 
         // Show progress in UI
-        const progressEl = createUploadProgressElement(session.clientFileId, file.name);
+        const resumeNote = plan.resume
+            ? '继续上传，已传 ' + (plan.uploadedChunks ? plan.uploadedChunks.length : 0) +
+              ' / ' + session.chunkCount + ' 个分块'
+            : null;
+        const progressEl = createUploadProgressElement(session.clientFileId, file.name, resumeNote);
         session.onProgress = function (pct) {
             updateUploadProgress(session.clientFileId, pct);
         };
 
         window.showToast && window.showToast('Uploading: ' + file.name + '...');
 
-        await session.init();
-        await session.uploadAll();
-        await session.complete();
+        try {
+            await session.init();
+            await session.uploadAll();
+            await session.complete();
+        } catch (err) {
+            let guidance = null;
+            if (window.iChatUploadResume && typeof window.iChatUploadResume.failureGuidance === 'function') {
+                guidance = window.iChatUploadResume.failureGuidance(session, err);
+            }
+            if (guidance) {
+                err.resumeGuidance = guidance;
+                updateUploadProgressNote(session.clientFileId, guidance);
+            }
+            throw err;
+        }
 
         window.showToast && window.showToast('Upload complete. Sending file message...');
 
@@ -1087,7 +1205,7 @@
 
     // ── Progress UI helpers ─────────────────────────────────────────────
 
-    function createUploadProgressElement(clientFileId, fileName) {
+    function createUploadProgressElement(clientFileId, fileName, noteText) {
         // Remove any existing
         removeUploadProgress(clientFileId);
 
@@ -1111,10 +1229,24 @@
             '</div>' +
             '<div class="file-upload-progress-track">' +
                 '<div class="file-upload-progress-bar" style="width:0%"></div>' +
-            '</div>';
+            '</div>' +
+            (noteText ? '<div class="file-upload-progress-note">' + escapeHtml(noteText) + '</div>' : '');
 
         layer.appendChild(container);
         return container;
+    }
+
+    /** Update (or add) the small status/hint line under a progress bar. */
+    function updateUploadProgressNote(clientFileId, noteText) {
+        const el = document.getElementById('file-progress-' + clientFileId);
+        if (!el) return;
+        let note = el.querySelector('.file-upload-progress-note');
+        if (!note) {
+            note = document.createElement('div');
+            note.className = 'file-upload-progress-note';
+            el.appendChild(note);
+        }
+        note.textContent = noteText || '';
     }
 
     function updateUploadProgress(clientFileId, percent) {

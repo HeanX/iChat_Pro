@@ -1,8 +1,10 @@
 # iChat Pro
 
-iChat Pro 是基于 Django、Channels 和 Web Crypto 的安全即时通信课程项目，支持账号、联系人、私聊、群聊、加密文件、消息管理、设置和独立 AI Assistant。Windows 客户端通过 Electron 连接同一云服务。
+iChat Pro 是基于 Django、Channels 和 Web Crypto 的跨平台即时通信课程项目。Web、Windows（Electron）与 Android（Capacitor）共用聊天服务，支持联系人、加密私聊和群聊、文件传输、历史搜索与多设备密钥管理。AI 助手使用独立对话流程。
 
-**2026-12-15** · 生产版本 `cb3e0d4` 已上线消息补取、多设备密钥同步与加密详情。主分支验收基线 [a36ba94](https://github.com/HeanX/iChat_Pro/actions/runs/49351845309) 仅增加测试和文档，四项 CI 通过。Windows 打包程序与 Chromium 已验证双向加密聊天和文件传输。Android Debug APK 已构建，真机互通待验收。详见[项目现状](docs/current-status.md)和[阶段演示与验收](docs/testing/stage-20261215.md)。
+**2026-12-15**　生产发布记录为 [360a992](https://github.com/HeanX/iChat_Pro/pull/348)。Windows 打包程序与 Android 16 真机在隔离环境完成跨账号私聊、群聊和双向附件传输，4 个附件解密后均与原件一致。正式安装版连接生产服务的验收仍待完成。
+
+[项目现状](docs/current-status.md) · [图文报告](docs/testing/ichat-progress-20261215.md) · [PPT 与离线材料](docs/course-delivery/2026-12-15/README.md) · [测试索引](docs/testing/README.md)
 
 [开放任务与开发优先级](docs/phase4/tasks.md#开发优先级) · [GitHub P0 列表](https://github.com/HeanX/iChat_Pro/issues?q=is%3Aissue+is%3Aopen+label%3AP0)
 
@@ -21,7 +23,7 @@ iChat Pro 是基于 Django、Channels 和 Web Crypto 的安全即时通信课程
 
 ## 本地开发
 
-首次接手请读 [项目交接文档](docs/项目交接文档.md)；与其他成员共同开发请读 [GitHub 协作开发指南](docs/GitHub协作开发指南.md)，包含任务领取、分支、PR、冲突处理和验收记录。单元测试与代码评审过程见 [第四次实验报告](docs/course-testing/第四次实验-单元测试与代码评审报告.md)，中期完成情况见 [项目中期完成情况报告](docs/course-testing/项目中期完成情况报告.md)。
+首次接手请读 [项目交接文档](docs/项目交接文档.md)；与其他成员共同开发请读 [GitHub 协作开发指南](docs/GitHub协作开发指南.md)，包含任务领取、分支、PR、冲突处理和验收记录。单元测试与代码评审过程见 第四次实验报告（仅本地），中期完成情况见 [项目中期完成情况报告](docs/course-testing/项目中期完成情况报告.md)。
 
 ```powershell
 python -m venv .venv

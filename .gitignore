@@ -58,3 +58,17 @@ mobile/android/.gradle/
 mobile/android/build/
 mobile/android/app/build/
 mobile/android/local.properties
+
+# Local review outputs
+/.review-existing-tests.txt
+/.tmp-test/
+
+# Private handoff and original course reports containing student IDs
+/deploy/mail-system-handoff.md
+/docs/course-delivery/iChat Pro 项目课程交付总结报告_v2.docx
+/docs/course-delivery/iChat Pro 项目课程交付总结报告_v2.pdf
+/docs/course-testing/第二次实验-软件工程全链路与AI实践报告.md
+/docs/course-testing/第二次实验-软件工程全链路与AI实践报告.pdf
+/docs/course-testing/第四次实验-单元测试与代码评审报告.md
+/docs/course-testing/第四次实验-单元测试与代码评审报告.docx
+/docs/course-testing/第四次实验-单元测试与代码评审报告.pdf

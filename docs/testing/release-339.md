@@ -1,5 +1,7 @@
 # PR #339 发布验收 · 2026-12-15
 
+> 历史记录 · 保留当次环境和统计。后续结果见[跨端实测与加密解析](ichat-progress-20261215.md)和[真机验收](android-real-device-20261215.md)。
+
 [合并请求与最新检查](https://github.com/HeanX/iChat_Pro/pull/339/checks)记录本次发布候选版本。以下云端链接对应修订前的 c7e0e13，最终检查按合并请求头提交核对。
 
 - #173 [覆盖率检查](https://github.com/HeanX/iChat_Pro/actions/runs/49441684536) 对照 Git 中保存的覆盖率基线，低于阈值会失败。main 的六项必需检查已包含 coverage。#193 的课程目标另行验收。

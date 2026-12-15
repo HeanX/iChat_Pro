@@ -1,5 +1,7 @@
 # P4 Test T13 — HTTP/WebSocket 集成测试用例索引与验收记录（Issue #194）
 
+> 历史记录 · 保留当次环境和统计。后续结果见[跨端实测与加密解析](ichat-progress-20261215.md)和[真机验收](android-real-device-20261215.md)。
+
 > 执行日期：2026-10-18（Asia/Shanghai）。
 > 基线：`cfe53be`；被验证的提交：`2e09122`（第 3 轮审查对象）与整改后的最新 HEAD。
 > 分支 `test/p4-test-t13-http-ws-integration`（worktree `.review/wt-t13`）。

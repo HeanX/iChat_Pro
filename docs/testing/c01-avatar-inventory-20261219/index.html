@@ -1,0 +1,114 @@
+<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>C01 · 头像旧写入路径</title><style>body{margin:auto;max-width:1100px;padding:clamp(12px,3vw,40px);font:16px/1.75 system-ui;color:#173650;background:#f6f9fc}h1{font-size:clamp(24px,4vw,38px)}h2{border-top:2px solid #387272;padding-top:20px;margin-top:44px}h3{color:#176665}a{color:#006b89}div{overflow-x:auto}table{width:100%;min-width:610px;background:white;border-collapse:collapse}td,th{border:1px solid #bbccda;padding:10px 14px;text-align:left;overflow-wrap:anywhere}th{background:#e2edf5}td:first-child{min-width:86px;font-weight:600}img{display:block;margin:auto;max-width:112px}b{color:#953a1e}p{overflow-wrap:anywhere}a:hover{color:#a34128}</style>
+<h1>第 1 批 · C01 头像旧写入路径盘点</h1>
+<p>2026-12-19 · 执行人 Codex · <a href="../../frontend-component-refactor-v2.1.md">V2.1 §7.4</a> · <a href="../frontend-baseline-v2.1-20261218/C01.md">第 0 批专项</a></p>
+<p><b>R1 已在桌面浏览器和触控模拟中复现。暂停 V011 写入交接。</b> 仅保存本人资料就会改写建群头像。仅保存生日也会进入同一条路径。此处只记录旧行为，未切换渲染器、未修复、未执行回退。冻结方案和第 0 批材料保留采样时状态。</p>
+<p><a href="steps.csv">双端操作与计数</a> · <a href="desk/trace.json">桌面原始轨迹</a> · <a href="mobile/trace.json">竖屏模拟原始轨迹</a> · <a href="anchors.csv">源码定位</a> · <a href="versions.csv">文件指纹</a></p>
+<p><b>本轮修订</b>　<a href="review.md">七项闭环表</a> · <a href="supplement.csv">补充实验</a> · <a href="desk/supplement.json">桌面补充轨迹</a> · <a href="mobile/supplement.json">竖屏补充轨迹</a>。原 01–66 保留原样本计数。S01–S28 在新临时库单独测量，不能与原表混算。权限收紧后仍显示头像、重复提交风险与缓存残留均须单独评审。</p>
+<h2>1　能直接复核的故障</h2>
+<h3>1.1　建群预览与选中数据分离</h3>
+<p>每列均为同一轮中的建群头像控件原图。步骤 44 从群组入口函数进入，点击末行成员及下一步。45 通过文件输入选择绿色样图。46 导航至个人资料并保存，个人图为橙色。47 再走建群入口，重置后重新选成员。48、49 先后选绿色和紫色群图。</p>
+<div><table>
+<tr><th>端</th><th>44 空预览</th><th>45 已选绿图</th><th>47 重开建群</th><th>48 再选绿色</th><th>49 改选紫色</th></tr>
+<tr><td>桌面</td><td><a href="desk/44.png"><img alt="初始" src="desk/44.png"></a></td><td><a href="desk/45.png"><img alt="绿图" src="desk/45.png"></a></td><td><a href="desk/47.png"><img alt="重开" src="desk/47.png"></a></td><td><a href="desk/48.png"><img alt="仍橙" src="desk/48.png"></a></td><td><a href="desk/49.png"><img alt="仍橙" src="desk/49.png"></a></td></tr>
+<tr><td>触控模拟</td><td><a href="mobile/44.png"><img alt="初始" src="mobile/44.png"></a></td><td><a href="mobile/45.png"><img alt="绿图" src="mobile/45.png"></a></td><td><a href="mobile/47.png"><img alt="重开" src="mobile/47.png"></a></td><td><a href="mobile/48.png"><img alt="仍橙" src="mobile/48.png"></a></td><td><a href="mobile/49.png"><img alt="仍橙" src="mobile/49.png"></a></td></tr>
+</table></div>
+<p>- 45 的图片与群文件变量一致。46 保存 HTTP 200 后，文件和群变量仍非空，但原预览和占位 ID 均不存在。47 重置清除了文件和变量，个人图仍在。48、49 各调用一次 previewGroupAvatar，显示图仍与个人图一致，与群变量不一致。</p>
+<p>- chat.js 5972–5990 从 selectedGroupAvatarBase64 生成建群请求。<b>未提交建群</b>，因此只确认预览与内存中选择不一致，不能推断服务器实际保存结果。</p>
+<p>- 05 是无个人图对照，向隐藏的群文件控件放入样图后保存资料。预览 ID 消失，占位节点还在但文字已不是 G。该步骤没有经过可见建群页。</p>
+<h3>1.2　实时更新遗漏已打开的联系人详情</h3>
+<p>两轮的接收方均为独立桌面 Chromium。下表取桌面发起轮。63、65、66 的详情头像均加载成功，112×112，中心命中。65 收到 profile.updated，列表、标题与联系人节点更新，详情图仍是原图。66 主动调用 updateDetailsPanelRich 后才与缓存一致。</p>
+<div><table>
+<tr><th>接收方</th><th>63 更新前</th><th>65 收到头像变化</th><th>66 主动重绘详情</th></tr>
+<tr><td>会话标题</td><td><a href="desk/63-chat-header-avatar.png"><img alt="旧" src="desk/63-chat-header-avatar.png"></a></td><td><a href="desk/65-chat-header-avatar.png"><img alt="新" src="desk/65-chat-header-avatar.png"></a></td><td><a href="desk/66-chat-header-avatar.png"><img alt="新" src="desk/66-chat-header-avatar.png"></a></td></tr>
+<tr><td>已开详情</td><td><a href="desk/63-details-avatar.png"><img alt="旧" src="desk/63-details-avatar.png"></a></td><td><a href="desk/65-details-avatar.png"><img alt="旧" src="desk/65-details-avatar.png"></a></td><td><a href="desk/66-details-avatar.png"><img alt="新" src="desk/66-details-avatar.png"></a></td></tr>
+</table></div>
+<p>第二轮由竖屏模拟发起，见 <a href="mobile/65-chat-header-avatar.png">65 标题</a>、<a href="mobile/65-details-avatar.png">65 详情</a>、<a href="mobile/66-details-avatar.png">66 详情</a>。接收端不算移动真机证据。chat.js 3618 查找 #right-panel-avatar，而 right_panel.html 第 13 行实际为 #details-avatar。旧查询没有命中。33、53 还观察到详情节点变化记录为 0，63–66 另用中心命中和截图确认可见性。未验证权限撤回下的影响。</p>
+<h3>1.3　裁剪返回清空资料字段</h3>
+<p>12、33、53、65 两端均出现同一现象。裁剪成功后 pageshow 将只含 avatar 的对象传入 syncProfileUi。profile_edit_sidebar.html 261–271 同时写入显示名和用户名。返回后 #profile-username-input 及首个 .settings-template-name 的文本均为空，14、36 重载后恢复。53 之后 55 已注入合成资料，57 只能说明当次重载后的状态。补测 S01、S03、S09 还发现主菜单和旧抽屉两处 .settings-display-name-sync 同时从有值变为空，重载后恢复。未证明服务器字段被清空。此路径必须连同头像外的字段一起复核。</p>
+<h3>1.4　有图切回空图的结构风险</h3>
+<p>55 用合成空图资料直接调用同步函数。54 的个人编辑与建群相机 SVG 均存在，55 的 own.edit.camera 和 own.group.camera 同时变为 false，设置头像未找到回退字符节点。源码 327–336 在设置分支只更新已存在的回退节点，编辑分支可能把首个图标 span 当作首字母容器。仅验证函数分支，未执行真实删除头像或权限变更。</p>
+<h3>1.5　裁剪往返后群文件与内存变量不一致</h3>
+<p>两端步骤 31 的 groupFile 和 selected 都为 true。33 裁剪返回后 groupFile 为 true，selected 为 false。前者只表示文件输入仍有文件，后者说明 J 5740 的内存变量为空。J 5955–5969 的 change 处理器异步更新变量，5988 只从变量取提交值。31 是隐藏输入探针，不能证明文件身份、用户操作路径、数据丢失或真实提交。与 46 的 DOM 预览误写分别跟踪。</p>
+<h2>2　本人头像写入清单</h2>
+<p>以下路径相对仓库。P 表示 templates/pages/profile_edit_sidebar.html，E 表示 templates/pages/avatar_editor.html，S 表示 templates/components/sidebar.html，J 表示 static/js/chat.js。文件行号按本轮指纹。</p>
+<div><table>
+<tr><th>入口或数据</th><th>旧写入者与目标</th><th>本轮证据及判定</th></tr>
+<tr><td>首屏数据</td><td>ichat_pro/context_processors.py 18–26、42–48、99–120 取显示名、首字、底色、带版本的本人图片地址</td><td>无图首屏 01，有图重载 14。服务端模板输出与 JS 更新分开计数</td></tr>
+<tr><td>V011 账号菜单</td><td>S 19–24 首屏，P 273–298、316–326 更新 .main-menu-avatar-wrap</td><td>01 隐藏已挂载，02 展开一个可见实例。打开动作未触发同步</td></tr>
+<tr><td>V013、T0844 设置</td><td>templates/pages/settings_home.html 5–11 首屏，P 283–294、327–331 更新 .settings-template-avatar-wrap</td><td>有图时替换图片，无图时只更新已有回退元素</td></tr>
+<tr><td>V012、T0795–0796 个人编辑</td><td>P 18–35 首屏与文件选择，273–298、332–336 更新 #profile-edit-form 内 .profile-edit-avatar</td><td>同类名另有群节点，不能仅凭类名归属。相机为子层</td></tr>
+<tr><td>T0122 旧抽屉</td><td>templates/pages/chat.html 127 包含 drawer_menu.html 12–17，P 285–286、305–315 更新 .drawer-avatar-wrap</td><td>已挂载且被写入。J 8483–8485、8743–8749、8942–8958 仅找到隐藏与关闭逻辑，未找到打开路径，不判废弃</td></tr>
+<tr><td>T0411–0414 建群</td><td>S 624–631，J 5743–5776 清理，5955–5970 选图，5988 读取，1348、8753、5998、9233 重置，含 S 261 的联系人 FAB</td><td>P 273 全局误选。直接删除与插入见 58、62。原文件输入仍在按钮外</td></tr>
+<tr><td>本人表单保存</td><td>P 18、93–96、345–377，submitProfileEditForm → postProfileForm → syncProfileUi</td><td>9 次成功，含无图和有图。重复进入编辑后 59 未见额外同步</td></tr>
+<tr><td>生日快捷保存</td><td>templates/pages/chat.html 213–227，P 213–259 直接调用 postProfileForm → syncProfileUi</td><td>25、60 各一次。未改图片也会写入全部五个目标</td></tr>
+<tr><td>旧 submitProfileAvatar</td><td>P 380–388，同一表单接口及回调</td><td>在 templates、static/js 中只找到声明，本次 0 次。保留未确认，不推断可删除</td></tr>
+<tr><td>表单数据源</td><td>accounts/forms.py 140–149，accounts/views.py 968–1046，GET/POST/PUT /api/profile/me/</td><td>本次记录 POST。独立 profile_edit_view 926 起及 profile_edit.html 89–90 是另一路表单，未等同为侧栏直接写入</td></tr>
+<tr><td>T0493–0496 裁剪页</td><td>P 104–115 读文件，E 797 取图、1352–1355 取消，1358–1435 确认并返回</td><td>通过 canvas 和新 FormData 发 POST，不能把隐藏表单或字段的存在算作提交</td></tr>
+<tr><td>裁剪持久化及广播</td><td>accounts/views.py 813–921 保存本人图，按 may_see_avatar 生成接收者字段，chat/consumers.py 378–379 转发</td><td>4 次 HTTP 200，对端各观察到一次实时处理。没有跨权限结论</td></tr>
+<tr><td>跨页消费</td><td>E 1427–1434 存结果，P 118–136 pageshow 先取再移除，按 ? 截断原查询串并用客户端 Date.now() 重建 t 后传部分对象</td><td>4 次命中并消费。没有可核对的主体、请求代次、过期标识。13、37、61 是合成重放</td></tr>
+<tr><td>账号切换卡片</td><td>J 9093–9134 以已保存账号的 initials 填入 .account-card-avatar</td><td>不属于 V011 图片容器，单独处理。未实际换号</td></tr>
+</table></div>
+<h3>原 01–66 每个发起端的计数</h3>
+<div><table>
+<tr><th>观测</th><th>桌面</th><th>触控模拟</th><th>解释</th></tr>
+<tr><td>syncProfileUi</td><td>17</td><td>17</td><td>9 次资料保存、2 次生日保存、4 次裁剪返回、2 次直接合成调用</td></tr>
+<tr><td>同步查询</td><td>17</td><td>17</td><td>每次各命中菜单、设置、个人编辑、建群、旧抽屉一个实例。查询命中不能直接折算为写入</td></tr>
+<tr><td>postProfileForm</td><td>11</td><td>11</td><td>资料与生日合计，各端 11 个 HTTP 200</td></tr>
+<tr><td>openAvatarEditor</td><td>5</td><td>5</td><td>一次关闭取消、四次成功裁剪</td></tr>
+<tr><td>ae_pending_image</td><td>5 写 / 5 读 / 5 清</td><td>5 写 / 5 读 / 5 清</td><td>取消和成功路径。原轮未测系统返回、切号、失败及跨标签页，失败补测见 S11–S15</td></tr>
+<tr><td>ae_updated_avatar</td><td>4 写 / 21 读 / 4 清</td><td>4 写 / 21 读 / 4 清</td><td>仅本人，读取含 17 次未命中。对端另有一次未命中</td></tr>
+<tr><td>previewGroupAvatar / resetGroupCreationFlow</td><td>10 / 8</td><td>10 / 8</td><td>含直接调用、隐藏输入、导航准备，不代表十次完整建群</td></tr>
+<tr><td>对端 handleProfileUpdatedEvent</td><td>4</td><td>4</td><td>接收者均为桌面，均为有图事件</td></tr>
+</table></div>
+<p><b>直接写入窗口</b>　58 为重载后首次保存，59 为设置与编辑往返后再次保存，60 为生日保存，61 为空结果重放，62 为再次整页重载后保存。58、59、60、62 每次都对五个容器各删除 1 个 img 并插入 1 个 img。58、62 还各删除 1 个群占位 span。61 无对应删除或插入。每端这五步累计删除 20 个 img 和 2 个 span，插入 20 个 img。只计直接子节点的 remove、insertBefore，不包含样式、文本和浏览器解析 HTML。一次业务刷新可能产生多次 DOM 操作。</p>
+<h2>3　其他头像写入方与共享节点</h2>
+<div><table>
+<tr><th>主体</th><th>来源或渲染位置</th><th>与 C01 的关系</th></tr>
+<tr><td>联系人实时同步</td><td>J 2548、3556–3664 匹配单聊 peer_id，写 conversationsById、.telegram-chat-avatar、#chat-header-avatar、详情及匹配 data-user-id 的 .avatar-clickable</td><td>与本人同步分流。接收方实测详情 ID 不匹配，仅当前匹配的两个 .avatar-clickable 节点更新。申请行、成员行、已复制片段不在此选择器范围</td></tr>
+<tr><td>群成员</td><td>J 3635–3652 更新 groupMembersByConversation，当前群调用 renderRightPanelMembers，2109 起渲染</td><td>只读源码归属。函数也会在正常选会话时调用，不能把全部次数归到头像事件</td></tr>
+<tr><td>会话列表与详情</td><td>S 146–156，J 1279、1322–1333、1429–1444、3754–3762、3845、3855–3872、3937–3984</td><td>选择会话和详情重绘也能写标题及详情。保留普通与 Rich 两条函数定义的区别</td></tr>
+<tr><td>成员选择、群管理与邀请</td><td>S 520–560，J 5916、6048、6174–6181、6219–6226、6357–6469、7066–7083</td><td>选中成员复制头像片段。已建群头像编辑更新会话缓存，与建群草稿不同</td></tr>
+<tr><td>联系人和独立页</td><td>templates/pages/contacts_sidebar.html 56、95、127、143，components/standalone_contacts.html、standalone_group_detail.html</td><td>有直接读取 profile.avatar 的模板，授权需按视图重新核对。不能从名字相同推断同一查看权限</td></tr>
+<tr><td>消息与检索</td><td>J 889–916、964、4304、4316、4897–4932、8044–8099、8242–8257、9540–9547</td><td>消息快照、成员缓存、会话图有优先级，当前用户更新不代表历史气泡已重绘</td></tr>
+<tr><td>转发目标</td><td>static/js/chat-message-actions.js 247–302、445–470</td><td>会话、搜索结果和模型有不同回退来源，不接本人表单同步</td></tr>
+<tr><td>助手</td><td>J 11705–11748、12360、12512–12709、12918–12925</td><td>模型图标独立，复用 #details-avatar 时核对当前会话类型</td></tr>
+<tr><td>旧模板</td><td>chat_list_item.html、message_bubble.html、profile_detail_sidebar.html、chat_window.html 273</td><td>仅源码锚点，旧挂载仍需查证，不合并进活跃调用量</td></tr>
+</table></div>
+<h2>4　复核方法与边界</h2>
+<p>- 工作区 HEAD 47a49e807c6c15b2f2a56a7843128d40b95ea046 加第 0 批已有改动。使用原工作区模板、样式、脚本与本地临时 Django 数据库。两套独立合成数据，浏览器外网请求阻断。Chromium 143.0.7499.4，浅色、简中、DPR 1。本人端为 1280×800 鼠标或 390×844 触控模拟，联系人均为 1280×800。没有 Android、Windows 客户端或真实账号的新测量。</p>
+<p>- 每端 66 个观测窗口。操作顺序见 steps.csv。部分定位直接调用 navigateSidebar、startGroupCreationFromGroups、selectChat 等已有函数。文件通过测试浏览器选择，头像均是临时生成的色块。18、30、34、38、41 选择成员后未进入可见末页，相关隐藏控件操作保留为探针。44、47 改用末行，4 行对应 2 个不同成员值，选择数为 1，成功点击下一步。未用先前超时的步骤证明成功。</p>
+<p>- 临时浏览器探针在 DOMContentLoaded 时包裹可访问函数，按窗口记录 call 和 syncTargets。dom 是当次文档快照，nodes 各实例记录图片数和有无布局框。仅有布局框不能证明可点。mut 为 DOM 变化条数，含样式与导航副作用。directWrites 只在 58–62 启用。watch 为对端从该轮开始监听后的累计值，不能跨窗口相加。state.details 监测旧 ID，watch.panel 和 panelCheck 监测真实 ID。空值和未计字段不等于零。仅保留是否匹配，不记录头像地址、存储内容或账号标识。</p>
+<p>- 01、06、14、36、50、57、62 为首次加载或重载对照。59 为侧栏往返，不能证明同文档组件销毁后重挂。真实返回未观察到 persisted=true，合成 pageshow 不能替代真实 BFCache。原 01–66 未主动执行换号、权限收紧、网络迟到或系统重置。建群草稿重置有单独计数。步骤 27、55 的直接合成同步不计为产品操作。只记录两个资料接口的 POST 状态。56、66 在各端分别主动执行一次对端 updateDetailsPanelRich，函数本身不在包裹集合，表尾单列发起指令数，不能据函数监测列的 0 推断未重绘。</p>
+<p>- anchors.csv 检索 86 个模板、前端脚本、非生成样式和关联 Python 文件，共 728 条词法匹配。最近函数声明只供导航，可能跨出作用域。匹配数含文案、读路径与重复模板，不等于写入方数量。运行以 trace.json 为准。</p>
+<h2>5　补充路径与验证</h2>
+<h3>5.1　可见性与撤回</h3>
+<p>- accounts/models.py 706–717 的 may_see_avatar 对本人放行，联系人条件按双向关系检查，无记录时返回 false。accounts/views.py 517–526、911 和 chat/consumers.py 1002 起使用这一判断。chat/views.py 89–119、128 起使用另一套辅助函数，缺记录时 get_or_create，模型默认 everyone。两者的无记录行为需要分别验收。二维码名片 accounts/views.py 2048–2060 只在 everyone 分支返回图片。</p>
+<p>- chat/views.py 422–439 和 accounts/views.py 490–515、1108 起直接传资料对象。templates/pages/contacts_sidebar.html 56–58、95–97、127–129、143–145，S 528–530、553–555 直接读文件字段。templates/components/standalone_contacts.html 74–75、113–114、144、154 和 standalone_group_detail.html 65–66 也直接取图。独立联系人检索结果 259–262 另走返回值。模板未见逐查看者校验。申请人和被申请人分支仅做源码核对。</p>
+<p>- templates/pages/privacy_security.html 364、429、511、647 保存隐私选项。chat/views.py 2671–2761 接收设置并保存，未找到对应的头像撤回广播。accounts/models.py 529–534 的资料日志针对 UserProfile。J 3654–3664 的联系人刷新不覆盖申请、建群和已复制片段。仅靠实时同步无法说明所有入口都已撤回。</p>
+<p>- <b>隔离实测</b>　S02–S06 先允许所有人查看，再改为 nobody。约 1.8 秒后对端会话缓存及头像仍在。重载后会话图和缓存图均无，联系人和成员行仍有已加载图片。S16 回读确认 nobody，S17–S20 对照本轮本人头像的图片路径，侧栏联系人、建群成员、独立联系人、独立群详情分别有 2、2、2、1 个路径一致且中心命中的已加载图片。重复行来自隔离数据，不能解释为不同用户。结论限已登录的同一联系人浏览器，未验证全新访客、公开访问或底层文件授权。</p>
+<p>- S07、S08、S19、S20 打开独立页时观察到对空节点写 textContent 的页面错误，仍取得 DOM 样本。没有确定错误来源或页面其他行为。S07、S08 仅按图片路径片段统计，判定使用 S17–S20 的逐主体比较。S24、S25 的邀请及已选成员复制分支另列。</p>
+<h3>5.2　裁剪异常、重入和跨页清理</h3>
+<div><table>
+<tr><th>路径</th><th>写入或遗漏</th><th>可复核范围</th></tr>
+<tr><td>初始化和取消</td><td>P 104–115 读取文件后异步写入。E 797–809 读取旧预览，1352–1355 点击关闭时清 pending 并返回</td><td>直接系统返回、文件读取迟到、页面中断未实测</td></tr>
+<tr><td>非成功 JSON</td><td>accounts/views.py 815–837 包含 400 分支。E 1419–1435 解析后仅成功且有 avatar 时写结果并清 pending，随后无条件导航</td><td>S11 用浏览器模拟 400 JSON，返回后 pending 仍在。S12 再开编辑页仍有待处理值及加载成功的内嵌图片，S13 点关闭后清除。没有向服务端发送错误样本</td></tr>
+<tr><td>网络、解析和写存储异常</td><td>E 1436–1442 catch 恢复按钮并提示，未清 pending。E 1427 与 1428 为顺序操作，不能保证原子性</td><td>源码观察，不能由 JSON 400 外推</td></tr>
+<tr><td>进行中再次确认</td><td>E 518、1358–1369、1444–1447 只禁指针，Enter 会触发 click，未见进行中判断</td><td>S21 点击一次，确认按钮保有焦点，拦截 1 个请求。S22 再按一次 Enter，记录额外的程序点击和可信点击，累计拦截 3 个请求。S14 独立重复同一现象。均未转发到服务器</td></tr>
+<tr><td>关闭后迟到</td><td>E 1352–1355 关闭未见取消请求或作废结果，1426–1434 成功回调仍有写入逻辑</td><td>S15、S23 关闭后中止被拦请求，未模拟迟到成功，不能断言已发生覆盖</td></tr>
+<tr><td>换号与版本</td><td>J 9175–9194、static/js/key-vault-ui.js 717 起及 1109 属退出切换。P 119–135 和 E 797 使用会话级裸键，未见账号、请求或版本关联</td><td>没有执行真实切号。URL 参数被替换，不能将浏览器时间当服务端版本。应逐项核实登出、旧页返回及重复消费</td></tr>
+</table></div>
+<h3>5.3　快照、异步回填与旧入口</h3>
+<div><table>
+<tr><th>写入者</th><th>数据去向</th><th>限制与风险</th></tr>
+<tr><td>templates/pages/chat.html 344 → J 118、10201–10206</td><td>currentUserProfile 供 J 4316–4324、4380、12919 的普通与助手检索本人分支使用。J 4304–4314 的旧函数另取首字</td><td>P 261–343 未同步该快照。S26–S28 直接调用检索渲染函数，合成空图后菜单无图，检索仍生成图片。重载后二者一致。未打开助手或调用模型</td></tr>
+<tr><td>J 1632–1658、1700–1702</td><td>fetchConversations 重建 conversationsById 并刷新列表</td><td>有最新请求和消息预览保护，未见按头像版本与资料事件比较。仅记录可能的旧响应覆盖，无竞态实测</td></tr>
+<tr><td>J 1884–1896、6058–6080</td><td>fetchGroupMemberIds 及 fetchGroupManageState 分别重建 groupMembersByConversation，后者另写 groupManageState</td><td>membership_version 不等同头像版本。群资料查询经多次 await，需核对返回时的主体和头像版本</td></tr>
+<tr><td>J 5916、6357–6416、6438、6467–6475</td><td>建群选中行复制 innerHTML，邀请候选的 groupInviteContactCache 合并会话、侧栏、成员和异步检索数据。生成头像时先用 avatar_html</td><td>S24 直接调用候选函数，1 份可生成图片的片段，候选非空 avatar_url 数为 0。S25 已选成员列表有 1 个已加载且有尺寸的图片。未提交邀请或建群</td></tr>
+<tr><td>S 261、J 9230–9234</td><td>fabNewGroup 关闭快捷菜单、重置流程、导航到成员页</td><td>S10 直接调用，核对 resetGroupCreationFlow。templates/components/chat_layout_base.html 152 的同名函数仅导航，未用其证明当前页重置</td></tr>
+<tr><td>J 4692、8483–8485、8743–8754、8942–8958</td><td>T0122 即使隐藏也被同步。主菜单与旧抽屉的关闭逻辑分开核对</td><td>未找到旧抽屉打开路径。不能用菜单展开证明旧抽屉可达</td></tr>
+</table></div>
+<h3>5.4　补测口径</h3>
+<p>每轮使用全新临时账号与数据库。发起端为桌面或竖屏触控模拟，接收方始终为独立桌面浏览器。原 66 步与补测 28 步分别编号。S 系列的命中只保存布尔结果，不保留头像地址、账号、原图或凭据。浏览器路由模拟和直接调用分别标出。S03 的 searchMatches 只比较不同格式的字符串，不能单独判断图像过时。S26–S28 使用统一基准解析 URL。独立页错误、未测分支和修复验收保持分离。</p>
+<h2>6　交接条件</h2>
+<p>保留 V011 的原渲染。后续获准修复时先验证本人资料更新不触碰群节点、群文件与占位，裁剪返回不清空无关资料，实时消息仅更新当前获准主体。另验空图回退、旧图晚到、切号和真实返回缓存，再按新基线独立评审 V011。撤回试点时保留主体校验，不能恢复已复现的全局误写。问题 26 的视觉调整仍属独立范围。</p>
+</html>

@@ -40,6 +40,15 @@
 
 12、33、53、65 两端均出现同一现象。裁剪成功后 pageshow 将只含 avatar 的对象传入 syncProfileUi。profile_edit_sidebar.html 261–271 同时写入显示名和用户名。返回后 #profile-username-input 及首个 .settings-template-name 的文本均为空，14、36 重载后恢复。53 之后 55 已注入合成资料，57 只能说明当次重载后的状态。补测 S01、S03、S09 还发现主菜单和旧抽屉两处 .settings-display-name-sync 同时从有值变为空，重载后恢复。未证明服务器字段被清空。此路径必须连同头像外的字段一起复核。
 
+**不重载就再次保存。** [前后端分层实验](after-crop.json) 追踪部分资料进入下一次提交。P 73–79 的 username 有 name 且无 required。P 126、270–271 使其值为空串。P 250、345–360、370 均走整表 FormData。后端 accounts/views.py 1036–1044 的 setdefault 仅补缺失键，accounts/forms.py 145 要求用户名非空。
+
+| 层次 | 输入与操作 | 结果 |
+|---|---|---|
+| 内存 SQLite 与 Django RequestFactory | 三个独立临时用户，直接调用 profile_me_api_view。提交昵称与空用户名，再对另一个用户额外提交有效生日。第三组提交昵称和生日，省略用户名 | 前两组均 400，错误键仅 username。后两组的生日分别未保存、已保存，第三组 200。三组用户名均保持原值 |
+| Chromium 最小表单 | 提取 P 213–259、261–378，分别传入仅含 avatar 的对象。原函数写菜单 img.alt 为字符串 undefined，表单原生校验允许空值。直接调用两种保存函数，替代网络返回同类 400 校验错误 | 两组各发送一次到拦截器，均带空用户名。提示一次、按钮恢复、本次后续同步零次。生日标签先变化，捕获失败后仍保留该显示 |
+
+两层独立测量。后端未经真实登录中间件，浏览器替代了网络、弹窗关闭与提示等外围逻辑。尚未在完整应用内连续执行裁剪和立即保存。此处的 400 不属于原轮十一笔成功请求，也不说明已有头像上传失败。
+
 ### 1.4　有图切回空图的结构风险
 
 55 用合成空图资料直接调用同步函数。54 的个人编辑与建群相机 SVG 均存在，55 的 own.edit.camera 和 own.group.camera 同时变为 false，设置头像未找到回退字符节点。源码 327–336 在设置分支只更新已存在的回退节点，编辑分支可能把首个图标 span 当作首字母容器。仅验证函数分支，未执行真实删除头像或权限变更。
@@ -120,7 +129,7 @@
 
 ### 5.1　可见性与撤回
 
-- accounts/models.py 706–717 的 may_see_avatar 对本人放行，联系人条件按双向关系检查，无记录时返回 false。accounts/views.py 517–526、911 和 chat/consumers.py 1002 起使用这一判断。chat/views.py 89–119、128 起使用另一套辅助函数，缺记录时 get_or_create，模型默认 everyone。两者的无记录行为需要分别验收。二维码名片 accounts/views.py 2048–2060 只在 everyone 分支返回图片。
+- accounts/models.py 706–717 的 may_see_avatar 对本人放行，联系人条件为任一方向存在联系人记录即可，无需互加，无记录时返回 false。accounts/views.py 517–526、911 和 chat/consumers.py 1002 起使用这一判断。chat/views.py 89–119、128 起使用另一套辅助函数，缺记录时 get_or_create，模型默认 everyone。两者的无记录行为需要分别验收。二维码名片 accounts/views.py 2048–2060 只在 everyone 分支返回图片。
 - chat/views.py 422–439 和 accounts/views.py 490–515、1108 起直接传资料对象。templates/pages/contacts_sidebar.html 56–58、95–97、127–129、143–145，S 528–530、553–555 直接读文件字段。templates/components/standalone_contacts.html 74–75、113–114、144、154 和 standalone_group_detail.html 65–66 也直接取图。独立联系人检索结果 259–262 另走返回值。模板未见逐查看者校验。申请人和被申请人分支仅做源码核对。
 - templates/pages/privacy_security.html 364、429、511、647 保存隐私选项。chat/views.py 2671–2761 接收设置并保存，未找到对应的头像撤回广播。accounts/models.py 529–534 的资料日志针对 UserProfile。J 3654–3664 的联系人刷新不覆盖申请、建群和已复制片段。仅靠实时同步无法说明所有入口都已撤回。
 - **隔离实测**　S02–S06 先允许所有人查看，再改为 nobody。约 1.8 秒后对端会话缓存及头像仍在。重载后会话图和缓存图均无，联系人和成员行仍有已加载图片。S16 回读确认 nobody，S17–S20 对照本轮本人头像的图片路径，侧栏联系人、建群成员、独立联系人、独立群详情分别有 2、2、2、1 个路径一致且中心命中的已加载图片。重复行来自隔离数据，不能解释为不同用户。结论限已登录的同一联系人浏览器，未验证全新访客、公开访问或底层文件授权。

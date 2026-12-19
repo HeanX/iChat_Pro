@@ -1108,30 +1108,21 @@ def group_list_view(request):
 @login_required(login_url='login')
 def group_create_view(request):
     """Create a new group."""
+    from chat.group_commands import document as group_document
     if request.method == 'POST':
-        name = request.POST.get('name', '').strip()
-
-        if not name:
-            messages.error(request, 'Group name is required.')
-            return redirect('groups')
+        from chat.group_commands import Draft
 
         try:
-            with transaction.atomic():
-                check_locked_actor(request.user.pk, request_session(request))
-                conversation = Conversation.objects.create(
-                    type=Conversation.Type.GROUP,
-                    name=name,
-                    created_by=request.user,
-                )
-                ChatMember.objects.create(
-                    conversation=conversation,
-                    user=request.user,
-                    role=ChatMember.Role.OWNER,
-                )
+            if request.FILES or request.POST.keys() - {'name', '_group_document', 'csrfmiddlewaretoken'}:
+                raise writes.Rejected('invalid_group_fields', 400)
+            result = Draft(request, standalone=True).submit({'name': request.POST.get('name', '')})
+        except writes.Rejected as error:
+            return error.response()
         except PayloadError as error:
             return error_response(error.code)
-        messages.success(request, f'Group "{name}" created.')
-        return redirect('group_detail', group_id=conversation.id)
+        if result.status_code not in (200, 201):
+            return result
+        return redirect('group_detail', group_id=json.loads(result.content)['id'])
 
     memberships = ChatMember.objects.filter(
         user=request.user,
@@ -1143,6 +1134,7 @@ def group_create_view(request):
         'open_settings': False,
         'open_groups': True,
         'show_create': True,
+        'standalone_draft': group_document(request, 'standalone'),
         'groups': group_list,
     })
 

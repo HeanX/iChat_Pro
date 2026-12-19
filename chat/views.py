@@ -1259,90 +1259,20 @@ def _group_write(view):
 
 
 @login_required(login_url='login')
-@_group_write
-def create_group_view(request):
-    """Create a group conversation. Creator becomes owner automatically.
-    T32: Accepts optional initial_member_ids list for member pre-selection."""
+def create_group_view(request, *, control=False):
+    from .group_commands import Draft, Rejected
+
     if request.method != "POST":
         return JsonResponse({"error": "Method not allowed."}, status=405)
-
-    data = _json_body(request)
-    name = data.get("name", "").strip()
-    if not name:
-        return JsonResponse({"error": "Group name is required."}, status=400)
-
-    initial_ids = data.get("initial_member_ids", [])
-    unique_ids = {
-        uid for uid in initial_ids if type(uid) is int and 0 < uid < 2**63 and uid != request.user.pk
-    } if isinstance(initial_ids, list) else set()
-    messaging.check_locked_actor(request.user.pk, request_session(request), affected_user_ids=unique_ids)
-
-    import re
-    import base64
-    import uuid
-    from django.core.files.base import ContentFile
-    from django.core.files.storage import default_storage
-
-    avatar_data = data.get("avatar", "").strip()
-    avatar_url = ""
-    if avatar_data.startswith("data:image/"):
-        match = re.match(r'^data:image/(?P<fmt>\w+);base64,(?P<data>.+)$', avatar_data)
-        if match:
-            fmt = match.group('fmt').lower()
-            ext = 'jpg' if fmt in ('jpeg', 'jpg') else fmt
-            try:
-                raw = base64.b64decode(match.group('data'), validate=True)
-                filename = f'group_avatars/group_{uuid.uuid4().hex}.{ext}'
-                saved_path = default_storage.save(filename, ContentFile(raw))
-                avatar_url = default_storage.url(saved_path)
-            except Exception:
-                return JsonResponse({"error": "group_avatar_unavailable"}, status=503)
-    else:
-        avatar_url = avatar_data
-
-    conversation = Conversation.objects.create(
-        type=Conversation.Type.GROUP,
-        name=name,
-        avatar=avatar_url,
-        created_by=request.user,
-    )
-    ConversationMember.objects.create(
-        conversation=conversation,
-        user=request.user,
-        role=ConversationMember.Role.OWNER,
-    )
-
-    # T32: Add initial members (contacts only)
-    if unique_ids:
-        valid_users = []
-        for target in User.objects.filter(id__in=unique_ids, is_active=True):
-            privacy = _privacy_settings_for(target)
-            invite_policy = privacy.who_can_add_me_to_groups
-            if invite_policy == 'nobody':
-                continue
-            if invite_policy == 'contacts' and not _are_contacts(target, request.user):
-                continue
-            valid_users.append(target.id)
-        members_to_create = [
-            ConversationMember(
-                conversation=conversation,
-                user_id=uid,
-                role=ConversationMember.Role.MEMBER,
-            )
-            for uid in valid_users
-        ]
-        if members_to_create:
-            ConversationMember.objects.bulk_create(members_to_create)
-
-    return JsonResponse({
-        "id": conversation.id,
-        "name": conversation.name,
-        "type": conversation.type,
-        "created_at": conversation.created_at.isoformat(),
-        "member_count": ConversationMember.objects.filter(
-            conversation=conversation, status=ConversationMember.Status.ACTIVE,
-        ).count(),
-    }, status=201)
+    try:
+        draft = Draft(request)
+        if control:
+            return draft.control(request.POST.get('action'))
+        return draft.submit(_json_body(request))
+    except Rejected as error:
+        return error.response()
+    except PayloadError as error:
+        return _chat_mutation_error(error)
 
 
 @login_required(login_url='login')

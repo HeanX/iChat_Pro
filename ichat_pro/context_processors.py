@@ -37,6 +37,7 @@ def settings_sidebar(request):
 
     from accounts.e2ee_vault import revocation_scope
     from accounts.profile_commands import document, snapshot
+    from chat.group_commands import document as group_document
     from chat.models import Conversation, ConversationMember, UserPresence
 
     profile = snapshot(request)
@@ -120,6 +121,7 @@ def settings_sidebar(request):
         "settings_avatar_url": avatar_url,
         "settings_profile_snapshot": profile,
         "settings_avatar_revision": profile.avatar_revision if profile else 0,
+        "group_document": group_document(request) if request.session.session_key else "",
         "profile_document": document(request, profile) if profile and request.session.session_key else "",
         "settings_avatar_color": avatar_color,
         "settings_phone_number": phone_number,

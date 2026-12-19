@@ -109,6 +109,7 @@ urlpatterns = [
         name='api_group_message_send',
     ),
     # Group management
+    path('api/groups/commands/', views.create_group_view, {'control': True}, name='group_commands'),
     path('api/groups/', views.create_group_view, name='api_create_group'),
     path('api/groups/<int:conversation_id>/', views.update_group_view, name='api_update_group'),
     path('api/groups/<int:conversation_id>/invite/', views.invite_member_view, name='api_invite_member'),

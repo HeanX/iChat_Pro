@@ -45,6 +45,7 @@
       <h2 class="text-sm font-semibold text-textSecondary uppercase tracking-wide mb-3" data-i18n="new_group_title">Create New Group</h2>
       <form method="POST" action="{% url 'group_create' %}" class="space-y-4 p-5 bg-bgSidebar border border-borderColor rounded-custom-md">
         {% csrf_token %}
+        <input type="hidden" name="_group_document" value="{{ standalone_draft }}">
         <div class="space-y-1.5">
           <label for="group-name" class="block text-sm font-semibold text-textMain" data-i18n="group_name_label">Group Name</label>
           <input type="text" id="group-name" name="name" required

@@ -5,6 +5,7 @@ from django.dispatch import receiver
 
 # Imported for model registration; defined in its own module (login step task).
 from .login_step_model import LoginStepEnrollment  # noqa: F401
+from .group_command_model import GroupCommand  # noqa: F401
 from .profile_command_model import ProfileCommand  # noqa: F401
 
 

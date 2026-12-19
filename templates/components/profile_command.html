@@ -3,12 +3,12 @@
   const profileCommands = (() => {
     let proof = '{{ profile_document|escapejs }}';
     let ticket = null;
-    async function control(action, operation) {
+    async function control(action, operation, command = ticket) {
       const response = await fetch("{% url 'profile-command' %}", {
-        method: 'POST', redirect: 'error', cache: 'no-store',
+        method: 'POST', signal: AbortSignal.timeout(30000), redirect: 'error', cache: 'no-store',
         headers: {'X-CSRFToken': document.querySelector('#profile-edit-form [name=csrfmiddlewaretoken]').value,
                   'X-Profile-Document': proof, 'X-iChat-E2EE-Cap': 'v3'},
-        body: new URLSearchParams({action, document: proof, operation, ticket: ticket || ''})
+        body: new URLSearchParams({action, document: proof, operation, ticket: command || ''})
       });
       const reply = await response.json();
       if (!response.ok) throw new Error('资料或会话已变化，请重新加载确认');
@@ -27,6 +27,13 @@
         const command = await control('begin', operation);
         ticket = command.ticket;
         return ticket;
+      },
+      async inspect(command, cancel = false) {
+        if (!command || command !== ticket) throw new Error('编辑请求已变化');
+        const result = await control(cancel ? 'cancel' : 'status', 'avatar', command);
+        if (command !== ticket || result.operation !== 'avatar') throw new Error('头像请求已变化');
+        if (['failed', 'expired', 'cancelled'].includes(result.state)) ticket = null;
+        return result;
       },
       async settle() {
         const prior = await control('status', '');

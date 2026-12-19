@@ -1,0 +1,173 @@
+// The selecting chat document owns the file and the R1-D ticket. History only
+// describes a transition. A restored URL cannot recreate either capability.
+(() => {
+  'use strict';
+  let active;
+  let leaving = false;
+  const login = document.cookie.split(';').map(s => s.trim()).find(s => s.startsWith('csrftoken='));
+  const vaultOpen = () => document.getElementById('key-vault-dialog')?.open;
+  const owned = edit => active === edit && !edit.closed && !leaving && isProfileOwnerCurrent() &&
+    edit.generation === profileGeneration && !!login && document.cookie.split(';').some(s => s.trim() === login);
+  const editorPath = '/profile/avatar/edit/';
+
+  function release(edit) {
+    if (active !== edit) return;
+    active = null;
+    profileSaving = false;
+  }
+
+  function finish(edit, message = '', popped = false, departing = false) {
+    if (edit.closed) return;
+    edit.closed = true;
+    clearTimeout(edit.timer);
+    edit.listeners.abort();
+    if (edit.source) URL.revokeObjectURL(edit.source);
+    edit.dialog.close();
+    edit.dialog.remove();
+    if (!departing && !vaultOpen()) {
+      edit.focus?.focus({preventScroll:true});
+      window.scrollTo(edit.x, edit.y);
+    }
+    if (!popped && !departing && history.state?.avatarEdit && location.pathname === editorPath) {
+      history.back();
+    }
+    if (message && !departing) profileToast(message);
+    if (edit.done) return release(edit);
+    // Closing during begin must also retire the late ticket. Never cancel a
+    // later edit through the shared profile command holder.
+    edit.ready.then(ticket => profileCommands.inspect(ticket, true))
+      .then(result => {
+        if (result.state === 'committed' && !departing && active === edit)
+          profileToast('头像已保存，请重新加载核对');
+      }).catch(() => {}).finally(() => release(edit));
+  }
+
+  async function save(edit, image, circle) {
+    if (!owned(edit) || vaultOpen() || edit.saving) return;
+    edit.saving = true;
+    const button = edit.dialog.querySelector('#ae-confirm-btn');
+    button.disabled = true;
+    button.classList.add('is-loading');
+    const report = edit.dialog.querySelector('output');
+    report.textContent = '正在确认头像';
+    try {
+      const ticket = await edit.ready;
+      if (!owned(edit)) return;
+      if (!edit.sent) {
+        edit.sent = true;
+        try {
+          const response = await fetch('/api/profile/avatar/crop/', {
+            method:'POST', redirect:'error', cache:'no-store', signal:AbortSignal.timeout(30000),
+            headers:{'X-CSRFToken':getProfileCsrfToken(), 'X-Profile-Command':ticket,
+              'X-Profile-Document':profileCommands.proof(), 'X-iChat-E2EE-Cap':'v3'},
+            body:new URLSearchParams({cropped_data:image, is_circle:circle ? '1' : '0'})
+          });
+          if (response.ok) edit.result = await response.json();
+        } catch { /* Resolve an unknown outcome with the same command. */ }
+      }
+      if (!owned(edit)) return;
+      let status = await profileCommands.inspect(ticket);
+      if (!owned(edit)) return;
+      if (status.state === 'pending') status = await profileCommands.inspect(ticket, true);
+      if (!owned(edit)) return;
+      if (status.state === 'processing') throw Error();
+      if (status.state !== 'committed') {
+        edit.done = true;
+        return finish(edit, '头像未保存，请重新选择图片');
+      }
+      let data = edit.result;
+      if (!data || data.id !== status.id) {
+        const response = await fetch('/api/profile/me/', {cache:'no-store', redirect:'error'});
+        if (!response.ok) throw Error();
+        data = await response.json();
+      }
+      if (!owned(edit)) return;
+      if (!data.document || !syncProfileUi(data.profile, edit.generation)) throw Error();
+      profileCommands.complete(data.document);
+      edit.done = true;
+      finish(edit, '头像已更新');
+    } catch {
+      if (!owned(edit)) return;
+      report.textContent = '结果待确认，再次点击仅查询状态';
+      button.disabled = false;
+      button.classList.remove('is-loading');
+      edit.saving = false;
+    }
+  }
+
+  window.openAvatarEditor = async input => {
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file || active || profileSaving || leaving || vaultOpen() || !isProfileOwnerCurrent()) return;
+    const dialog = document.getElementById('avatar-editor-template').content.firstElementChild.cloneNode(true);
+    const edit = {
+      dialog, listeners:new AbortController(), generation:++profileGeneration,
+      focus:document.querySelector('[data-profile-slot="editor"]'),
+      x:scrollX, y:scrollY, url:location.href, state:history.state
+    };
+    active = edit;
+    profileSaving = true;
+    edit.ready = profileCommands.begin('avatar');
+    try {
+      document.body.append(dialog);
+      dialog.addEventListener('cancel', event => {
+        event.preventDefault();
+        if (!vaultOpen()) finish(edit);
+      });
+      dialog.querySelector('#ae-close-btn').onclick = () => {
+        if (!vaultOpen()) finish(edit);
+      };
+      dialog.showModal();
+      lucide.createIcons();
+      history.pushState({avatarEdit:true}, '', editorPath);
+      await edit.ready;
+      if (!owned(edit) || vaultOpen()) return finish(edit, '请重新确认登录状态');
+      edit.source = URL.createObjectURL(file);
+      edit.timer = setTimeout(() => finish(edit, '编辑已超时，请重新选择图片'), 600000);
+      mountAvatarCropper(dialog, edit.source, edit.listeners.signal,
+        message => finish(edit, message), (image, circle) => save(edit, image, circle));
+    } catch {
+      finish(edit, '无法开始编辑，请核对登录状态并重试');
+    }
+  };
+
+  window.closeActiveAvatarEditor = () => {
+    if (!active || active.closed) return false;
+    if (!vaultOpen()) finish(active);
+    return true;
+  };
+  window.addEventListener('keydown', event => {
+    if (!active || active.closed || vaultOpen()) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      finish(active);
+    } else if (event.key === 'Enter' && event.target === active.dialog) {
+      event.preventDefault();
+      active.dialog.querySelector('#ae-confirm-btn').click();
+    }
+  }, true);
+  window.addEventListener('popstate', () => {
+    if (active && !active.closed) {
+      if (vaultOpen()) {
+        history.pushState({avatarEdit:true}, '', editorPath);
+        return;
+      }
+      finish(active, '', true);
+    } else if (history.state?.avatarEdit) {
+      history.replaceState(null, '', '/');
+    }
+  });
+  window.addEventListener('pagehide', () => {
+    if (active) finish(active, '', true, true);
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted && history.state?.avatarEdit) history.replaceState(null, '', '/');
+  });
+  window.addEventListener('ichat:session-leaving', () => { leaving = true; });
+  window.addEventListener('ichat:session-kept', () => { leaving = false; });
+  window.addEventListener('ichat:session-ended', () => {
+    leaving = true;
+    if (active) finish(active, '', true, true);
+  });
+})();

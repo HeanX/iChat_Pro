@@ -1,24 +1,11 @@
-{% load static %}
-<!DOCTYPE html>
-<html lang="zh" data-theme="light">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>编辑头像 - iChat Pro</title>
-  <meta name="description" content="裁剪并调整您的头像图片">
-  <!-- Lucide Icons -->
-  {% include 'components/lucide.html' %}
-  <!-- Base CSS -->
-  <link rel="stylesheet" href="{% static 'css/base.css' %}">
-  <!-- Chat CSS (for design tokens) -->
-  <link rel="stylesheet" href="{% static 'css/chat.css' %}">
   <style>
     /* =====================================================================
-       Avatar Editor — Dedicated Page Styles
+       Avatar Editor — Modal Styles
        ===================================================================== */
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    #avatar-editor, #avatar-editor *, #avatar-editor *::before, #avatar-editor *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
-    body {
+    #avatar-editor[open] {
+      max-width: none; max-height: none; border: none; inset: 0;
       overflow: hidden;
       height: 100dvh;
       width: 100dvw;
@@ -72,7 +59,8 @@
     .ae-topbar-btn svg { width: 20px; height: 20px; stroke-width: 2.2; }
 
     /* ── Body Split ── */
-    .ae-body {
+    .ae-#avatar-editor[open] {
+      max-width: none; max-height: none; border: none; inset: 0;
       flex: 1 1 0;
       display: flex;
       min-height: 0;
@@ -517,13 +505,13 @@
     /* loading state */
     .ae-confirm-btn.is-loading { pointer-events: none; opacity: 0.75; }
 
-    @keyframes spin {
+    @keyframes ae-spin {
       from { transform: rotate(0deg); }
       to { transform: rotate(360deg); }
     }
 
     .ae-confirm-btn.is-loading svg {
-      animation: spin 0.9s linear infinite;
+      animation: ae-spin 0.9s linear infinite;
     }
 
     /* ── Responsive: hide panel on narrow screens ── */
@@ -532,8 +520,9 @@
       .ae-confirm-btn { right: 20px; }
     }
   </style>
-</head>
-<body>
+<template id="avatar-editor-template">
+<dialog id="avatar-editor" aria-label="编辑头像">
+
 
   <!-- ── Top Bar ── -->
   <header class="ae-topbar">
@@ -552,7 +541,7 @@
     <!-- ── Canvas Area ── -->
     <div class="ae-canvas-area" id="ae-canvas-area">
       <div class="ae-stage" id="ae-stage" aria-label="拖动以移动图像">
-        <img id="ae-image" src="" alt="待裁剪的头像" draggable="false">
+        <img id="ae-image"  alt="待裁剪的头像" draggable="false">
         <!-- Crop Box -->
         <div class="ae-cropbox is-circle" id="ae-cropbox" role="region" aria-label="裁剪框">
           <div class="ae-cropbox-grid"></div>
@@ -718,24 +707,19 @@
   </div>
 
   <!-- ── Confirm FAB ── -->
-  <button class="ae-confirm-btn" id="ae-confirm-btn" title="应用" aria-label="应用裁剪">
+  <button class="ae-confirm-btn" id="ae-confirm-btn" disabled title="应用" aria-label="应用裁剪">
     <i data-lucide="check"></i>
   </button>
 
-  <!-- Hidden form for submission -->
-  <form id="ae-submit-form" method="POST" action="{% url 'api-avatar-crop' %}" enctype="multipart/form-data" style="display:none">
-    {% csrf_token %}
-    <input type="hidden" name="cropped_data" id="ae-cropped-data">
-    <input type="hidden" name="is_circle" id="ae-is-circle" value="1">
-  </form>
+  <output role="status" style="position:absolute;top:60px;left:16px;z-index:30"></output>
+</dialog>
+</template>
 
-  <script nonce="{{ request.csp_nonce }}">
-  (function() {
+<script nonce="{{ request.csp_nonce }}">
+  function mountAvatarCropper(dialog, source, signal, close, save) {
     'use strict';
-
     // ── State ──────────────────────────────────────────────────────────────
     var state = {
-      imageDataUrl: null,   // original file as data URL
       rotation: 0,          // degrees, free rotation (ruler)
       snapRotation: 0,      // snapped 90° steps
       flipH: false,
@@ -788,26 +772,15 @@
     var confirmBtn  = document.getElementById('ae-confirm-btn');
     var closeBtn    = document.getElementById('ae-close-btn');
     var undoBtn     = document.getElementById('ae-undo-btn');
-    var croppedDataInput = document.getElementById('ae-cropped-data');
-    var isCircleInput = document.getElementById('ae-is-circle');
-    var submitForm  = document.getElementById('ae-submit-form');
-
-    // ── Load image from sessionStorage (set by profile edit page) ──────────
-    function loadImage() {
-      var dataUrl = sessionStorage.getItem('ae_pending_image');
-      if (!dataUrl) {
-        // No pending image — go back
-        history.back();
-        return;
-      }
-      state.imageDataUrl = dataUrl;
-      img.onload = function() {
-        state.naturalSize.w = img.naturalWidth;
-        state.naturalSize.h = img.naturalHeight;
-        initLayout();
-      };
-      img.src = dataUrl;
-    }
+    img.onerror = () => close('图片无法读取，请重新选择');
+    img.onload = () => {
+      if (signal.aborted) return;
+      state.naturalSize.w = img.naturalWidth;
+      state.naturalSize.h = img.naturalHeight;
+      initLayout();
+      confirmBtn.disabled = false;
+    };
+    img.src = source;
 
     // ── Layout initialisation ──────────────────────────────────────────────
     function initLayout() {
@@ -1054,8 +1027,8 @@
       ruler.style.cursor = 'ew-resize';
     }
 
-    document.addEventListener('mousemove', onRulerMove);
-    document.addEventListener('touchmove', onRulerMove, { passive: true });
+    dialog.addEventListener('mousemove', onRulerMove);
+    dialog.addEventListener('touchmove', onRulerMove, { passive: true });
 
     function onRulerMove(e) {
       if (!state.rulerDragging) return;
@@ -1069,8 +1042,8 @@
       applyImageTransform();
     }
 
-    document.addEventListener('mouseup', endRulerDrag);
-    document.addEventListener('touchend', endRulerDrag);
+    dialog.addEventListener('mouseup', endRulerDrag);
+    dialog.addEventListener('touchend', endRulerDrag);
 
     function endRulerDrag() {
       state.rulerDragging = false;
@@ -1275,8 +1248,8 @@
       stage.classList.add('is-dragging');
     }
 
-    document.addEventListener('mousemove', onStageDragMove);
-    document.addEventListener('touchmove', onStageDragMove, { passive: false });
+    dialog.addEventListener('mousemove', onStageDragMove);
+    dialog.addEventListener('touchmove', onStageDragMove, { passive: false });
 
     function onStageDragMove(e) {
       var clientX = e.touches ? e.touches[0].clientX : e.clientX;
@@ -1311,7 +1284,7 @@
       applyImageTransform();
     }
 
-    document.addEventListener('mouseup', function() {
+    dialog.addEventListener('mouseup', function() {
       state.isDragging = false;
       state.isCropDragging = false;
       state.isResizing = false;
@@ -1320,7 +1293,7 @@
       cropbox.style.cursor = 'move';
     });
 
-    document.addEventListener('touchend', function() {
+    dialog.addEventListener('touchend', function() {
       state.isDragging = false;
       state.isCropDragging = false;
       state.isResizing = false;
@@ -1349,26 +1322,17 @@
     });
 
     // ── Close / Cancel ─────────────────────────────────────────────────────
-    closeBtn.addEventListener('click', function() {
-      sessionStorage.removeItem('ae_pending_image');
-      history.back();
+
+    confirmBtn.addEventListener('click', () => {
+      if (confirmBtn.disabled) return;
+      try {
+        save(crop(), state.isCircle);
+      } catch {
+        close('无法裁剪，请重新选择图片');
+      }
     });
 
-    // ── Confirm / Save ─────────────────────────────────────────────────────
-    confirmBtn.addEventListener('click', function() {
-      cropAndSubmit();
-    });
-
-    function getCsrfToken() {
-      var match = document.cookie.match(/(?:^|; )csrftoken=([^;]+)/);
-      return match ? decodeURIComponent(match[1]) : '';
-    }
-
-    function cropAndSubmit() {
-      confirmBtn.classList.add('is-loading');
-      confirmBtn.innerHTML = '<i data-lucide="loader-2"></i>';
-      lucide.createIcons();
-
+    function crop() {
       var cb = state.cropbox;
       var sw = state.stageSize.w;
       var sh = state.stageSize.h;
@@ -1410,62 +1374,18 @@
       ctx.drawImage(img, imgLeft * scaleX, imgTop * scaleY, displayW * scaleX, displayH * scaleY);
       ctx.restore();
 
-      var dataUrl = canvas.toDataURL('image/jpeg', 0.92);
-
-      var formData = new FormData();
-      formData.append('cropped_data', dataUrl);
-      formData.append('is_circle', state.isCircle ? '1' : '0');
-
-      fetch('/api/profile/avatar/crop/', {
-        method: 'POST',
-        headers: { 'X-CSRFToken': getCsrfToken(), 'X-Requested-With': 'XMLHttpRequest' },
-        body: formData,
-      })
-      .then(function(res) { return res.json(); })
-      .then(function(data) {
-        if (data.ok && data.avatar) {
-          sessionStorage.setItem('ae_updated_avatar', data.avatar);
-          sessionStorage.removeItem('ae_pending_image');
-        }
-        if (history.length > 1) {
-          history.back();
-        } else {
-          window.location.href = '/';
-        }
-      })
-      .catch(function() {
-        confirmBtn.classList.remove('is-loading');
-        confirmBtn.innerHTML = '<i data-lucide="check"></i>';
-        lucide.createIcons();
-        alert('头像保存失败，请重试。');
-      });
+      return canvas.toDataURL('image/jpeg', 0.92);
     }
 
-    // ── Keyboard ───────────────────────────────────────────────────────────
-    document.addEventListener('keydown', function(e) {
-      if (e.key === 'Escape') { closeBtn.click(); }
-      if (e.key === 'Enter') { confirmBtn.click(); }
-    });
-
-    // ── Window resize ──────────────────────────────────────────────────────
-    var resizeTimer;
-    window.addEventListener('resize', function() {
+    let resizeTimer;
+    window.addEventListener('resize', () => {
       clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(initLayout, 120);
+      if (state.naturalSize.w) resizeTimer = setTimeout(initLayout, 120);
+    }, {signal});
+    signal.addEventListener('abort', () => {
+      clearTimeout(resizeTimer);
+      img.onload = img.onerror = null;
+      img.removeAttribute('src');
     });
-
-    // ── Init ───────────────────────────────────────────────────────────────
-    document.addEventListener('DOMContentLoaded', function() {
-      // Apply saved theme
-      var savedTheme = localStorage.getItem('ichat-theme') || 'light';
-      document.documentElement.setAttribute('data-theme', savedTheme);
-
-      lucide.createIcons();
-      loadImage();
-    });
-
-  })();
-  </script>
-
-</body>
-</html>
+  }
+</script>

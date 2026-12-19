@@ -4611,6 +4611,8 @@ function handleMobileBack() {
     return 'handled';
   }
 
+  if (window.closeActiveAvatarEditor?.()) return 'handled';
+
   // 2. Fullscreen image preview viewer
   const imgViewer = document.getElementById('image-preview-viewer');
   if (imgViewer && !imgViewer.classList.contains('hidden')) {

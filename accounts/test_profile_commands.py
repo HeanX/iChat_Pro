@@ -1,0 +1,236 @@
+"""R1-D: verify durable state, actual storage and notifications, not just HTTP status."""
+import base64
+import io
+import json
+import tempfile
+from datetime import timedelta
+from pathlib import Path
+from unittest.mock import patch
+
+from PIL import Image
+from django.contrib.auth import get_user_model
+from django.core.files.storage import default_storage
+from django.core.management import call_command
+from django.test import Client, TestCase, override_settings
+from django.utils import timezone
+
+from .models import Contact, ProfileCommand, UserProfile, UserProfileUpdateLog
+from . import profile_commands as writes
+
+CONTROL = '/api/profile/commands/'
+PROFILE = '/api/profile/me/'
+AVATAR = '/api/profile/avatar/crop/'
+STANDALONE = '/profile/edit/'
+
+
+def picture(color='blue'):
+    buffer = io.BytesIO()
+    Image.new('RGB', (6, 6), color=color).save(buffer, 'PNG')
+    return 'data:image/png;base64,' + base64.b64encode(buffer.getvalue()).decode()
+
+
+class ProfileWriteTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.alice = get_user_model().objects.create_user(username='alice')
+        cls.bob = get_user_model().objects.create_user(username='bobby')
+        Contact.objects.create(user=cls.alice, contact=cls.bob)
+
+    def setUp(self):
+        self.media = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(override_settings(MEDIA_ROOT=self.media))
+        self.client.force_login(self.alice)
+        self.document = self.client.get(PROFILE).json()['document']
+
+    def start(self, operation='profile', document=None):
+        return self.client.post(CONTROL, {
+            'action': 'begin', 'operation': operation, 'document': document or self.document,
+        })
+
+    def begin(self, operation='profile', document=None):
+        result = self.start(operation, document)
+        self.assertEqual(result.status_code, 201, result.content)
+        return result.json()['ticket']
+
+    def state(self, ticket, action='status'):
+        response = self.client.post(CONTROL, {'action': action, 'ticket': ticket})
+        self.assertEqual(response.status_code, 200, response.content)
+        return response.json()['state']
+
+    def send(self, ticket, payload, path=PROFILE):
+        return self.client.post(path, payload, HTTP_X_PROFILE_COMMAND=ticket)
+
+    def files(self):
+        return {f for f in self.media.rglob('*') if f.is_file()}
+
+    def test_no_unbound_writes(self):
+        for path, body in [(PROFILE, {'bio': 'bad'}), (STANDALONE, {'username': 'other'}),
+                           (AVATAR, {'cropped_data': picture()})]:
+            self.assertEqual(self.client.post(path, body).status_code, 403)
+        self.assertEqual(self.client.put(PROFILE, '{}', content_type='application/json').status_code, 403)
+        self.assertFalse(self.files())
+        self.assertFalse(UserProfileUpdateLog.objects.exists())
+
+    def test_account_switch_and_same_account_relogin(self):
+        ticket = self.begin('avatar')
+        with patch('accounts.views._notify_avatar') as notify, self.captureOnCommitCallbacks(execute=True):
+            for user in (self.bob, self.alice):
+                self.client.logout()
+                self.client.force_login(user)
+                self.assertEqual(self.start().status_code, 403)
+                for path, values in [(AVATAR, {'cropped_data': picture()}), (PROFILE, {'bio': 'oops'}),
+                                     (STANDALONE, {'username': 'oops1'})]:
+                    self.assertEqual(self.send(ticket, values, path).status_code, 403)
+                self.assertEqual(self.client.post(CONTROL, {'action':'status', 'ticket':ticket}).status_code, 403)
+        notify.assert_not_called()
+        self.assertFalse(self.files())
+        self.assertFalse(UserProfile.objects.exclude(avatar_revision=0, profile_revision=0).exists())
+
+    def test_second_tab_and_cancel(self):
+        ticket = self.begin()
+        second = self.client.get(PROFILE).json()['document']
+        self.assertEqual(self.start(document=second).status_code, 409)
+        self.assertTrue(self.client.post(CONTROL, {'action':'pending','document':second}).json()['pending'])
+        self.assertEqual(self.state(ticket, 'cancel'), 'cancelled')
+        self.assertEqual(self.send(ticket, {'bio':'stale'}).status_code, 409)
+        self.begin(document=second)
+
+    def test_idempotent_and_stale_revision(self):
+        ticket = self.begin()
+        data = {'bio':'new'}
+        ok = self.send(ticket, data)
+        self.assertEqual(ok.status_code, 200)
+        self.assertEqual(self.state(ticket, 'cancel'), 'committed')
+        replay = self.send(ticket, data)
+        self.assertEqual(replay.json()['state'], 'committed')
+        self.assertNotIn('profile', replay.json())
+        self.assertEqual(self.send(ticket, {'bio':'stale'}).status_code, 409)
+        self.assertEqual(self.start().status_code, 409)
+        self.assertEqual(UserProfileUpdateLog.objects.filter(user=self.alice).count(), 1)
+
+    def test_processing_blocks_new_writes_and_cancel_beats_late_worker(self):
+        ticket = self.begin()
+        self.assertIsNone(writes.claim(self.request(ticket), ticket, {'profile'}, {'bio':'old'}))
+        self.assertEqual(self.state(ticket), 'processing')
+        self.client.get(PROFILE)
+        self.assertEqual(self.start().status_code, 409)
+        self.assertEqual(self.state(ticket, 'cancel'), 'cancelled')
+        self.assertEqual(self.send(self.begin(), {'bio': 'new'}).status_code, 200)
+        with self.assertRaises(writes.Rejected):
+            writes.finalize(self.request(ticket), ticket, lambda *args: self.fail('late write'))
+        self.assertEqual(UserProfile.objects.get(user=self.alice).bio, 'new')
+
+    def request(self, ticket):
+        return self.client.post(CONTROL, {'action':'status', 'ticket':ticket}).wsgi_request
+
+    def test_expiry_and_cleanup(self):
+        ticket = self.begin()
+        ProfileCommand.objects.update(expires_at=timezone.now()-timedelta(seconds=1))
+        call_command('cleanup_profile_commands')
+        self.assertEqual(self.state(ticket), 'expired')
+        self.assertEqual(self.send(ticket, {'bio':'late'}).status_code, 409)
+        ProfileCommand.objects.update(expires_at=timezone.now()-timedelta(days=3))
+        call_command('cleanup_profile_commands')
+        self.assertFalse(ProfileCommand.objects.exists())
+        self.assertEqual(self.send(ticket, {'bio':'late'}).status_code, 404)
+
+    def test_revision_and_notifications(self):
+        first = self.begin('avatar')
+        photo = {'cropped_data':picture()}
+        with patch('accounts.views._notify_avatar') as notify, self.captureOnCommitCallbacks(execute=True):
+            result = self.send(first, photo, AVATAR).json()
+            self.assertEqual(result['profile']['avatar_revision'], 1)
+            self.assertEqual(self.send(first, photo, AVATAR).json()['state'], 'committed')
+            self.assertEqual(self.send(first, {'cropped_data':picture('red')}, AVATAR).status_code, 409)
+            self.assertFalse(notify.called)
+        notify.assert_called_once_with(self.alice.pk, 1)
+        self.assertEqual(len(self.files()), 1)
+        self.assertEqual(self.start('avatar').status_code, 409)
+        birthday = self.begin('birthday', result['document'])
+        saved = self.send(birthday, {'birthday':'2000-01-01'}).json()
+        self.assertEqual(saved['profile']['avatar'], result['profile']['avatar'])
+        self.assertEqual(saved['profile']['profile_revision'], 1)
+        second = self.begin('avatar', saved['document'])
+        changed = self.send(second, {'cropped_data':picture('green')}, AVATAR).json()
+        self.assertEqual(changed['profile']['avatar_revision'], 2)
+        self.assertNotEqual(changed['avatar'], result['avatar'])
+        self.assertEqual(self.client.get(PROFILE).json()['profile'], changed['profile'])
+        clear = self.begin('clear', changed['document'])
+        empty = self.send(clear, {'clear':'1'}, AVATAR).json()
+        self.assertEqual(empty['profile']['avatar_revision'], 3)
+        self.assertEqual(empty['avatar'], '')
+
+    def test_form_cannot_overwrite_avatar_or_missing_fields(self):
+        UserProfile.objects.filter(user=self.alice).update(location='home', avatar='avatars/kept.png')
+        ticket = self.begin()
+        self.assertEqual(self.send(ticket, {'avatar-clear':'on'}).status_code, 400)
+        self.assertEqual(self.state(ticket, 'cancel'), 'cancelled')
+        self.assertEqual(self.send(self.begin(), {'bio':'changed'}).status_code, 200)
+        p = UserProfile.objects.get(user=self.alice)
+        self.assertEqual((p.location, p.avatar.name), ('home','avatars/kept.png'))
+
+    def test_failed_validation_is_terminal(self):
+        ticket = self.begin('birthday')
+        self.assertEqual(self.send(ticket, {'birthday':'bad'}).status_code, 400)
+        self.assertEqual(self.state(ticket), 'failed')
+        self.assertEqual(self.send(ticket, {'birthday':'2000-01-01'}).status_code, 409)
+
+    def test_storage_failure_and_final_failure(self):
+        for target in ('storage','finalize'):
+            ticket = self.begin('avatar')
+            failure = patch.object(default_storage, 'save', side_effect=OSError()) if target == 'storage' else (
+                patch('accounts.profile_commands.finalize', side_effect=writes.Rejected('test')))
+            with failure, self.captureOnCommitCallbacks(execute=True) as callbacks:
+                response = self.send(ticket, {'cropped_data':picture()}, AVATAR)
+            self.assertEqual(response.status_code, 503 if target == 'storage' else 409)
+            self.assertEqual(self.state(ticket), 'failed')
+            self.assertFalse(callbacks)
+            self.assertFalse(self.files())
+            self.assertFalse(self.alice.profile.avatar)
+
+    def test_csrf_is_required(self):
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.alice)
+        proof = client.get(PROFILE).json()['document']
+        self.assertEqual(client.post(CONTROL, {'action':'begin', 'operation':'avatar',
+                                               'document':proof}).status_code, 403)
+
+    def test_standalone_and_sidebar_bind_before_switch(self):
+        for operation, path in [('standalone', STANDALONE), ('profile', PROFILE), ('birthday', PROFILE)]:
+            self.client.force_login(self.alice)
+            self.document = self.client.get(PROFILE).json()['document']
+            ticket = self.begin(operation)
+            self.client.logout()
+            self.client.force_login(self.bob)
+            values = {'birthday':'2001-01-01'} if operation == 'birthday' else {'bio':'wrong viewer'}
+            self.assertEqual(self.send(ticket, values, path).status_code, 403)
+            self.assertFalse(UserProfile.objects.exclude(profile_revision=0).exists())
+            ProfileCommand.objects.update(expires_at=timezone.now()-timedelta(seconds=1))
+
+    def test_cancel_between_storage_and_commit(self):
+        ticket = self.begin('avatar')
+        original = writes.stage_image
+
+        def cancel(*args):
+            original(*args)
+            self.assertEqual(len(self.files()), 1)
+            self.assertEqual(self.state(ticket, 'cancel'), 'cancelled')
+
+        with patch.object(writes, 'stage_image', side_effect=cancel):
+            result = self.send(ticket, {'cropped_data':picture()}, AVATAR)
+        self.assertEqual(result.status_code, 409)
+        self.assertEqual(self.state(ticket), 'cancelled')
+        self.assertFalse(self.files())
+        self.assertFalse(UserProfileUpdateLog.objects.exists())
+
+    def test_interrupted_stage_is_reclaimed(self):
+        ticket = self.begin('avatar')
+        request = self.request(ticket)
+        writes.claim(request, ticket, {'avatar'}, {'cropped_data':picture()})
+        from .views import _decode_avatar
+        writes.stage_image(request, ticket, *_decode_avatar(picture()))
+        self.assertTrue(self.files())
+        ProfileCommand.objects.update(expires_at=timezone.now()-timedelta(seconds=1))
+        call_command('cleanup_profile_commands')
+        self.assertFalse(self.files())
+        self.assertEqual(self.state(ticket), 'expired')

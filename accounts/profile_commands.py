@@ -93,6 +93,8 @@ def control(request):
             if action == 'cancel' and command.state in ACTIVE:
                 command.state = State.CANCELLED
                 command.save(update_fields=['state'])
+            if command.staged_name and command.state not in ACTIVE:
+                transaction.on_commit(lambda: cleanup(command.pk), robust=True)
             return JsonResponse(describe(command))
     if action not in ('begin', 'pending'):
         raise Rejected('invalid_action', 400)
@@ -142,6 +144,9 @@ def claim(request, ticket, operations, payload):
                 raise Rejected('profile_command_reused')
             expire(command)
             return JsonResponse(describe(command), status=200 if command.state == State.COMMITTED else 409)
+        if command.expires_at <= timezone.now():
+            expire(command)
+            return JsonResponse(describe(command), status=409)
         check_base(profile, command)
         command.body_digest = fingerprint
         command.state = State.PROCESSING
@@ -166,11 +171,12 @@ def finalize(request, ticket, write):
         return result
 
 
-def fail(request, ticket):
+def fail(ticket):
     # Only the worker that successfully claimed the command may report failure.
     uid, digest, instance, key = signing.loads(ticket, salt=COMMAND_SALT)
     Command.objects.filter(pk=key, user_id=uid, session_digest=digest, document_id=instance,
                            state=State.PROCESSING).update(state=State.FAILED)
+    return key
 
 
 def execute(request, operations, payload, write, prepare=None):
@@ -183,8 +189,7 @@ def execute(request, operations, payload, write, prepare=None):
             prepare(ticket)
         return finalize(request, ticket, write)
     except Exception:
-        fail(request, ticket)
-        cleanup(signing.loads(ticket, salt=COMMAND_SALT)[3])
+        cleanup(fail(ticket))
         raise
 
 

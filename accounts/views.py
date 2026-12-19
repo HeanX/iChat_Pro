@@ -901,6 +901,7 @@ def _notify_avatar(user_id, version):
 def avatar_crop_save_view(request):
     payload = request.POST.dict()
     payload.pop('_profile_command', None)
+    payload.pop('csrfmiddlewaretoken', None)
     clear = payload.get('clear') == '1'
 
     def prepare(ticket):
@@ -963,7 +964,9 @@ def _profile_form_write(request, values, *, standalone=False):
         profile.profile_revision += 1
         profile.save(update_fields=(profile_fields & values.keys()) | {'profile_revision', 'updated_at'})
         if standalone:
-            messages.success(request, 'Profile updated.')
+            if request.headers.get('Accept') == 'application/json':
+                return JsonResponse({'redirect': reverse('index'), 'state': 'committed'})
+            transaction.on_commit(lambda: messages.success(request, 'Profile updated.'))
             return redirect('index')
         return JsonResponse(_profile_result(request, user, profile, command))
 
@@ -980,6 +983,8 @@ def profile_edit_view(request):
         try:
             return _profile_form_write(request, request.POST.dict(), standalone=True)
         except InvalidProfile as exc:
+            if request.headers.get('Accept') == 'application/json':
+                return JsonResponse({'errors': exc.form.errors}, status=400)
             form = exc.form
             profile = form.instance
             for errors in form.errors.values():
@@ -1054,7 +1059,6 @@ def profile_me_api_view(request):
         return JsonResponse({'errors': exc.form.errors}, status=400)
     except (writes.Rejected, IntegrityError, OperationalError) as exc:
         return _command_error(exc)
-
 
 
 @login_required(login_url='login')

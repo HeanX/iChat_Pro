@@ -104,9 +104,18 @@
           if (sending) return;
           sending = true;
           try {
+            const fields = new FormData(form);
             const ticket = await profileCommands.begin('standalone');
-            form.addEventListener('formdata', e => e.formData.set('_profile_command', ticket), {once:true});
-            form.submit();
+            const response = await fetch(form.action, {
+              method: 'POST', body: fields, redirect: 'error',
+              headers: {'X-Profile-Command': ticket, 'X-iChat-E2EE-Cap': 'v3', 'Accept': 'application/json'}
+            });
+            const data = await response.json();
+            if (!response.ok || !data.redirect) {
+              await profileCommands.settle();
+              throw new Error(Object.values(data.errors || {})[0]?.[0] || '请重新加载并核对保存结果');
+            }
+            location.assign(data.redirect);
           } catch (error) {
             sending = false;
             document.getElementById('profile-command-error').textContent = error.message;

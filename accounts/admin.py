@@ -16,6 +16,16 @@ from .models import (
 class UserProfileAdmin(admin.ModelAdmin):
     list_display = ('user', 'nickname', 'created_at', 'updated_at')
     search_fields = ('user__username', 'nickname')
+    readonly_fields = ('avatar', 'avatar_revision', 'profile_revision')
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            return super().save_model(request, obj, form, change)
+        # Admin edits must not restore the stale file reference of a bound form.
+        from django.db.models import F
+        obj.profile_revision = F('profile_revision') + 1
+        obj.save(update_fields=[*form.changed_data, 'profile_revision', 'updated_at'])
+        obj.refresh_from_db()
 
 
 @admin.register(FriendRequest)

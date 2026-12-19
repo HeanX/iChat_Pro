@@ -4,6 +4,8 @@
   'use strict';
   let active;
   let leaving = false;
+  let returnUrl = location.href;
+  let returnState = history.state;
   const login = document.cookie.split(';').map(s => s.trim()).find(s => s.startsWith('csrftoken='));
   const vaultOpen = () => document.getElementById('key-vault-dialog')?.open;
   const owned = edit => active === edit && !edit.closed && !leaving && isProfileOwnerCurrent() &&
@@ -43,7 +45,8 @@
   }
 
   async function save(edit, image, circle) {
-    if (!owned(edit) || vaultOpen() || edit.saving) return;
+    if (vaultOpen() || edit.saving) return;
+    if (!owned(edit)) return finish(edit, '登录状态已变化，请重新登录');
     edit.saving = true;
     const button = edit.dialog.querySelector('#ae-confirm-btn');
     button.disabled = true;
@@ -103,7 +106,7 @@
     const edit = {
       dialog, listeners:new AbortController(), generation:++profileGeneration,
       focus:document.querySelector('[data-profile-slot="editor"]'),
-      x:scrollX, y:scrollY, url:location.href, state:history.state
+      x:scrollX, y:scrollY
     };
     active = edit;
     profileSaving = true;
@@ -119,8 +122,13 @@
       };
       dialog.showModal();
       lucide.createIcons();
+      returnUrl = location.href;
+      returnState = history.state;
       history.pushState({avatarEdit:true}, '', editorPath);
-      await edit.ready;
+      const ticket = await edit.ready;
+      if (edit.closed) return;
+      const status = await profileCommands.inspect(ticket);
+      if (status.state !== 'pending') return finish(edit, '本次编辑已过期');
       if (!owned(edit) || vaultOpen()) return finish(edit, '请重新确认登录状态');
       edit.source = URL.createObjectURL(file);
       edit.timer = setTimeout(() => finish(edit, '编辑已超时，请重新选择图片'), 600000);
@@ -155,16 +163,22 @@
       }
       finish(active, '', true);
     } else if (history.state?.avatarEdit) {
-      history.replaceState(null, '', '/');
+      history.replaceState(returnState, '', returnUrl);
     }
+  });
+  window.addEventListener('focus', () => {
+    if (active && !owned(active)) finish(active, '登录状态已变化，请重新登录');
   });
   window.addEventListener('pagehide', () => {
     if (active) finish(active, '', true, true);
   });
   window.addEventListener('pageshow', event => {
-    if (event.persisted && history.state?.avatarEdit) history.replaceState(null, '', '/');
+    if (event.persisted && history.state?.avatarEdit) history.replaceState(returnState, '', returnUrl);
   });
-  window.addEventListener('ichat:session-leaving', () => { leaving = true; });
+  window.addEventListener('ichat:session-leaving', () => {
+    leaving = true;
+    if (active) finish(active);
+  });
   window.addEventListener('ichat:session-kept', () => { leaving = false; });
   window.addEventListener('ichat:session-ended', () => {
     leaving = true;

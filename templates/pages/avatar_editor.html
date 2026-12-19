@@ -2,7 +2,7 @@
     /* =====================================================================
        Avatar Editor — Modal Styles
        ===================================================================== */
-    #avatar-editor, #avatar-editor *, #avatar-editor *::before, #avatar-editor *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :where(#avatar-editor, #avatar-editor *, #avatar-editor *::before, #avatar-editor *::after) { box-sizing: border-box; margin: 0; padding: 0; }
 
     #avatar-editor[open] {
       max-width: none; max-height: none; border: none; inset: 0;
@@ -59,8 +59,7 @@
     .ae-topbar-btn svg { width: 20px; height: 20px; stroke-width: 2.2; }
 
     /* ── Body Split ── */
-    .ae-#avatar-editor[open] {
-      max-width: none; max-height: none; border: none; inset: 0;
+    .ae-body {
       flex: 1 1 0;
       display: flex;
       min-height: 0;
@@ -711,6 +710,7 @@
     <i data-lucide="check"></i>
   </button>
 
+  <input type="hidden" id="ae-is-circle" value="1">
   <output role="status" style="position:absolute;top:60px;left:16px;z-index:30"></output>
 </dialog>
 </template>
@@ -770,7 +770,7 @@
     var zoomSlider  = document.getElementById('ae-zoom-slider');
     var zoomValue   = document.getElementById('ae-zoom-value');
     var confirmBtn  = document.getElementById('ae-confirm-btn');
-    var closeBtn    = document.getElementById('ae-close-btn');
+    var isCircleInput = dialog.querySelector('#ae-is-circle');
     var undoBtn     = document.getElementById('ae-undo-btn');
     img.onerror = () => close('图片无法读取，请重新选择');
     img.onload = () => {

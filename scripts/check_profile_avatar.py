@@ -2,7 +2,6 @@
 
 Run python scripts/check_profile_avatar.py --check. No real accounts or remote services.
 """
-import base64
 import os
 
 from playwright.sync_api import sync_playwright
@@ -232,31 +231,81 @@ def check_page(page, image, output, mode, with_avatar):
         check_ownership(page)
         return
     check_retry(page)
-    page.set_input_files('#profile-avatar-input', image)
-    assert page.evaluate("!document.querySelector('#profile-avatar-input').files.length")
+    page.fill('#profile-edit-form [name=bio]', 'Keep this draft')
+    page.evaluate("window.groupFile = document.querySelector('#group-avatar-file-input').files[0]")
+
+    def open_crop():
+        page.set_input_files('#profile-avatar-input', image)
+        page.wait_for_selector('#ae-confirm-btn:enabled')
+        assert page.evaluate("""!document.querySelector('#profile-avatar-input').files.length &&
+            !sessionStorage.getItem('ae_pending_image') && location.pathname === '/profile/avatar/edit/' &&
+            Object.keys(history.state).join() === 'avatarEdit' && document.querySelector('#avatar-editor:modal') !== null""")
+
+    def returned():
+        page.wait_for_function("!profileSaving && !document.querySelector('#avatar-editor') && location.pathname === '/'")
+        assert page.evaluate("""document.activeElement === document.querySelector('[data-profile-slot=editor]') &&
+            groupFile && groupFile === document.querySelector('#group-avatar-file-input').files[0] &&
+            valueBefore === selectedGroupAvatarBase64""")
+        assert page.input_value('#profile-edit-form [name=bio]') == 'Keep this draft'
+
+    open_crop()
+    output.mkdir(parents=True, exist_ok=True)
+    page.screenshot(path=output / f'{mode}-crop.png')
+    assert page.evaluate('''() => {
+        const box = document.querySelector('#ae-cropbox').getBoundingClientRect();
+        return box.width > 0 && box.height > 0 && document.querySelector('#ae-image').naturalWidth > 0;
+    }''')
+    clone = page.context.new_page()
+    try:
+        clone.goto(page.url)
+        assert clone.url.endswith('/profile/edit/') and not clone.locator('#ae-image').count()
+    finally:
+        clone.close()
+    page.bring_to_front()
+    page.go_back()
+    returned()
+    page.go_forward()
+    page.wait_for_function("location.pathname === '/' && !document.querySelector('#ae-image')")
+    open_crop()
+    assert page.evaluate("handleMobileBack()") == 'handled'
+    returned()
+    open_crop()
+    page.click('#ae-close-btn')
+    returned()
+    open_crop()
+    page.keyboard.press('Escape')
+    returned()
+    open_crop()
+    page.route('**/api/profile/avatar/crop/', lambda r: r.fulfill(status=400, json={'error':'sample'}), times=1)
+    page.click('#ae-confirm-btn')
+    returned()
+    open_crop()
+    if mode == 'desk':
+        page.click('#ratio-square')
+    page.evaluate('''() => {
+        const send = window.fetch;
+        window.cropPosts = 0;
+        window.fetch = async (...args) => {
+            const result = await send(...args);
+            if (String(args[0]).endsWith('/api/profile/avatar/crop/')) {
+                cropPosts++;
+                throw Error('lost response');
+            }
+            return result;
+        };
+    }''')
+    with page.expect_response('**/api/profile/avatar/crop/') as saved:
+        page.click('#ae-confirm-btn')
+    assert saved.value.status == 200 and saved.value.json()['profile']['avatar']
+    assert ('is_circle=' + ('0' if mode == 'desk' else '1')) in saved.value.request.post_data
+    returned()
+    assert page.evaluate('cropPosts') == 1
+    assert page.evaluate("document.querySelectorAll('[data-profile-slot] > img').length === 4")
+    page.evaluate("navigateSidebar('group-add-members')")
     check_draft(page, image, output, mode)
     assert page.evaluate("""!selectedGroupAvatarBase64 &&
         !document.querySelector('#group-avatar-file-input').files.length""")
-    page.evaluate("navigateSidebar('settings-profile')")
-    page.set_input_files('#profile-avatar-input', image)
-    # Legacy cross-document editor remains blocked until R1-F. Exercise the
-    # authenticated service independently using only this disposable test image.
-    assert page.evaluate("!sessionStorage.getItem('ae_pending_image') && location.pathname === '/'")
-    payload = 'data:image/png;base64,' + base64.b64encode(image.read_bytes()).decode()
-    page.evaluate("""async image => {
-        const ticket = await profileCommands.begin('avatar');
-        const response = await fetch('/api/profile/avatar/crop/', {
-            method:'POST',
-            headers:{'X-CSRFToken':getProfileCsrfToken(), 'X-Profile-Command':ticket,
-                     'X-Profile-Document':profileCommands.proof(),
-                     'X-iChat-E2EE-Cap':'v3'},
-            body:new URLSearchParams({cropped_data:image})
-        });
-        const result = await response.json();
-        if (!response.ok || !result.ok) throw Error('avatar command failed');
-        profileCommands.complete(result.document);
-        sessionStorage.setItem('ae_updated_avatar', 'legacy-placeholder');
-    }""", payload)
+    page.evaluate("sessionStorage.setItem('ae_updated_avatar', 'legacy-placeholder')")
     with page.expect_response('**/api/profile/me/') as refresh:
         page.reload()
     assert refresh.value.status == 200

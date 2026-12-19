@@ -196,6 +196,7 @@
 
     /* ── Rotation Ruler ── */
     .ae-ruler-wrap {
+      width: 100%;
       flex: 0 0 auto;
       padding: 12px 0 8px;
       display: flex;
@@ -226,10 +227,11 @@
     .ae-ruler {
       position: relative;
       width: 320px;
+      min-width: 0;
       height: 34px;
       overflow: hidden;
       cursor: ew-resize;
-      flex: 0 0 auto;
+      flex: 0 1 320px;
     }
 
     .ae-ruler-track {
@@ -516,7 +518,8 @@
     /* ── Responsive: hide panel on narrow screens ── */
     @media (max-width: 600px) {
       .ae-panel { display: none; }
-      .ae-confirm-btn { right: 20px; }
+      .ae-ruler-wrap { gap: 6px; padding-inline: 8px; }
+      .ae-confirm-btn { right: 20px; bottom: 64px; }
     }
   </style>
 <template id="avatar-editor-template">

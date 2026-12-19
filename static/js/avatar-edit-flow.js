@@ -7,6 +7,7 @@
   async function reconcile(ticket) {
     const result = await profileCommands.inspect(ticket, true);
     if (result.state === 'committed') await readCommitted(active, ticket);
+    else profileCommands.retireAvatar(ticket, result);
     unresolved = null;
   }
 
@@ -83,7 +84,10 @@
         unresolved = null;
       } else if (departing) {
         const result = await profileCommands.inspect(ticket, true);
-        if (result.state !== 'committed') unresolved = null;
+        if (result.state !== 'committed') {
+          profileCommands.retireAvatar(ticket, result);
+          unresolved = null;
+        }
       } else {
         await reconcile(ticket);
       }
@@ -122,6 +126,7 @@
       if (!owned(edit)) return;
       if (status.state === 'processing') throw Error();
       if (status.state !== 'committed') {
+        profileCommands.retireAvatar(ticket, status);
         edit.done = true;
         return finish(edit, '头像未保存，请重新选择图片');
       }

@@ -263,6 +263,21 @@ def check_page(page, image, output, mode, with_avatar):
     finally:
         clone.close()
     page.bring_to_front()
+    assert page.evaluate('''['ae-flip-v','ae-flip-h','ae-rotate-reset','ae-confirm-btn'].every(id => {
+        const el = document.getElementById(id), r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2));
+    })''')
+    page.evaluate('''() => {
+        const vault = document.getElementById('key-vault-dialog');
+        const close = vault.querySelector('[data-vault-action=close]');
+        const hidden = close.hidden;
+        close.hidden = true;
+        vault.showModal();
+        try {
+            if (handleMobileBack() !== 'handled' || !vault.open || !document.querySelector('#avatar-editor:modal'))
+                throw Error('mandatory dialog lost priority');
+        } finally { vault.close(); close.hidden = hidden; }
+    }''')
     page.go_back()
     returned()
     page.go_forward()
@@ -279,6 +294,33 @@ def check_page(page, image, output, mode, with_avatar):
     open_crop()
     page.route('**/api/profile/avatar/crop/', lambda r: r.fulfill(status=400, json={'error':'sample'}), times=1)
     page.click('#ae-confirm-btn')
+    returned()
+    open_crop()
+    # Lose the failure status to a concurrent close. Neither may strand the next ticket.
+    page.evaluate('''() => {
+        const send = window.fetch;
+        let pending = false;
+        window.fetch = async (url, opts) => {
+            if (String(url).endsWith('/avatar/crop/')) {
+                pending = true;
+                opts.body.set('cropped_data', 'invalid');
+            }
+            const result = await send(url, opts);
+            if (pending && opts?.body?.get?.('action') === 'status') {
+                await new Promise(resolve => { window.releaseFailed = resolve; });
+            }
+            if (pending && opts?.body?.get?.('action') === 'cancel') {
+                pending = false;
+                window.fetch = send;
+                window.releaseFailed();
+                await new Promise(resolve => setTimeout(resolve, 40));
+            }
+            return result;
+        };
+    }''')
+    page.click('#ae-confirm-btn')
+    page.wait_for_function('!!window.releaseFailed')
+    page.click('#ae-close-btn')
     returned()
     open_crop()
     if mode == 'desk':

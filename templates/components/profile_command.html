@@ -32,8 +32,13 @@
         if (!command || command !== ticket) throw new Error('编辑请求已变化');
         const result = await control(cancel ? 'cancel' : 'status', 'avatar', command);
         if (command !== ticket || result.operation !== 'avatar') throw new Error('头像请求已变化');
-        if (['failed', 'expired', 'cancelled'].includes(result.state)) ticket = null;
+        // Inspection and close may race. Only the flow owning the final
+        // decision can retire the ticket, never a late status response.
         return result;
+      },
+      retireAvatar(command, result) {
+        if (command === ticket && result.operation === 'avatar' &&
+            ['failed', 'expired', 'cancelled'].includes(result.state)) ticket = null;
       },
       async settle() {
         const prior = await control('status', '');

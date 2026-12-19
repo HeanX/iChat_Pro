@@ -652,6 +652,8 @@ def run(url, passwords, output, temp, check, **kwargs):
             page.route('**/api/ai/**', lambda route: route.fulfill(json={'enabled': False}))
             page.set_default_timeout(12000)
             demo_stage.login(page, url, ('demo_wanqing', 'demo_zhiyuan')[i], passwords[i], True)
+            expected_avatar_component = 'v011' if os.environ.get('ICHAT_V011_ACCOUNT_AVATAR', '').lower() in {'1', 'true', 'yes', 'on'} else 'legacy'
+            assert page.locator('[data-profile-slot="menu"]').get_attribute('data-avatar-component') == expected_avatar_component
             for with_avatar in (False, True):
                 check_page(page, image, output, mode, with_avatar)
             check_group_publication(page, image, mode)

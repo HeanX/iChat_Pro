@@ -241,6 +241,7 @@ def check_page(page, image, output, mode, with_avatar):
         const response = await fetch('/api/profile/avatar/crop/', {
             method:'POST',
             headers:{'X-CSRFToken':getProfileCsrfToken(), 'X-Profile-Command':ticket,
+                     'X-Profile-Document':profileCommands.proof(),
                      'X-iChat-E2EE-Cap':'v3'},
             body:new URLSearchParams({cropped_data:image})
         });

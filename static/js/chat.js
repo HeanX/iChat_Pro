@@ -2543,7 +2543,7 @@ function handleIncomingMessage(data) {
   } else if (event === 'presence.updated') {
     handlePresenceEvent(data);
   } else if (event === 'profile.updated') {
-    handleProfileUpdatedEvent(data);
+    refreshPeerAvatar(data.data || data);
   } else if (event === 'message.recalled') {
     handleMessageRecalled(data);
   } else if (event === 'message.deleted') {
@@ -3551,6 +3551,28 @@ function handlePresenceEvent(data) {
 }
 
 // T14/T15 Helper: handle profile update from WebSocket
+// Invalidate first. Neither an old event nor a delayed fetch may restore a prior image.
+const peerAvatarReads = new Map();
+async function refreshPeerAvatar(event) {
+  const id = Number(event.user_id);
+  const viewer = myUserId;
+  if (!Number.isSafeInteger(id) || id < 1 || id === viewer) return;
+  const read = {};
+  peerAvatarReads.set(id, read);
+  try {
+    handleProfileUpdatedEvent({user_id: id, avatar_url: ''});
+    const current = await apiFetch('/api/profile/peers/' + id + '/avatar/', {cache: 'no-store'});
+    if (peerAvatarReads.get(id) !== read || myUserId !== viewer ||
+        current.viewer_id !== viewer || current.user_id !== id ||
+        current.avatar_revision < event.avatar_revision) return;
+    handleProfileUpdatedEvent(current);
+  } catch {
+    // No longer authorized, offline, or not a peer. Keep the fallback.
+  } finally {
+    if (peerAvatarReads.get(id) === read) peerAvatarReads.delete(id);
+  }
+}
+
 function handleProfileUpdatedEvent(data) {
   var payload = data.data || data;
   var userId = parseInt(payload.user_id);

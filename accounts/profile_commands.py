@@ -1,6 +1,7 @@
 """Session-scoped profile writes. Actor, profile and command always lock in that order."""
 import hashlib
 import json
+import logging
 import uuid
 from datetime import timedelta
 
@@ -16,6 +17,25 @@ from chat.services.messaging import check_locked_actor
 from .e2ee_access import request_session
 from .e2ee_vault import revocation_scope
 from .models import ProfileCommand as Command, UserProfile
+
+logger = logging.getLogger(__name__)
+
+
+def audit(command, phase):
+    # Correlate attempts without recording tickets, account IDs, or request data.
+    ref = hashlib.sha256(command.pk.bytes).hexdigest()[:16]
+    state = command.state
+    transaction.on_commit(lambda: logger.info('profile.command %s %s %s', ref, phase, state))
+
+
+def snapshot(request):
+    # Form values and their signed base must come from the same database statement.
+    if not hasattr(request, '_write_profile_snapshot'):
+        request._write_profile_snapshot = UserProfile.objects.select_related('user').filter(
+            user_id=request.user.pk,
+        ).first()
+    return request._write_profile_snapshot
+
 
 State = Command.State
 ACTIVE = (State.PENDING, State.PROCESSING)
@@ -65,6 +85,7 @@ def expire(command):
     if command.state in ACTIVE and command.expires_at <= timezone.now():
         command.state = State.EXPIRED
         command.save(update_fields=['state'])
+        audit(command, 'expiry')
 
 
 def describe(command):
@@ -75,12 +96,18 @@ def locked_command(request, ticket):
     user_id, digest, instance, key = unpack(ticket, COMMAND_SALT)
     if user_id != request.user.pk or digest != scope(request):
         raise Rejected('profile_session_changed', 403)
+    proof = request.headers.get('X-Profile-Document', '')
+    owner, session, window, base_profile, base_avatar = unpack(proof, DOCUMENT_SALT)
+    if (user_id, digest, instance) != (owner, session, window):
+        raise Rejected('profile_document_mismatch', 403)
     profile = lock_actor(request)
     command = Command.objects.select_for_update().filter(
         pk=key, user_id=user_id, session_digest=digest, document_id=instance,
     ).first()
     if not command:
         raise Rejected('unknown_profile_command', 404)
+    if (base_profile, base_avatar) != (command.base_profile, command.base_avatar):
+        raise Rejected('profile_document_mismatch', 403)
     return profile, command
 
 
@@ -95,6 +122,7 @@ def control(request):
                 command.save(update_fields=['state'])
             if command.staged_name and command.state not in ACTIVE:
                 transaction.on_commit(lambda: cleanup(command.pk), robust=True)
+            audit(command, action)
             return JsonResponse(describe(command))
     if action not in ('begin', 'pending'):
         raise Rejected('invalid_action', 400)
@@ -121,6 +149,7 @@ def control(request):
             user_id=uid, session_digest=digest, document_id=instance, operation=operation,
             base_profile=profile_version, base_avatar=avatar_version, expires_at=timezone.now() + LIFETIME,
         )
+        audit(command, 'begin')
         ticket = signing.dumps([uid, digest, instance, command.pk.hex], salt=COMMAND_SALT)
         return JsonResponse({**describe(command), 'ticket': ticket}, status=201)
 
@@ -143,14 +172,20 @@ def claim(request, ticket, operations, payload):
             if command.body_digest and command.body_digest != fingerprint:
                 raise Rejected('profile_command_reused')
             expire(command)
+            audit(command, 'replay')
             return JsonResponse(describe(command), status=200 if command.state == State.COMMITTED else 409)
         if command.expires_at <= timezone.now():
             expire(command)
             return JsonResponse(describe(command), status=409)
-        check_base(profile, command)
+        if (profile.profile_revision, profile.avatar_revision) != (command.base_profile, command.base_avatar):
+            command.state = State.FAILED
+            command.save(update_fields=['state'])
+            audit(command, 'conflict')
+            return JsonResponse({'error': 'stale_profile'}, status=409)
         command.body_digest = fingerprint
         command.state = State.PROCESSING
         command.save(update_fields=['body_digest', 'state'])
+        audit(command, 'claim')
 
 
 def finalize(request, ticket, write):
@@ -168,6 +203,7 @@ def finalize(request, ticket, write):
         command.state = State.COMMITTED
         command.staged_name = ''
         command.save(update_fields=['state', 'staged_name'])
+        audit(command, 'commit')
         return result
 
 
@@ -176,6 +212,9 @@ def fail(ticket):
     uid, digest, instance, key = signing.loads(ticket, salt=COMMAND_SALT)
     Command.objects.filter(pk=key, user_id=uid, session_digest=digest, document_id=instance,
                            state=State.PROCESSING).update(state=State.FAILED)
+    command = Command.objects.filter(pk=key).first()
+    if command:
+        audit(command, 'failure')
     return key
 
 
@@ -228,4 +267,5 @@ def cleanup(command_id):
             command.staged_name = ''
             command.save(update_fields=['staged_name'])
         if command.expires_at < timezone.now() - timedelta(days=2):
+            audit(command, 'prune')
             command.delete()

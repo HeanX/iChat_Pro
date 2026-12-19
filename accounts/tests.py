@@ -1094,6 +1094,7 @@ def _profile_ticket(client, operation):
     response = client.post(reverse('profile-command'), {
         'action': 'begin', 'operation': operation, 'document': document,
     })
+    client.defaults['HTTP_X_PROFILE_DOCUMENT'] = document
     return response.json()['ticket']
 
 

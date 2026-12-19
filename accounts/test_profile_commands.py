@@ -50,6 +50,7 @@ class ProfileWriteTests(TestCase):
     def begin(self, operation='profile', document=None):
         result = self.start(operation, document)
         self.assertEqual(result.status_code, 201, result.content)
+        self.client.defaults['HTTP_X_PROFILE_DOCUMENT'] = document or self.document
         return result.json()['ticket']
 
     def state(self, ticket, action='status'):
@@ -180,11 +181,11 @@ class ProfileWriteTests(TestCase):
             ticket = self.begin('avatar')
             failure = patch.object(default_storage, 'save', side_effect=OSError()) if target == 'storage' else (
                 patch('accounts.profile_commands.finalize', side_effect=writes.Rejected('test')))
-            with failure, self.captureOnCommitCallbacks(execute=True) as callbacks:
+            with failure, patch('accounts.views._notify_avatar') as notify, self.captureOnCommitCallbacks(execute=True):
                 response = self.send(ticket, {'cropped_data':picture()}, AVATAR)
             self.assertEqual(response.status_code, 503 if target == 'storage' else 409)
             self.assertEqual(self.state(ticket), 'failed')
-            self.assertFalse(callbacks)
+            notify.assert_not_called()
             self.assertFalse(self.files())
             self.assertFalse(self.alice.profile.avatar)
 
@@ -234,3 +235,45 @@ class ProfileWriteTests(TestCase):
         call_command('cleanup_profile_commands')
         self.assertFalse(self.files())
         self.assertEqual(self.state(ticket), 'expired')
+
+    def test_wrong_document_and_extra_file_replay(self):
+        ticket = self.begin('avatar')
+        proof = self.document
+        self.client.defaults['HTTP_X_PROFILE_DOCUMENT'] = self.client.get(PROFILE).json()['document']
+        self.assertEqual(self.send(ticket, {'cropped_data':picture()}, AVATAR).status_code, 403)
+        self.assertFalse(self.files())
+        self.client.defaults['HTTP_X_PROFILE_DOCUMENT'] = proof
+        self.assertEqual(self.send(ticket, {'cropped_data':picture()}, AVATAR).status_code, 200)
+        result = self.send(ticket, {'cropped_data':picture(), 'extra':io.BytesIO(b'x')}, AVATAR)
+        self.assertEqual(result.status_code, 400)
+        self.assertEqual(len(self.files()), 1)
+
+    def test_stale_base_is_terminal(self):
+        ticket = self.begin()
+        UserProfile.objects.filter(user=self.alice).update(profile_revision=5)
+        self.assertEqual(self.send(ticket, {'bio':'late'}).status_code, 409)
+        self.assertEqual(self.state(ticket), 'failed')
+        self.begin(document=self.client.get(PROFILE).json()['document'])
+
+    @override_settings(CHANNEL_LAYERS={'default':{'BACKEND':'channels.layers.InMemoryChannelLayer'}})
+    def test_broadcast_contains_no_old_url_and_peer_rechecks_privacy(self):
+        from asgiref.sync import async_to_sync
+        from channels.layers import get_channel_layer
+        from .models import UserPrivacySettings
+
+        layer = get_channel_layer()
+        channel = async_to_sync(layer.new_channel)()
+        async_to_sync(layer.group_add)(f'user_{self.bob.pk}', channel)
+        ticket = self.begin('avatar')
+        with self.captureOnCommitCallbacks(execute=True):
+            result = self.send(ticket, {'cropped_data':picture()}, AVATAR)
+            self.assertEqual(result.status_code, 200)
+        event = async_to_sync(layer.receive)(channel)
+        self.assertEqual(event['data'], {'user_id':self.alice.pk, 'avatar_revision':1, 'invalidate_avatar':True})
+        self.client.force_login(self.bob)
+        path = f'/api/profile/peers/{self.alice.pk}/avatar/'
+        self.assertTrue(self.client.get(path).json()['avatar_url'])
+        UserPrivacySettings.objects.filter(user=self.alice).update(profile_photo_visibility='nobody')
+        self.assertFalse(self.client.get(path).json()['avatar_url'])
+        Contact.objects.all().delete()
+        self.assertEqual(self.client.get(path).status_code, 404)

@@ -7,7 +7,7 @@
       const response = await fetch("{% url 'profile-command' %}", {
         method: 'POST', redirect: 'error', cache: 'no-store',
         headers: {'X-CSRFToken': document.querySelector('#profile-edit-form [name=csrfmiddlewaretoken]').value,
-                  'X-iChat-E2EE-Cap': 'v3'},
+                  'X-Profile-Document': proof, 'X-iChat-E2EE-Cap': 'v3'},
         body: new URLSearchParams({action, document: proof, operation, ticket: ticket || ''})
       });
       const reply = await response.json();
@@ -15,6 +15,7 @@
       return reply;
     }
     return {
+      proof: () => proof,
       async begin(operation) {
         if (ticket) {
           const prior = await control('status', operation);

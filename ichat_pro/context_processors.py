@@ -36,11 +36,11 @@ def settings_sidebar(request):
     from django.utils import timezone
 
     from accounts.e2ee_vault import revocation_scope
-    from accounts.profile_commands import document
+    from accounts.profile_commands import document, snapshot
     from chat.models import Conversation, ConversationMember, UserPresence
 
-    user = request.user
-    profile = getattr(user, "profile", None)
+    profile = snapshot(request)
+    user = profile.user if profile else request.user
     display_name = (
         getattr(profile, "nickname", "")
         or user.get_full_name()
@@ -118,6 +118,7 @@ def settings_sidebar(request):
         "settings_display_name": display_name,
         "settings_initials": (display_name[:1] or user.username[:1] or "?").upper(),
         "settings_avatar_url": avatar_url,
+        "settings_profile_snapshot": profile,
         "settings_avatar_revision": profile.avatar_revision if profile else 0,
         "profile_document": document(request, profile) if profile and request.session.session_key else "",
         "settings_avatar_color": avatar_color,

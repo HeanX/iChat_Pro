@@ -1,4 +1,6 @@
 from django.core.management.base import BaseCommand
+from django.db.models import Q
+from datetime import timedelta
 from django.utils import timezone
 
 from accounts.models import ProfileCommand
@@ -9,6 +11,11 @@ class Command(BaseCommand):
     help = 'Expire profile writes, compensate unpublished images and prune terminal receipts.'
 
     def handle(self, **options):
-        ids = ProfileCommand.objects.filter(expires_at__lte=timezone.now()).values_list('id', flat=True)
+        now = timezone.now()
+        ids = ProfileCommand.objects.filter(
+            Q(expires_at__lte=now, state__in=['pending', 'processing']) |
+            Q(expires_at__lt=now - timedelta(days=2)) |
+            (~Q(staged_name='') & ~Q(state__in=['pending', 'processing']))
+        ).values_list('id', flat=True)
         for key in ids.iterator():
             cleanup(key)

@@ -18,12 +18,12 @@
   <form id="profile-edit-form" method="POST" action="{% url 'api-profile-me' %}" enctype="multipart/form-data" class="profile-edit-form" data-ichat-onsubmit="submitProfileEditForm(event)" autocomplete="off">
     {% csrf_token %}
     <input type="hidden" name="_sidebar" value="1">
-    <input type="hidden" name="nickname" value="{{ form.nickname.value|default:request.user.profile.nickname }}">
+    <input type="hidden" name="nickname" value="{{ form.nickname.value|default:settings_profile_snapshot.nickname }}">
 
     <section class="profile-edit-hero">
       <button type="button" data-profile-slot="editor" data-profile-owner="{{ request.user.pk }}" class="profile-edit-avatar" data-ichat-onclick="document.getElementById('profile-avatar-input').click()" title="Change Avatar" data-i18n-title="change_avatar" style="background-color: {% if settings_avatar_url %}transparent{% else %}{{ settings_avatar_color|default:'#5c6bc0' }}{% endif %};">
         {% if settings_avatar_url %}
-        <img data-profile-content src="{{ settings_avatar_url }}" alt="{{ request.user.username }}">
+        <img data-profile-content src="{{ settings_avatar_url }}" alt="{{ settings_profile_snapshot.user.username }}">
         {% else %}
         <span data-profile-content>{{ settings_initials }}</span>
         {% endif %}
@@ -38,26 +38,26 @@
     <section class="profile-edit-card">
       <label class="profile-edit-field">
         <span data-i18n="first_name">First Name</span>
-        <input type="text" name="first_name" value="{{ form.first_name.value|default:request.user.first_name }}" placeholder="First Name" data-i18n-placeholder="first_name" autocomplete="off">
+        <input type="text" name="first_name" value="{{ form.first_name.value|default:settings_profile_snapshot.user.first_name }}" placeholder="First Name" data-i18n-placeholder="first_name" autocomplete="off">
       </label>
       {% if form.first_name.errors %}<p class="profile-edit-error">{{ form.first_name.errors.0 }}</p>{% endif %}
 
       <label class="profile-edit-field">
         <span data-i18n="last_name">Last Name</span>
-        <input type="text" name="last_name" value="{{ form.last_name.value|default:request.user.last_name }}" placeholder="Last Name" data-i18n-placeholder="last_name" autocomplete="off">
+        <input type="text" name="last_name" value="{{ form.last_name.value|default:settings_profile_snapshot.user.last_name }}" placeholder="Last Name" data-i18n-placeholder="last_name" autocomplete="off">
       </label>
       {% if form.last_name.errors %}<p class="profile-edit-error">{{ form.last_name.errors.0 }}</p>{% endif %}
 
       <label class="profile-edit-field profile-edit-field-large">
         <span data-i18n="bio">Bio (optional)</span>
-        <textarea name="bio" rows="2" placeholder="Bio (optional)" data-i18n-placeholder="bio">{{ form.bio.value|default:'' }}</textarea>
+        <textarea name="bio" rows="2" placeholder="Bio (optional)" data-i18n-placeholder="bio">{{ form.bio.value|default:settings_profile_snapshot.bio }}</textarea>
       </label>
       {% if form.bio.errors %}<p class="profile-edit-error">{{ form.bio.errors.0 }}</p>{% endif %}
 
-      <input type="date" id="profile-birthday-input" name="birthday" value="{{ request.user.profile.birthday|date:'Y-m-d' }}" class="profile-edit-date-input">
+      <input type="date" id="profile-birthday-input" name="birthday" value="{{ settings_profile_snapshot.birthday|date:'Y-m-d' }}" class="profile-edit-date-input">
       <button type="button" class="profile-edit-row" data-ichat-onclick="openProfileBirthdayPicker()">
         <i data-lucide="gift" aria-hidden="true"></i>
-        <span id="profile-birthday-label">{% if request.user.profile.birthday %}{{ request.user.profile.birthday|date:'Y-m-d' }}{% else %}<span data-i18n="add_birthday">Add Birthday</span>{% endif %}</span>
+        <span id="profile-birthday-label">{% if settings_profile_snapshot.birthday %}{{ settings_profile_snapshot.birthday|date:'Y-m-d' }}{% else %}<span data-i18n="add_birthday">Add Birthday</span>{% endif %}</span>
       </button>
     </section>
 
@@ -71,7 +71,7 @@
       <label class="profile-edit-field">
         <span data-i18n="username_optional">Username (optional)</span>
         <input type="text" name="username" id="profile-username-input"
-          value="{{ form.username.value|default:request.user.username }}"
+          value="{{ form.username.value|default:settings_profile_snapshot.user.username }}"
           placeholder="Username (optional)"
           data-i18n-placeholder="username_optional"
           pattern="^[a-zA-Z0-9_]{5,}$"
@@ -408,6 +408,7 @@
           'X-CSRFToken': getProfileCsrfToken(),
           'X-iChat-E2EE-Cap': 'v3',
           'X-Profile-Command': ticket,
+          'X-Profile-Document': profileCommands.proof(),
           'X-Requested-With': 'XMLHttpRequest'
         },
         body: fields

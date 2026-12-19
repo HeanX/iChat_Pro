@@ -108,7 +108,7 @@
             const ticket = await profileCommands.begin('standalone');
             const response = await fetch(form.action, {
               method: 'POST', body: fields, redirect: 'error',
-              headers: {'X-Profile-Command': ticket, 'X-iChat-E2EE-Cap': 'v3', 'Accept': 'application/json'}
+              headers: {'X-Profile-Command': ticket, 'X-Profile-Document': profileCommands.proof(), 'X-iChat-E2EE-Cap': 'v3', 'Accept': 'application/json'}
             });
             const data = await response.json();
             if (!response.ok || !data.redirect) {

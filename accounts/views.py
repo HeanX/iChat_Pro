@@ -870,35 +870,51 @@ def _decode_avatar(cropped_data):
 
 
 def _notify_avatar(user_id, version):
-    profile = UserProfile.objects.select_related('user').filter(
-        user_id=user_id, avatar_revision=version,
-    ).first()
+    # The channel carries no historical URL. The receiver reauthorizes before display.
     layer = get_channel_layer()
-    if not profile or not layer:
+    if not layer or not UserProfile.objects.filter(user_id=user_id, avatar_revision=version).exists():
         return
     peers = set(Contact.objects.filter(user_id=user_id).values_list('contact_id', flat=True))
     peers.update(Contact.objects.filter(contact_id=user_id).values_list('user_id', flat=True))
     active = ChatMember.objects.filter(status=ChatMember.Status.ACTIVE)
     conversations = active.filter(user_id=user_id).values('conversation_id')
     peers.update(active.filter(conversation_id__in=conversations).values_list('user_id', flat=True))
-    user = profile.user
     for peer in peers - {user_id}:
-        url = ''
-        if profile.avatar and may_see_avatar(peer, user):
-            url = f'{profile.avatar.url}?t={version}'
         async_to_sync(layer.group_send)(f'user_{peer}', {
             'type': 'profile.updated', 'data': {
-                'user_id': user_id, 'username': user.username,
-                'display_name': profile.nickname or user.get_full_name() or user.username,
-                'avatar_revision': version, 'avatar_url': url,
+                'user_id': user_id, 'avatar_revision': version, 'invalidate_avatar': True,
             },
         })
+
+
+@login_required(login_url='login')
+@require_GET
+@never_cache
+def peer_avatar_view(request, user_id):
+    viewer = request.user.pk
+    contact = Contact.objects.filter(
+        models.Q(user_id=user_id, contact_id=viewer) | models.Q(contact_id=user_id, user_id=viewer),
+    ).exists()
+    if not contact:
+        active = ChatMember.objects.filter(status=ChatMember.Status.ACTIVE)
+        shared = active.filter(user_id=viewer).values('conversation_id')
+        if not active.filter(user_id=user_id, conversation_id__in=shared).exists():
+            raise Http404
+    profile = get_object_or_404(UserProfile.objects.select_related('user'), user_id=user_id, user__is_active=True)
+    user = profile.user
+    url = ''
+    if profile.avatar and may_see_avatar(viewer, user):
+        url = f'{profile.avatar.url}?t={profile.avatar_revision}'
+    return JsonResponse({'viewer_id': viewer, 'user_id': user_id, 'avatar_revision': profile.avatar_revision,
+                         'avatar_url': url, 'display_name': profile.nickname or user.get_full_name() or user.username})
 
 
 @login_required(login_url='login')
 @require_POST
 @never_cache
 def avatar_crop_save_view(request):
+    if request.FILES:
+        return JsonResponse({'error':'invalid_avatar_fields'}, status=400)
     payload = request.POST.dict()
     payload.pop('_profile_command', None)
     payload.pop('csrfmiddlewaretoken', None)
@@ -906,7 +922,7 @@ def avatar_crop_save_view(request):
 
     def prepare(ticket):
         allowed = {'clear'} if clear else {'cropped_data', 'is_circle'}
-        if request.FILES or payload.keys() - allowed:
+        if payload.keys() - allowed:
             raise writes.Rejected('invalid_avatar_fields', 400)
         if not clear:
             writes.stage_image(request, ticket, *_decode_avatar(payload.get('cropped_data', '').strip()))
@@ -993,10 +1009,12 @@ def profile_edit_view(request):
         except (writes.Rejected, IntegrityError, OperationalError) as exc:
             return _command_error(exc)
     else:
-        profile, _ = UserProfile.objects.get_or_create(user=request.user)
-        form = ProfileForm(instance=profile, user=request.user, initial={
-            'first_name': request.user.first_name, 'last_name': request.user.last_name,
-            'username': request.user.username,
+        profile = writes.snapshot(request)
+        if profile is None:
+            return JsonResponse({'error':'missing_profile'}, status=409)
+        form = ProfileForm(instance=profile, user=profile.user, initial={
+            'first_name': profile.user.first_name, 'last_name': profile.user.last_name,
+            'username': profile.user.username,
         })
     template = 'pages/profile_edit_sidebar.html' if is_sidebar else 'pages/profile_edit.html'
     return render(request, template, {'form': form, 'profile': profile})
@@ -1048,8 +1066,10 @@ def _profile_payload(request, profile, user):
 @never_cache
 def profile_me_api_view(request):
     if request.method == 'GET':
-        profile, _ = UserProfile.objects.get_or_create(user=request.user)
-        return JsonResponse(_profile_result(request, request.user, profile))
+        profile = writes.snapshot(request)
+        if profile is None:
+            return JsonResponse({'error':'missing_profile'}, status=409)
+        return JsonResponse(_profile_result(request, profile.user, profile))
     try:
         values = _json_body(request) if request.method == 'PUT' else request.POST.dict()
         if not isinstance(values, dict):

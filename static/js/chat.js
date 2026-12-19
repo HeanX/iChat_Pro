@@ -4586,10 +4586,7 @@ function handleMobileBack() {
     if (el && !el.classList.contains('hidden')) {
       el.classList.add('hidden');
       if (menuIds[i] === 'main-menu-more-submenu') {
-        el.style.left = '';
-        el.style.top = '';
-        const moreBtn = document.getElementById('menu-more-btn');
-        if (moreBtn) moreBtn.classList.remove('is-open');
+        closeMainMenuMoreSubmenu();
       }
       if (menuIds[i] === 'main-menu-dropdown') {
         const db = document.getElementById('drawer-btn');
@@ -8743,6 +8740,10 @@ function setupEventListeners() {
         if (menuMoreBtn) menuMoreBtn.classList.remove("is-open");
       }
     }
+    if (mainSubmenu && !mainSubmenu.classList.contains("hidden")
+        && (!mainDropdown || mainDropdown.classList.contains("hidden"))) {
+      closeMainMenuMoreSubmenu();
+    }
     // 3. Settings home more menu
     const settingsMoreDropdown = document.getElementById("settings-home-more-dropdown");
     const settingsMoreBtn = document.getElementById("settings-home-more-btn");
@@ -8797,6 +8798,7 @@ function setupEventListeners() {
         mainDropdown.classList.add("hidden");
         if (mainBtn) mainBtn.classList.remove("bg-bgSearch", "text-textMain");
       }
+      closeMainMenuMoreSubmenu();
       const settingsMoreDropdown = document.getElementById("settings-home-more-dropdown");
       const settingsMoreBtn = document.getElementById("settings-home-more-btn");
       if (settingsMoreDropdown && !settingsMoreDropdown.classList.contains("hidden")) {
@@ -10806,6 +10808,17 @@ window.toggleSettingsHomeMoreMenu = function(e, forceClose) {
   }
 };
 
+function closeMainMenuMoreSubmenu() {
+  const submenu = document.getElementById("main-menu-more-submenu");
+  if (submenu) {
+    submenu.classList.add("hidden");
+    submenu.style.left = "";
+    submenu.style.top = "";
+  }
+  const moreBtn = document.getElementById("menu-more-btn");
+  if (moreBtn) moreBtn.classList.remove("is-open");
+}
+
 window.toggleMainMenu = function(e) {
   if (e) e.stopPropagation();
   const dropdown = document.getElementById("main-menu-dropdown");
@@ -10823,14 +10836,7 @@ window.toggleMainMenu = function(e) {
     dropdown.classList.add("hidden");
     btn.classList.remove("active");
     // Also close submenu if open
-    const submenu = document.getElementById("main-menu-more-submenu");
-    if (submenu) {
-      submenu.classList.add("hidden");
-      submenu.style.left = "";
-      submenu.style.top = "";
-    }
-    const moreBtn = document.getElementById("menu-more-btn");
-    if (moreBtn) moreBtn.classList.remove("is-open");
+    closeMainMenuMoreSubmenu();
   }
 };
 
@@ -11285,6 +11291,7 @@ window.showLogoutConfirmModal = function(e) {
   const mainBtn = document.getElementById("drawer-btn");
   if (mainDropdown) mainDropdown.classList.add("hidden");
   if (mainBtn) mainBtn.classList.remove("active");
+  closeMainMenuMoreSubmenu();
   
   const modal = document.getElementById("logout-confirm-modal");
   if (modal) {
@@ -11307,6 +11314,7 @@ window.triggerMyProfileFromInfo = function(e) {
   const mainBtn = document.getElementById("drawer-btn");
   if (mainDropdown) mainDropdown.classList.add("hidden");
   if (mainBtn) mainBtn.classList.remove("active");
+  closeMainMenuMoreSubmenu();
   
   navigateSidebar('settings-home');
 };
@@ -11317,6 +11325,7 @@ window.showAboutInfo = function(e) {
   const mainBtn = document.getElementById("drawer-btn");
   if (mainDropdown) mainDropdown.classList.add("hidden");
   if (mainBtn) mainBtn.classList.remove("active");
+  closeMainMenuMoreSubmenu();
   
   const msg = currentLanguage === 'zh' 
     ? "关于 iChat Pro：端到端安全加密聊天客户端 v1.0.0" 
@@ -11330,6 +11339,7 @@ window.showHelpFeedback = function(e) {
   const mainBtn = document.getElementById("drawer-btn");
   if (mainDropdown) mainDropdown.classList.add("hidden");
   if (mainBtn) mainBtn.classList.remove("active");
+  closeMainMenuMoreSubmenu();
   
   const msg = currentLanguage === 'zh' 
     ? "关于 iChat Pro 帮助：当前暂无可用的在线文档" 
@@ -11343,6 +11353,7 @@ window.checkForUpdates = function(e) {
   const mainBtn = document.getElementById("drawer-btn");
   if (mainDropdown) mainDropdown.classList.add("hidden");
   if (mainBtn) mainBtn.classList.remove("active");
+  closeMainMenuMoreSubmenu();
   
   const msg = _t4("Already the latest version", "当前已是最新版本", "目前已是最新版本", "既に最新バージョンです");
   window.showToast(msg);

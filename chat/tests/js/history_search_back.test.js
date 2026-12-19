@@ -141,6 +141,12 @@ test('handleMobileBack resets the re-parented main menu more submenu', () => {
       querySelector: () => null,
       querySelectorAll: () => [],
     },
+    closeMainMenuMoreSubmenu: () => {
+      more.classList.add('hidden');
+      more.style.left = '';
+      more.style.top = '';
+      moreButton.classList.remove('is-open');
+    },
     isStandaloneMobilePanel: () => false,
     backToSidebar: () => { throw Error('chat navigation should not run'); },
   });

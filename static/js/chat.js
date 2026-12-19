@@ -379,6 +379,8 @@ let replyToMessage = null;          // { id, sender_name, text_preview } for rep
 let typingUsers = {};              // Map: conversationId → { userId, timeoutId }
 let connectionStatus = 'connecting'; // 'connected' | 'connecting' | 'disconnected'
 const AUTO_IMAGE_PREVIEW_LIMIT_BYTES = 10 * 1024 * 1024;
+const FILE_PREVIEW_CACHE_MAX_BYTES = 32 * 1024 * 1024;
+const FILE_PREVIEW_CACHE_MAX_ENTRIES = 16;
 const filePreviewCache = new Map();
 let activeImageViewer = null;
 
@@ -2500,9 +2502,9 @@ function handleIncomingMessage(data) {
   if (event === 'connection.pong' || event === 'connection.ready') {
     window.peerAvatars?.checkpoint(data.data?.avatar_epoch);
     const groupEpoch = data.data?.group_image_epoch;
-    if (clearGroupImageReferences.epoch && clearGroupImageReferences.epoch !== groupEpoch)
+    if (typeof clearGroupImageReferences === 'function' && clearGroupImageReferences.epoch && clearGroupImageReferences.epoch !== groupEpoch)
       clearGroupImageReferences();
-    clearGroupImageReferences.epoch = groupEpoch;
+    if (typeof clearGroupImageReferences === 'function') clearGroupImageReferences.epoch = groupEpoch;
     if (event === 'connection.pong') return;
   }
   if (event === 'connection.ready') {
@@ -3632,6 +3634,10 @@ async function selectChat(chatId) {
   const conversationId = Number(chatId);
   const conv = conversationsById[conversationId];
   if (!conv) return;
+  if (activeChatId !== conversationId) {
+    filePreviewCache.clear();
+    if (activeImageViewer) closeImagePreviewViewer();
+  }
   saveActiveConversationDraftFromInput();
   closeChatSearch();
   activeSpecialChatId = null;
@@ -3640,6 +3646,7 @@ async function selectChat(chatId) {
     window.MessageActions?.cancelReply?.();
   }
   activeChatId = conversationId;
+  window.iChatFileTransfer?.syncUploadProgress?.(conversationId);
   const selectionVersion = ++chatSelectionVersion;
   // Never leave the previous conversation's text editable during key loading.
   const composer = document.getElementById('chat-input-textarea');
@@ -4432,6 +4439,8 @@ function clearMobileChatHashWithoutPush() {
 }
 
 function backToSidebar() {
+  filePreviewCache.clear();
+  if (activeImageViewer) closeImagePreviewViewer();
   const layout = document.querySelector('.chat-layout');
   if (layout) layout.classList.remove('chat-window-active');
   clearMobileChatHashWithoutPush();
@@ -4449,7 +4458,7 @@ function backToSidebar() {
   syncMobileDockState();
 }
 
-function handleMobileNavigation() {
+function handleMobileNavigation(restoreWideSelection = false) {
   if (window.innerWidth >= 768) return;
   const layout = document.querySelector('.chat-layout');
   const chatWin = document.getElementById("chat-window-container");
@@ -4469,6 +4478,15 @@ function handleMobileNavigation() {
     return;
   }
 
+  if (restoreWideSelection) {
+    const shownChat = activeChatId && activeChatEl && !activeChatEl.classList.contains('hidden');
+    const shownAi = activeSpecialChatId && aiWinEl && !aiWinEl.classList.contains('hidden');
+    const selectionHash = shownChat ? '#chat-open' : shownAi ? '#ai-assistant-open' : null;
+    if (selectionHash && window.location.hash !== selectionHash) {
+      window.location.hash = selectionHash;
+    }
+  }
+
   const hash = window.location.hash;
   const isChatHash = hash === '#chat-open' || hash === '#ai-assistant-open';
   const hasVisibleDetail =
@@ -4483,6 +4501,10 @@ function handleMobileNavigation() {
       chatWin.classList.add('w-full');
     }
   } else {
+    if (layout?.classList.contains('chat-window-active')) {
+      filePreviewCache.clear();
+      if (activeImageViewer) closeImagePreviewViewer();
+    }
     if (layout) layout.classList.remove('chat-window-active');
     if (chatWin) chatWin.classList.add("hidden");
     if (sidebar) {
@@ -4515,6 +4537,7 @@ function handleMobileBack() {
     else imgViewer.classList.add('hidden');
     return 'handled';
   }
+  if (window.iChatFileTransfer?.dismissImageUpload?.()) return 'handled';
 
   // 3. Context menu (conversation or message long-press menu)
   if (window.ContextMenu && typeof window.ContextMenu.isVisible === 'function' && window.ContextMenu.isVisible()) {
@@ -4652,9 +4675,76 @@ function handleMobileBack() {
   return 'unhandled';
 }
 
+// A phone can cross the desktop breakpoint on rotation. Keep the last
+// message visible only if the reader was following the end of the chat.
+function followAndroidTimeline(timeline, currentSelection = () => 0) {
+  if (!timeline) return;
+  const composer = timeline.parentElement?.querySelector('.chat-footer');
+  let following = true;
+  let height = timeline.clientHeight;
+  let width = timeline.clientWidth;
+  let historyPosition = timeline.scrollTop;
+  let historyClamped = false;
+  let selection = currentSelection();
+  const resetForSelection = () => {
+    const next = currentSelection();
+    if (selection === next) return;
+    selection = next;
+    historyClamped = false;
+    historyPosition = timeline.scrollTop;
+    following = true;
+  };
+  const maxScroll = () => Math.max(0, timeline.scrollHeight - timeline.clientHeight);
+  const remember = () => {
+    resetForSelection();
+    if (!timeline.clientHeight || timeline.clientHeight !== height || timeline.clientWidth !== width) return;
+    const end = maxScroll();
+    if (historyClamped && end < historyPosition && timeline.scrollTop === end) return;
+    historyClamped = false;
+    historyPosition = timeline.scrollTop;
+    following = end - historyPosition <= 4;
+  };
+  remember();
+  timeline.addEventListener('scroll', remember, { passive: true });
+  const followEnd = () => {
+    resetForSelection();
+    if (following && timeline.clientHeight) timeline.scrollTop = timeline.scrollHeight;
+  };
+  timeline.addEventListener('load', event => {
+    if (event.target.matches?.('.file-image-preview-img, .file-bubble-preview img')) followEnd();
+  }, true);
+  if (window.ResizeObserver) {
+    const observer = new window.ResizeObserver(() => {
+      resetForSelection();
+      if (composer) {
+        const composerHeight = Math.ceil(composer.getBoundingClientRect().height);
+        timeline.style.setProperty('--chat-composer-height', composerHeight + 'px');
+      }
+      height = timeline.clientHeight;
+      width = timeline.clientWidth;
+      if (!height) return;
+      if (following) {
+        followEnd();
+      } else if (historyClamped || historyPosition > maxScroll()) {
+        // A larger viewport can temporarily make the saved offset unreachable.
+        timeline.scrollTop = Math.min(historyPosition, maxScroll());
+        historyClamped = historyPosition > maxScroll();
+      } else {
+        historyPosition = timeline.scrollTop;
+      }
+    });
+    observer.observe(timeline);
+    if (composer) observer.observe(composer, { box: 'border-box' });
+  }
+  return followEnd;
+}
+
 function setupMobileViewportHandler() {
   if (window._ichatMobileViewportBound) return;
   window._ichatMobileViewportBound = true;
+  const followEnd = window.iChatAndroid
+    ? followAndroidTimeline(document.getElementById('message-history-container'), () => chatSelectionVersion)
+    : scrollToBottom;
 
   let baselineHeight = window.innerHeight;
   const updateViewportMetrics = function() {
@@ -4694,7 +4784,7 @@ function setupMobileViewportHandler() {
       if (layout && layout.classList.contains('chat-window-active')) {
         setTimeout(function() {
           if (!document.getElementById('active-chat-window')?.classList.contains('hidden')) {
-            scrollToBottom();
+            followEnd?.();
           } else if (!document.getElementById('ai-assistant-window')?.classList.contains('hidden')) {
             scrollAiToBottom();
           }
@@ -7484,31 +7574,58 @@ function getMessageGroupMetaNew(msgs, index, conv) {
   };
 }
 
+function loadFileImagePreview(cacheKey, fileId, convType, algorithm) {
+  const cached = filePreviewCache.get(cacheKey);
+  if (cached) {
+    filePreviewCache.delete(cacheKey);
+    filePreviewCache.set(cacheKey, cached);
+    return cached.promise;
+  }
+  const entry = { bytes: null };
+  entry.promise = window.iChatFileTransfer.fetchAndDecryptFile(Number(fileId), convType, algorithm).then(result => {
+    if (!result?.blob?.type.startsWith('image/')) throw new Error('not_image');
+    if (filePreviewCache.get(cacheKey) === entry) {
+      entry.bytes = result.blob.size;
+      const loaded = [...filePreviewCache].filter(([, item]) => item.bytes !== null);
+      let bytes = loaded.reduce((sum, [, item]) => sum + item.bytes, 0);
+      while (loaded.length > FILE_PREVIEW_CACHE_MAX_ENTRIES || bytes > FILE_PREVIEW_CACHE_MAX_BYTES) {
+        const [oldKey, oldEntry] = loaded.shift();
+        filePreviewCache.delete(oldKey);
+        bytes -= oldEntry.bytes;
+      }
+    }
+    return result;
+  }).catch(error => {
+    if (filePreviewCache.get(cacheKey) === entry) filePreviewCache.delete(cacheKey);
+    throw error;
+  });
+  filePreviewCache.set(cacheKey, entry);
+  return entry.promise;
+}
+
 function applyImagePreviewToBubble(div, fileId, convType) {
   var frame = div.querySelector('.file-image-frame');
   if (!frame || !fileId) return;
   var msgId = div.querySelector('.message-bubble-custom') && div.querySelector('.message-bubble-custom').getAttribute('data-message-id');
   var msg = findLoadedMessageById(msgId);
 
-  function renderLoaded(item) {
-    var payload = typeof item === 'string' ? { url: item } : item;
+  function renderLoaded({ blob }) {
+    if (!frame.isConnected) return;
     frame.classList.remove('is-loading', 'is-error');
     frame.classList.add('is-loaded');
-    frame.innerHTML = '<img class="file-image-preview-img" src="' + escapeHtml(payload.url) + '" alt="">';
-    frame.onclick = function (event) {
-      event.preventDefault();
-      event.stopPropagation();
-      openImagePreviewViewer({
-        fileId: fileId,
-        url: payload.url,
-        blob: payload.blob || null,
-        metadata: payload.metadata || {},
-        message: msg || null,
-      });
-    };
+    const img = document.createElement('img');
+    img.className = 'file-image-preview-img';
+    img.alt = '';
+    const url = URL.createObjectURL(blob);
+    const release = () => URL.revokeObjectURL(url);
+    img.addEventListener('load', release, { once: true });
+    img.addEventListener('error', release, { once: true });
+    frame.replaceChildren(img);
+    img.src = url;
   }
 
   function renderError(message) {
+    frame.onclick = null;
     frame.classList.remove('is-loading');
     frame.classList.add('is-error');
     frame.innerHTML =
@@ -7521,7 +7638,6 @@ function applyImagePreviewToBubble(div, fileId, convType) {
       retry.addEventListener('click', function (event) {
         event.preventDefault();
         event.stopPropagation();
-        filePreviewCache.delete(cacheKey);
         applyImagePreviewToBubble(div, fileId, convType);
       });
     }
@@ -7530,20 +7646,6 @@ function applyImagePreviewToBubble(div, fileId, convType) {
 
   var expectedAlgorithm = div.dataset?.fileKeyAlgorithm;
   var cacheKey = expectedAlgorithm ? String(fileId) + ':' + expectedAlgorithm : String(fileId);
-  var cached = filePreviewCache.get(cacheKey);
-  if (cached && cached.status === 'loaded') {
-    renderLoaded(cached);
-    return;
-  }
-  if (cached && cached.status === 'pending') {
-    cached.promise.then(function (result) {
-      renderLoaded(result);
-    }).catch(function () {
-      renderError('Retry');
-    });
-    return;
-  }
-
   frame.classList.add('is-loading');
   frame.innerHTML =
     '<div class="file-image-loading">' +
@@ -7556,23 +7658,22 @@ function applyImagePreviewToBubble(div, fileId, convType) {
     return;
   }
 
-  var promise = window.iChatFileTransfer.fetchAndDecryptFile(parseInt(fileId), convType, expectedAlgorithm).then(function (result) {
-    if (!result || !result.blob || result.blob.type.indexOf('image/') !== 0) {
-      throw new Error('not_image');
+  frame.onclick = async function (event) {
+    if (!frame.classList.contains('is-loaded')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    try {
+      const { blob, metadata } = await loadFileImagePreview(cacheKey, fileId, convType, expectedAlgorithm);
+      if (frame.isConnected && !frame.closest('#chat-window-container.hidden, #active-chat-window.hidden')) {
+        openImagePreviewViewer({ fileId, blob, metadata, message: msg });
+      }
+    } catch (error) {
+      if (frame.isConnected) renderError('Retry');
     }
-    var url = URL.createObjectURL(result.blob);
-    var payload = { status: 'loaded', url: url, blob: result.blob, metadata: result.metadata || {} };
-    filePreviewCache.set(cacheKey, payload);
-    return payload;
-  });
-
-  filePreviewCache.set(cacheKey, { status: 'pending', promise: promise });
-  promise.then(function (result) {
-    renderLoaded(result);
-  }).catch(function (err) {
-    console.error('Image preview failed:', err);
-    filePreviewCache.delete(cacheKey);
-    renderError('Retry');
+  };
+  loadFileImagePreview(cacheKey, fileId, convType, expectedAlgorithm).then(renderLoaded).catch(error => {
+    console.error('Image preview failed:', error);
+    if (frame.isConnected) renderError('Retry');
   });
 }
 
@@ -7741,9 +7842,11 @@ function openImagePreviewViewer(payload) {
   var image = viewer.querySelector('.image-preview-full');
   var zoomPanel = viewer.querySelector('.image-preview-zoom-panel');
   var zoomRange = viewer.querySelector('[data-image-viewer-zoom-range]');
+  if (activeImageViewer?.url) URL.revokeObjectURL(activeImageViewer.url);
+  const url = URL.createObjectURL(payload.blob);
   activeImageViewer = {
     fileId: payload.fileId,
-    url: payload.url,
+    url,
     blob: payload.blob,
     metadata: payload.metadata || {},
     message: payload.message || null,
@@ -7753,7 +7856,7 @@ function openImagePreviewViewer(payload) {
     offsetY: 0,
     isPanning: false,
   };
-  image.src = payload.url;
+  image.src = url;
   if (zoomPanel) zoomPanel.classList.add('hidden');
   if (zoomRange) zoomRange.value = '1';
   viewer.classList.remove('hidden');
@@ -7769,7 +7872,9 @@ function closeImagePreviewViewer() {
   if (viewer) {
     viewer.classList.add('hidden');
     viewer.classList.remove('is-panning');
+    viewer.querySelector('.image-preview-full')?.removeAttribute('src');
   }
+  if (activeImageViewer?.url) URL.revokeObjectURL(activeImageViewer.url);
   document.body.classList.remove('image-preview-open');
   activeImageViewer = null;
 }
@@ -7800,11 +7905,16 @@ function saveOrDownloadBlob(blob, filename, url, metadata) {
       });
   }
   var a = document.createElement('a');
-  a.href = url;
+  var temporaryUrl = url ? null : URL.createObjectURL(blob);
+  a.href = url || temporaryUrl;
   a.download = filename;
   document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
+  try {
+    a.click();
+  } finally {
+    document.body.removeChild(a);
+    if (temporaryUrl) setTimeout(() => URL.revokeObjectURL(temporaryUrl), 1000);
+  }
   return Promise.resolve({ status: 'unsupported' });
 }
 
@@ -7895,18 +8005,21 @@ function runFileDownload(btn, container, conv, fileId) {
   lucide.createIcons();
   return window.iChatFileTransfer.fetchAndDecryptFile(parseInt(fid, 10), convType, container?.dataset?.fileKeyAlgorithm).then(function (result) {
     if (!result || !result.blob) throw new Error('empty download');
-    var url = URL.createObjectURL(result.blob);
     var previewEl = container && container.querySelector('.file-bubble-preview');
     if (previewEl && result.blob.type.indexOf('image/') === 0) {
       var img = document.createElement('img');
-      img.src = url;
+      var imageUrl = URL.createObjectURL(result.blob);
+      img.addEventListener('load', () => URL.revokeObjectURL(imageUrl), { once: true });
+      img.addEventListener('error', () => URL.revokeObjectURL(imageUrl), { once: true });
+      img.src = imageUrl;
+      previewEl.innerHTML = '';
       previewEl.appendChild(img);
       previewEl.classList.remove('hidden');
     }
     return saveOrDownloadBlob(
       result.blob,
       (result.metadata && result.metadata.original_name) || 'file',
-      url,
+      null,
       { fileId: parseInt(fid, 10) }
     ).then(function (save) {
       applySaveResultToDownloadButton(btn, save);
@@ -7916,6 +8029,13 @@ function runFileDownload(btn, container, conv, fileId) {
     btn.classList.remove('downloading');
     btn.innerHTML = '<i data-lucide="alert-circle" class="w-4 h-4"></i> Failed';
     lucide.createIcons();
+    const status = err?.status ?? err?.details?.status;
+    if (status === 401 || status === 403 || status === 404 || status === 410) {
+      btn.textContent = '附件不可用';
+      window.showToast?.(status === 401 ? '登录状态已失效，请重新登录。'
+        : status === 403 ? '当前无权下载此附件。' : '此附件已不可用。');
+      return null;
+    }
     if (err?.code === 'download_resume_failed') {
       btn.textContent = '继续下载';
       window.showToast?.('下载中断，点击继续下载可复用已验证的分块。');
@@ -7936,7 +8056,7 @@ function downloadActiveImageViewer() {
   return saveOrDownloadBlob(
     activeImageViewer.blob,
     imageViewerFilename(),
-    activeImageViewer.url,
+    null,
     { fileId: activeImageViewer.fileId }
   );
 }
@@ -8812,8 +8932,12 @@ function setupEventListeners() {
   }
 
   // Window resize to restore desktop sidebar layout
+  let wasWide = window.innerWidth >= 768;
   window.addEventListener("resize", () => {
-    if (window.innerWidth >= 768) {
+    const wide = window.innerWidth >= 768;
+    const returningToPortrait = wasWide && !wide;
+    wasWide = wide;
+    if (wide) {
       const standalone = isStandaloneMobilePanel();
       const layout = document.querySelector(".chat-layout");
       if (layout && !standalone) layout.classList.remove("chat-window-active");
@@ -8844,11 +8968,11 @@ function setupEventListeners() {
       }
       syncMobileDockState();
     } else {
-      handleMobileNavigation();
+      handleMobileNavigation(returningToPortrait && Boolean(window.iChatAndroid));
     }
   });
 
-  window.addEventListener("hashchange", handleMobileNavigation);
+  window.addEventListener("hashchange", () => handleMobileNavigation());
   setupMobileViewportHandler();
   syncMobileDockState();
   syncMobileDockUnread();

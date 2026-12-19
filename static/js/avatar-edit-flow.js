@@ -28,34 +28,113 @@
     edit.generation === profileGeneration && !!login && document.cookie.split(';').some(s => s.trim() === login);
   const editorPath = '/profile/avatar/edit/';
 
-  // A POST body is never display authority. Closing and normal completion
-  // share one read, including the race where cancellation loses to commit.
-  function readCommitted(edit, ticket) {
-    if (!edit) edit = {generation:profileGeneration, recovery:true};
-    if (!edit.read) edit.read = (async () => {
-      const response = await fetch('/api/profile/me/', {
-        cache:'no-store', redirect:'error', signal:AbortSignal.timeout(30000),
-        headers:{'X-Avatar-Receipt':ticket, 'X-Profile-Document':profileCommands.proof(),
-          'X-iChat-E2EE-Cap':'v3'}
-      });
-      if (!response.ok) throw Error();
-      const data = await response.json();
-      if ((edit.recovery ? !!active : active !== edit) || leaving || !document.cookie.split(';').some(s => s.trim() === login) ||
-          !data.document || data.operation !== 'avatar' || data.state !== 'committed' ||
-          !syncProfileUi(data.profile, edit.generation)) throw Error();
+  const sameLogin = () => !leaving && !!login && isProfileOwnerCurrent() &&
+    document.cookie.split(';').some(s => s.trim() === login);
+  let legacyPending = false;
+  let legacyReading = false;
+  let storageChecked = false;
+  let legacyRetry = false;
+
+  // Both receipts and old invalidations enter through this single receiver.
+  // A revision already printed on the first frame needs no DOM writes.
+  async function readProfile(edit, ticket) {
+    const generation = profileGeneration;
+    const proof = profileCommands.proof();
+    const response = await fetch('/api/profile/me/', {
+      cache:'no-store', redirect:'error', signal:AbortSignal.timeout(30000),
+      headers:{...(ticket ? {'X-Avatar-Receipt':ticket} : {}),
+        'X-Profile-Document':proof, 'X-iChat-E2EE-Cap':'v3'}
+    });
+    if (!response.ok) throw Error();
+    const data = await response.json();
+    const profile = data?.profile;
+    if (!sameLogin() || generation !== profileGeneration || proof !== profileCommands.proof() ||
+        typeof data?.document !== 'string' || !data.document || String(profile?.user_id) !== profileOwner ||
+        !Number.isSafeInteger(profile.profile_revision) || !Number.isSafeInteger(profile.avatar_revision) ||
+        profile.profile_revision < confirmedProfileRevision || profile.avatar_revision < confirmedAvatarRevision)
+      throw Error();
+    if (ticket) {
+      if ((edit.recovery ? !!active : active !== edit) || edit.generation !== generation ||
+          !profileCommands.matchesAvatar(ticket, data)) throw Error();
+    } else if (gate || active || profileSaving || unresolved) {
+      legacyPending = true;
+      return;
+    }
+    if (profile.profile_revision !== confirmedProfileRevision || profile.avatar_revision !== confirmedAvatarRevision) {
+      // Do not rebase a local draft across an overlapping remote edit.
+      const form = document.getElementById('profile-edit-form');
+      for (const key of ['first_name','last_name','username','bio','birthday']) {
+        const input = form.elements.namedItem(key);
+        const next = profile[key].replace(/\r\n/g, '\n');
+        if (input && input.value !== input.defaultValue && next !== input.defaultValue && next !== input.value)
+          throw Error('profile_conflict');
+      }
+      if (!syncProfileUi(profile, generation)) throw Error();
+      confirmedProfileRevision = profile.profile_revision;
+      confirmedAvatarRevision = profile.avatar_revision;
+    }
+    if (ticket) {
       profileCommands.complete(data.document);
       edit.done = true;
-    })().catch(error => {
-      edit.read = null;
-      throw error;
-    });
+    } else {
+      profileCommands.refresh(data.document);
+    }
+  }
+
+  function readCommitted(edit, ticket) {
+    if (!edit) edit = {generation:profileGeneration, recovery:true};
+    // Claim before issuing a GET. Closing joins the in-flight read. A failed
+    // read can be retried but never unlocks another upload of this image.
+    if (!edit.read) edit.read = Promise.resolve().then(() => readProfile(edit, ticket))
+      .catch(error => {
+        edit.read = null;
+        throw error;
+      });
     return edit.read;
   }
+
+  async function drainLegacy() {
+    if (!legacyPending || legacyReading || active || profileSaving || unresolved || gate || !sameLogin()) return;
+    legacyReading = true;
+    legacyPending = false;
+    legacyRetry = false;
+    try {
+      await readProfile(null, null);
+    } catch {
+      legacyRetry = true;
+      if (!gate && sameLogin()) profileToast('无法刷新个人资料，请核对网络或重新加载');
+    } finally {
+      legacyReading = false;
+      if (legacyPending) drainLegacy();
+    }
+  }
+
+  function collectLegacy() {
+    try {
+      sessionStorage.removeItem('ae_pending_image');
+      if (sessionStorage.getItem('ae_updated_avatar') !== null) {
+        sessionStorage.removeItem('ae_updated_avatar');
+        legacyPending = true;
+      }
+    } catch {
+      // No usable storage: never trust a value and never loop on pageshow.
+      if (!storageChecked) legacyPending = true;
+    }
+    storageChecked = true;
+    drainLegacy();
+  }
+  window.addEventListener('online', () => {
+    if (legacyRetry) legacyPending = true;
+    drainLegacy();
+  });
+  window.addEventListener('ichat:profile-idle', drainLegacy);
+  window.addEventListener('ichat:profile-restored', collectLegacy);
 
   function release(edit) {
     if (active !== edit) return;
     active = null;
     profileSaving = false;
+    drainLegacy();
   }
 
   function finish(edit, message = '', popped = false, departing = false) {
@@ -277,7 +356,7 @@
     suspended = edit?.settled;
   });
   window.addEventListener('pageshow', event => {
-    if (!event.persisted) return;
+    if (!event.persisted) return collectLegacy();
     freeze();
     if (history.state?.avatarEdit) history.replaceState(returnState, '', returnUrl);
     restore();

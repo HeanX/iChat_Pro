@@ -101,27 +101,8 @@
 
 {% include 'components/profile_command.html' %}
 {% include 'pages/avatar_editor.html' %}
-<script src="{% static 'js/avatar-edit-flow.js' %}?v=r1f1" nonce="{{ request.csp_nonce }}"></script>
+<script src="{% static 'js/avatar-edit-flow.js' %}?v=r1b1" nonce="{{ request.csp_nonce }}"></script>
 <script nonce="{{ request.csp_nonce }}">
-  // Legacy crop results are only an invalidation signal. Never render a stored URL.
-  window.addEventListener('pageshow', async function checkAvatarEditorReturn() {
-    try {
-      sessionStorage.removeItem('ae_pending_image');
-      if (!sessionStorage.getItem('ae_updated_avatar')) return;
-      sessionStorage.removeItem('ae_updated_avatar');
-      const form = document.getElementById('profile-edit-form');
-      const generation = ++profileGeneration;
-      const response = await fetch(form.action, { cache: 'no-store' });
-      if (!response.ok) throw new Error('profile refresh');
-      const { profile } = await response.json();
-      if (!syncProfileUi(profile, generation)) return;
-      navigateSidebar('settings-profile');
-      profileToast('头像已更新');
-    } catch {
-      profileToast('无法刷新个人资料，请重新加载');
-    }
-  });
-
   window.addEventListener('pagehide', () => { profileGeneration++; });
 
   function validateUsername() {
@@ -249,6 +230,8 @@
   ];
   const profileOwner = '{{ request.user.pk|escapejs }}';
   const profileWriteStats = { rejected: 0, errors: 0 };
+  let confirmedProfileRevision = Number('{{ settings_profile_snapshot.profile_revision|default:0 }}');
+  let confirmedAvatarRevision = Number('{{ settings_avatar_revision|default:0 }}');
   let profileGeneration = 0;
   let profileSaving = false;
 
@@ -365,6 +348,7 @@
       await saveCurrentProfile(form, operation);
     } finally {
       profileSaving = false;
+      window.dispatchEvent(new Event('ichat:profile-idle'));
     }
   }
 
@@ -414,6 +398,8 @@
     if (!data.document || !syncProfileUi(data.profile, generation, fields)) {
       throw new Error('资料已变化，已保留输入，请重新加载确认');
     }
+    confirmedProfileRevision = data.profile.profile_revision;
+    confirmedAvatarRevision = data.profile.avatar_revision;
     profileCommands.complete(data.document);
   }
 

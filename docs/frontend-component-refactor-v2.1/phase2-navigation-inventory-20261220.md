@@ -14,8 +14,8 @@
 
 ## 当前已确认的问题
 
-1. `handleMobileBack()` 将聊天搜索和 AI 搜索作为独立层处理，但没有先检查 `HistorySearch.isOpen()`。历史搜索真实弹层可能继续打开，返回会落到后续菜单或聊天窗口分支。
-2. `HistorySearch` 自己有 `close()` 和取消运行逻辑，却没有向统一返回协调器注册可消费层，打开、关闭、失败和结果跳转的焦点恢复需要单独记录。
+1. 已修复 `handleMobileBack()` 未优先检查 `HistorySearch.isOpen()` 的问题。历史搜索现在在通用菜单和聊天窗口之前消费一次返回，保持哈希不变并调用搜索模块的取消/关闭逻辑。
+2. `HistorySearch` 自己有 `close()` 和取消运行逻辑，已由返回协调器读取其公开状态。打开、关闭、失败和结果跳转的焦点恢复仍需要单独记录。
 3. `syncMobileDockState()` 每次导航、尺寸变化和主题恢复都会调用 `refreshGeometry()`。当前没有独立的根挂载计数器，重复初始化是否会堆积观察器需用运行时证据确认。
 4. `liquid-glass.js` 的 `selectIndex()` 和 `finishPointer()` 都能调用 `navigateSidebar()`。现有测试覆盖拖动态和重复抬手，仍需补充导航调用计数与隐藏状态下的真实触控路径。
 5. `navigateSidebar()` 直接清除聊天 hash 并切换多个容器。它是业务导航函数，不应被新的组件重复包装成第二个路由源。

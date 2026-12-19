@@ -1,0 +1,56 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { test } = require('node:test');
+
+const chat = fs.readFileSync(path.join(__dirname, '../../../static/js/chat.js'), 'utf8');
+const match = chat.match(/function handleMobileBack\(\) \{[\s\S]*?\r?\n\}\r?\n\r?\n\/\/ A phone/);
+assert.ok(match, 'handleMobileBack source exists');
+
+function element(id, options = {}) {
+  return {
+    id,
+    open: Boolean(options.open),
+    offsetWidth: options.offsetWidth || 0,
+    classList: {
+      contains: name => name === 'hidden',
+      add() {},
+      remove() {},
+    },
+    querySelector: () => null,
+  };
+}
+
+test('handleMobileBack closes dynamic history search before chat navigation', () => {
+  let open = true;
+  let closed = 0;
+  const nodes = new Map([
+    ['key-vault-dialog', element('key-vault-dialog')],
+    ['image-preview-viewer', element('image-preview-viewer')],
+    ['context-menu', element('context-menu')],
+    ['chat-window-container', element('chat-window-container')],
+  ]);
+  const context = vm.createContext({
+    window: {
+      innerWidth: 390,
+      location: { hash: '#chat-open' },
+      HistorySearch: { isOpen: () => open, close: () => { open = false; closed++; } },
+      closeActiveAvatarEditor: () => false,
+      iChatFileTransfer: { dismissImageUpload: () => false },
+    },
+    document: {
+      documentElement: { hasAttribute: () => false },
+      getElementById: id => nodes.get(id) || null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    },
+    isStandaloneMobilePanel: () => false,
+    backToSidebar: () => { throw Error('chat navigation should not run'); },
+  });
+  vm.runInContext(match[0], context);
+  assert.equal(context.handleMobileBack(), 'handled');
+  assert.equal(closed, 1);
+  assert.equal(open, false);
+  assert.equal(context.window.location.hash, '#chat-open');
+});

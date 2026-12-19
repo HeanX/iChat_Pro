@@ -4551,6 +4551,14 @@ function handleMobileBack() {
     return 'handled';
   }
 
+  // History search owns its dynamically mounted overlay and cancellation
+  // state. Close it before falling through to generic menus or chat history.
+  if (window.HistorySearch && typeof window.HistorySearch.isOpen === 'function'
+      && window.HistorySearch.isOpen()) {
+    if (typeof window.HistorySearch.close === 'function') window.HistorySearch.close();
+    return 'handled';
+  }
+
   // 4. Dropdown menus, FAB menu, emoji picker, and in-chat search overlay
   const menuIds = [
     'main-menu-more-submenu',

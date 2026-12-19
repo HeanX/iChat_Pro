@@ -22,12 +22,12 @@ class AvatarPolicyTests(TestCase):
     @override_settings(V011_ACCOUNT_AVATAR_ENABLED=False)
     def test_v011_menu_flag_defaults_to_legacy_markup(self):
         response = self.client.get('/')
-        self.assertContains(response, 'data-avatar-component="legacy"')
+        self.assertContains(response, 'data-avatar-component="legacy"', count=1)
 
     @override_settings(V011_ACCOUNT_AVATAR_ENABLED=True)
     def test_v011_menu_flag_is_explicitly_opt_in(self):
         response = self.client.get('/')
-        self.assertContains(response, 'data-avatar-component="v011"')
+        self.assertContains(response, 'data-avatar-component="v011"', count=1)
 
     def test_both_contact_directions_and_last_removal(self):
         UserPrivacySettings.objects.filter(user=self.owner).update(profile_photo_visibility='contacts')

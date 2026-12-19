@@ -361,6 +361,7 @@
     if (profileSaving) throw new Error('正在保存资料');
     profileSaving = true;
     try {
+      await window.recoverAvatarReceipt();
       await saveCurrentProfile(form, operation);
     } finally {
       profileSaving = false;

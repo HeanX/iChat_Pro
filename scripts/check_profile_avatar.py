@@ -257,6 +257,7 @@ def check_page(page, image, output, mode, with_avatar):
     }''')
     clone = page.context.new_page()
     try:
+        clone.route('**/*', lambda r: r.continue_() if r.request.url.startswith(page.url.split('/profile/')[0] + '/') else r.abort())
         clone.goto(page.url)
         assert clone.url.endswith('/profile/edit/') and not clone.locator('#ae-image').count()
     finally:
@@ -296,11 +297,33 @@ def check_page(page, image, output, mode, with_avatar):
     }''')
     with page.expect_response('**/api/profile/avatar/crop/') as saved:
         page.click('#ae-confirm-btn')
-    assert saved.value.status == 200 and saved.value.json()['profile']['avatar']
+    assert saved.value.status == 200
     assert ('is_circle=' + ('0' if mode == 'desk' else '1')) in saved.value.request.post_data
     returned()
     assert page.evaluate('cropPosts') == 1
     assert page.evaluate("document.querySelectorAll('[data-profile-slot] > img').length === 4")
+    # Block a committed POST in the browser, close, then reuse the same form.
+    open_crop()
+    page.evaluate('''() => {
+        const send = window.fetch;
+        window.fetch = async (...args) => {
+            if (!String(args[0]).endsWith('/api/profile/avatar/crop/')) return send(...args);
+            try { await send(...args); } catch {
+                await new Promise(resolve => { window.releaseAvatar = resolve; });
+                throw Error('delayed');
+            }
+        };
+    }''')
+    page.click('#ae-confirm-btn')
+    page.wait_for_function('!!window.releaseAvatar')
+    page.route('**/api/profile/me/', lambda r: r.abort(), times=1)
+    page.click('#ae-close-btn')
+    returned()
+    page.evaluate('releaseAvatar()')
+    with page.expect_response(lambda r: r.url.endswith('/api/profile/me/') and r.request.method == 'POST') as continued:
+        page.locator('.profile-edit-save').click()
+    assert continued.value.status == 200
+    assert continued.value.json()['profile']['bio'] == 'Keep this draft'
     page.evaluate("navigateSidebar('group-add-members')")
     check_draft(page, image, output, mode)
     assert page.evaluate("""!selectedGroupAvatarBase64 &&
@@ -373,8 +396,9 @@ def run(url, passwords, output, temp, check, **kwargs):
         browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_EXECUTABLE"))
         print('Chromium', browser.version, flush=True)
         for i, (mode, width, height) in enumerate([('desk', 1280, 800), ('touch', 390, 844)]):
-            page = browser.new_page(locale='zh-CN', viewport=dict(width=width, height=height),
+            context = browser.new_context(locale='zh-CN', viewport=dict(width=width, height=height),
                                     is_mobile=bool(i), has_touch=bool(i))
+            page = context.new_page()
             page.route('**/*', lambda route: route.continue_() if route.request.url.startswith(url + '/')
                        else route.abort())
             page.route('**/api/ai/**', lambda route: route.fulfill(json={'enabled': False}))
@@ -401,7 +425,7 @@ def run(url, passwords, output, temp, check, **kwargs):
             page.wait_for_url(url + '/')
             page.wait_for_function("!!window.iChatKeyVault?.current()")
             assert page.locator('#profile-edit-form [name=bio]').input_value() == 'retained biography'
-            assert page.locator('[data-profile-slot=menu]').get_attribute('data-avatar-revision') == '1'
+            assert page.locator('[data-profile-slot=menu]').get_attribute('data-avatar-revision') == '2'
             print(mode, 'standalone and first paint OK', flush=True)
             page.goto(url + '/groups/create/')
             page.fill('#group-name', 'Standalone ' + mode)
@@ -493,7 +517,7 @@ def run(url, passwords, output, temp, check, **kwargs):
             assert submit.is_disabled() and not page.input_value('#group-name')
             assert page.url == url + '/groups/create/'
             print(mode, 'ended session ignored committed response OK', flush=True)
-            page.close()
+            context.close()
         browser.close()
 
 

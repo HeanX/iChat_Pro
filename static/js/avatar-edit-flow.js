@@ -3,6 +3,21 @@
 (() => {
   'use strict';
   let active;
+  let unresolved;
+  async function reconcile(ticket) {
+    const result = await profileCommands.inspect(ticket, true);
+    if (result.state === 'committed') await readCommitted(active, ticket);
+    unresolved = null;
+  }
+
+  window.recoverAvatarReceipt = async () => {
+    if (!unresolved) return;
+    try {
+      await reconcile(unresolved);
+    } catch {
+      throw Error('暂时无法核对上次头像保存结果，请稍后重试');
+    }
+  };
   let leaving = false;
   let returnUrl = location.href;
   let returnState = history.state;
@@ -11,6 +26,30 @@
   const owned = edit => active === edit && !edit.closed && !leaving && isProfileOwnerCurrent() &&
     edit.generation === profileGeneration && !!login && document.cookie.split(';').some(s => s.trim() === login);
   const editorPath = '/profile/avatar/edit/';
+
+  // A POST body is never display authority. Closing and normal completion
+  // share one read, including the race where cancellation loses to commit.
+  function readCommitted(edit, ticket) {
+    if (!edit) edit = {generation:profileGeneration, recovery:true};
+    if (!edit.read) edit.read = (async () => {
+      const response = await fetch('/api/profile/me/', {
+        cache:'no-store', redirect:'error', signal:AbortSignal.timeout(30000),
+        headers:{'X-Avatar-Receipt':ticket, 'X-Profile-Document':profileCommands.proof(),
+          'X-iChat-E2EE-Cap':'v3'}
+      });
+      if (!response.ok) throw Error();
+      const data = await response.json();
+      if ((edit.recovery ? !!active : active !== edit) || leaving || !document.cookie.split(';').some(s => s.trim() === login) ||
+          !data.document || data.operation !== 'avatar' || data.state !== 'committed' ||
+          !syncProfileUi(data.profile, edit.generation)) throw Error();
+      profileCommands.complete(data.document);
+      edit.done = true;
+    })().catch(error => {
+      edit.read = null;
+      throw error;
+    });
+    return edit.read;
+  }
 
   function release(edit) {
     if (active !== edit) return;
@@ -37,11 +76,20 @@
     if (edit.done) return release(edit);
     // Closing during begin must also retire the late ticket. Never cancel a
     // later edit through the shared profile command holder.
-    edit.ready.then(ticket => profileCommands.inspect(ticket, true))
-      .then(result => {
-        if (result.state === 'committed' && !departing && active === edit)
-          profileToast('头像已保存，请重新加载核对');
-      }).catch(() => {}).finally(() => release(edit));
+    edit.ready.then(async ticket => {
+      unresolved = ticket;
+      if (edit.read) {
+        await edit.read;
+        unresolved = null;
+      } else if (departing) {
+        const result = await profileCommands.inspect(ticket, true);
+        if (result.state !== 'committed') unresolved = null;
+      } else {
+        await reconcile(ticket);
+      }
+    }).catch(() => {
+      if (!departing && edit.sent) profileToast('暂时无法确认头像，请核对登录状态后再试');
+    }).finally(() => release(edit));
   }
 
   async function save(edit, image, circle) {
@@ -59,13 +107,12 @@
       if (!edit.sent) {
         edit.sent = true;
         try {
-          const response = await fetch('/api/profile/avatar/crop/', {
-            method:'POST', redirect:'error', cache:'no-store', signal:AbortSignal.timeout(30000),
+          await fetch('/api/profile/avatar/crop/', {
+            method:'POST', redirect:'error', cache:'no-store', signal:AbortSignal.any([edit.listeners.signal, AbortSignal.timeout(30000)]),
             headers:{'X-CSRFToken':getProfileCsrfToken(), 'X-Profile-Command':ticket,
               'X-Profile-Document':profileCommands.proof(), 'X-iChat-E2EE-Cap':'v3'},
             body:new URLSearchParams({cropped_data:image, is_circle:circle ? '1' : '0'})
           });
-          if (response.ok) edit.result = await response.json();
         } catch { /* Resolve an unknown outcome with the same command. */ }
       }
       if (!owned(edit)) return;
@@ -78,16 +125,7 @@
         edit.done = true;
         return finish(edit, '头像未保存，请重新选择图片');
       }
-      let data = edit.result;
-      if (!data || data.id !== status.id) {
-        const response = await fetch('/api/profile/me/', {cache:'no-store', redirect:'error'});
-        if (!response.ok) throw Error();
-        data = await response.json();
-      }
-      if (!owned(edit)) return;
-      if (!data.document || !syncProfileUi(data.profile, edit.generation)) throw Error();
-      profileCommands.complete(data.document);
-      edit.done = true;
+      await readCommitted(edit, ticket);
       finish(edit, '头像已更新');
     } catch {
       if (!owned(edit)) return;
@@ -102,6 +140,18 @@
     const file = input.files?.[0];
     input.value = '';
     if (!file || active || profileSaving || leaving || vaultOpen() || !isProfileOwnerCurrent()) return;
+    if (unresolved) {
+      profileSaving = true;
+      try {
+        await window.recoverAvatarReceipt();
+      } catch (error) {
+        profileToast(error.message);
+        return;
+      } finally {
+        profileSaving = false;
+      }
+      if (leaving || vaultOpen() || !isProfileOwnerCurrent()) return;
+    }
     const dialog = document.getElementById('avatar-editor-template').content.firstElementChild.cloneNode(true);
     const edit = {
       dialog, listeners:new AbortController(), generation:++profileGeneration,

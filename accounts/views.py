@@ -1074,6 +1074,15 @@ def _profile_payload(request, profile, user):
 @never_cache
 def profile_me_api_view(request):
     if request.method == 'GET':
+        if 'X-Avatar-Receipt' in request.headers:
+            try:
+                with transaction.atomic():
+                    profile, command = writes.locked_command(request, request.headers['X-Avatar-Receipt'])
+                    if command.operation != 'avatar' or command.state != writes.State.COMMITTED:
+                        raise writes.Rejected('invalid_avatar_receipt')
+                    return JsonResponse(_profile_result(request, profile.user, profile, command))
+            except (writes.Rejected, OperationalError) as exc:
+                return _command_error(exc)
         profile = writes.snapshot(request)
         if profile is None:
             return JsonResponse({'error':'missing_profile'}, status=409)

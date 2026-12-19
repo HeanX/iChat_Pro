@@ -64,6 +64,22 @@ class ProfileWriteTests(TestCase):
     def files(self):
         return {f for f in self.media.rglob('*') if f.is_file()}
 
+    def test_crop_readback_requires_original_document_and_reads_current_version(self):
+        ticket = self.begin('avatar')
+        headers = {'HTTP_X_AVATAR_RECEIPT': ticket}
+        self.assertEqual(self.client.get(PROFILE, **headers).status_code, 409)
+        self.assertEqual(self.send(ticket, {'cropped_data': picture()}, AVATAR).status_code, 200)
+        different = self.client.get(PROFILE).json()['document']
+        self.assertEqual(self.client.get(PROFILE, HTTP_X_PROFILE_DOCUMENT=different, **headers).status_code, 403)
+        second = self.begin('avatar', different)
+        self.assertEqual(self.send(second, {'cropped_data': picture('red')}, AVATAR).status_code, 200)
+        self.client.defaults['HTTP_X_PROFILE_DOCUMENT'] = self.document
+        latest = self.client.get(PROFILE, **headers).json()
+        self.assertEqual(latest['profile']['avatar_revision'], 2)
+        self.assertEqual(self.start('birthday', latest['document']).status_code, 201)
+        self.client.force_login(self.bob)
+        self.assertEqual(self.client.get(PROFILE, **headers).status_code, 403)
+
     def test_no_unbound_writes(self):
         for path, body in [(PROFILE, {'bio': 'bad'}), (STANDALONE, {'username': 'other'}),
                            (AVATAR, {'cropped_data': picture()})]:

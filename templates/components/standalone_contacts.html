@@ -71,11 +71,7 @@
         <div class="contacts-sp-row">
           <div class="contacts-row-identity">
             <div class="contacts-avatar">
-              {% if req.sender.profile.avatar %}
-                <img src="{{ req.sender.profile.avatar.url }}?t={{ req.sender.profile.updated_at.timestamp|floatformat:0 }}" alt="{{ req.sender.username }}" class="w-full h-full object-cover">
-              {% else %}
-                {{ req.sender.username|slice:":1"|upper }}
-              {% endif %}
+              {{ req.sender.username|slice:":1"|upper }}
             </div>
             <div class="contacts-row-copy">
               <p class="contacts-row-name">{{ req.sender.username }}</p>
@@ -110,11 +106,7 @@
         <div class="contacts-sp-row">
           <div class="contacts-row-identity">
             <div class="contacts-avatar contacts-avatar-muted">
-              {% if req.receiver.profile.avatar %}
-                <img src="{{ req.receiver.profile.avatar.url }}?t={{ req.receiver.profile.updated_at.timestamp|floatformat:0 }}" alt="{{ req.receiver.username }}" class="w-full h-full object-cover">
-              {% else %}
-                {{ req.receiver.username|slice:":1"|upper }}
-              {% endif %}
+              {{ req.receiver.username|slice:":1"|upper }}
             </div>
             <div class="contacts-row-copy">
               <p class="contacts-row-name">{{ req.receiver.username }}</p>
@@ -140,8 +132,8 @@
           <div class="contacts-sp-row">
             {% if entry.user == request.user %}{% with other=entry.contact %}
             <div class="contacts-row-identity">
-              <div class="contacts-avatar">
-                {% if other.profile.avatar %}<img src="{{ other.profile.avatar.url }}?t={{ other.profile.updated_at.timestamp|floatformat:0 }}" alt="{{ other.username }}" class="w-full h-full object-cover">{% else %}{{ other.username|slice:":1"|upper }}{% endif %}
+              <div class="contacts-avatar" data-peer-avatar="{{ other.id }}">
+                {{ other.username|slice:":1"|upper }}
               </div>
               <div class="contacts-row-copy">
                 <p class="contacts-row-name">{{ other.username }}</p>
@@ -150,8 +142,8 @@
             </div>
             {% endwith %}{% else %}{% with other=entry.user %}
             <div class="contacts-row-identity">
-              <div class="contacts-avatar">
-                {% if other.profile.avatar %}<img src="{{ other.profile.avatar.url }}?t={{ other.profile.updated_at.timestamp|floatformat:0 }}" alt="{{ other.username }}" class="w-full h-full object-cover">{% else %}{{ other.username|slice:":1"|upper }}{% endif %}
+              <div class="contacts-avatar" data-peer-avatar="{{ other.id }}">
+                {{ other.username|slice:":1"|upper }}
               </div>
               <div class="contacts-row-copy">
                 <p class="contacts-row-name">{{ other.username }}</p>
@@ -256,16 +248,7 @@
 
         const av = document.createElement('div');
         av.className = 'w-9 h-9 shrink-0 rounded-full bg-brand-light dark:bg-brand-dark text-white flex items-center justify-center font-bold text-[13px] overflow-hidden';
-        if (r.avatar_url) {
-          av.style.backgroundColor = 'transparent';
-          const img = document.createElement('img');
-          img.src = String(r.avatar_url);
-          img.alt = '';
-          img.className = 'w-full h-full object-cover rounded-full';
-          av.appendChild(img);
-        } else {
-          av.textContent = String(r.username || '?').charAt(0).toUpperCase();
-        }
+        av.textContent = String(r.username || '?').charAt(0).toUpperCase();
         left.appendChild(av);
 
         const copy = document.createElement('div');

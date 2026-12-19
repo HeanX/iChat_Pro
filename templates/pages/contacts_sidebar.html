@@ -54,11 +54,7 @@
       <div class="contacts-row" data-contact-search="{{ req.sender.username }}">
         <div class="contacts-row-identity">
           <div class="contacts-avatar">
-            {% if req.sender.profile.avatar %}
-              <img src="{{ req.sender.profile.avatar.url }}?t={{ req.sender.profile.updated_at.timestamp|floatformat:0 }}" alt="{{ req.sender.username }}" class="w-full h-full object-cover">
-            {% else %}
-              {{ req.sender.username|slice:":1"|upper }}
-            {% endif %}
+            {{ req.sender.username|slice:":1"|upper }}
           </div>
           <div class="contacts-row-copy">
             <p class="contacts-row-name">{{ req.sender.username }}</p>
@@ -93,11 +89,7 @@
       <div class="contacts-row" data-contact-search="{{ req.receiver.username }}">
         <div class="contacts-row-identity">
           <div class="contacts-avatar contacts-avatar-muted">
-            {% if req.receiver.profile.avatar %}
-              <img src="{{ req.receiver.profile.avatar.url }}?t={{ req.receiver.profile.updated_at.timestamp|floatformat:0 }}" alt="{{ req.receiver.username }}" class="w-full h-full object-cover">
-            {% else %}
-              {{ req.receiver.username|slice:":1"|upper }}
-            {% endif %}
+            {{ req.receiver.username|slice:":1"|upper }}
           </div>
           <div class="contacts-row-copy">
             <p class="contacts-row-name">{{ req.receiver.username }}</p>
@@ -124,12 +116,8 @@
           {% if entry.user == request.user %}
             {% with peer=entry.contact %}
           <div class="contacts-row-identity">
-            <div class="contacts-avatar avatar-clickable"{% if peer %} data-user-id="{{ peer.id }}"{% endif %}>
-              {% if peer.profile.avatar %}
-                <img src="{{ peer.profile.avatar.url }}?t={{ peer.profile.updated_at.timestamp|floatformat:0 }}" alt="{{ peer.username }}" class="w-full h-full object-cover">
-              {% else %}
-                {{ peer.username|slice:":1"|upper }}
-              {% endif %}
+            <div class="contacts-avatar avatar-clickable"{% if peer %} data-user-id="{{ peer.id }}" data-peer-avatar="{{ peer.id }}"{% endif %}>
+              {{ peer.username|slice:":1"|upper }}
             </div>
             <div class="contacts-row-copy">
               <p class="contacts-row-name">{{ peer.username }}</p>
@@ -140,12 +128,8 @@
           {% else %}
             {% with peer=entry.user %}
           <div class="contacts-row-identity">
-            <div class="contacts-avatar avatar-clickable"{% if peer %} data-user-id="{{ peer.id }}"{% endif %}>
-              {% if peer.profile.avatar %}
-                <img src="{{ peer.profile.avatar.url }}?t={{ peer.profile.updated_at.timestamp|floatformat:0 }}" alt="{{ peer.username }}" class="w-full h-full object-cover">
-              {% else %}
-                {{ peer.username|slice:":1"|upper }}
-              {% endif %}
+            <div class="contacts-avatar avatar-clickable"{% if peer %} data-user-id="{{ peer.id }}" data-peer-avatar="{{ peer.id }}"{% endif %}>
+              {{ peer.username|slice:":1"|upper }}
             </div>
             <div class="contacts-row-copy">
               <p class="contacts-row-name">{{ peer.username }}</p>

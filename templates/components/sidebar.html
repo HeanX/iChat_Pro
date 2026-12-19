@@ -147,9 +147,9 @@
             <div class="chat-item-btn telegram-chat-item w-full text-left focus:outline-none relative group select-none hover:bg-bgSearch transition-colors">
               
               <div class="telegram-chat-avatar-wrap">
-                <div class="telegram-chat-avatar flex items-center justify-center text-white font-bold" 
-                     style="{% if conv.avatar_url %}background-color: transparent;{% else %}background-color: {{ conv.avatar_color }};{% endif %} overflow: hidden; width: 52px; height: 52px; border-radius: 999px;">
-                  {% if conv.avatar_url %}
+                <div class="telegram-chat-avatar flex items-center justify-center text-white font-bold"{% if conv.type == 'single' and conv.peer_id %} data-peer-avatar="{{ conv.peer_id }}"{% endif %}
+                     style="{% if conv.type == 'group' and conv.avatar_url %}background-color: transparent;{% else %}background-color: {{ conv.avatar_color }};{% endif %} overflow: hidden; width: 52px; height: 52px; border-radius: 999px;">
+                  {% if conv.type == 'group' and conv.avatar_url %}
                     <img src="{{ conv.avatar_url }}" class="w-full h-full object-cover rounded-full">
                   {% else %}
                     {{ conv.initials }}
@@ -525,12 +525,8 @@
                     <input type="checkbox" class="group-member-checkbox-custom w-5 h-5 rounded border-borderColor text-brand-light focus:ring-brand-light bg-transparent" value="{{ peer.id }}" data-ichat-onclick="updateGroupMemberCount()">
                   </div>
                   <!-- Avatar -->
-                  <div class="w-10 h-10 rounded-full text-white flex items-center justify-center font-bold text-sm bg-brand-light flex-shrink-0 overflow-hidden">
-                    {% if peer.profile.avatar %}
-                      <img src="{{ peer.profile.avatar.url }}?t={{ peer.profile.updated_at.timestamp|floatformat:0 }}" alt="{{ peer.username }}" class="w-full h-full object-cover">
-                    {% else %}
-                      <span>{{ peer.username|slice:":1"|upper }}</span>
-                    {% endif %}
+                  <div class="w-10 h-10 rounded-full text-white flex items-center justify-center font-bold text-sm bg-brand-light flex-shrink-0 overflow-hidden" data-peer-avatar="{{ peer.id }}">
+                    {{ peer.username|slice:":1"|upper }}
                   </div>
                   <!-- Details -->
                   <div class="settings-template-row-main">
@@ -550,12 +546,8 @@
                     <input type="checkbox" class="group-member-checkbox-custom w-5 h-5 rounded border-borderColor text-brand-light focus:ring-brand-light bg-transparent" value="{{ peer.id }}" data-ichat-onclick="updateGroupMemberCount()">
                   </div>
                   <!-- Avatar -->
-                  <div class="w-10 h-10 rounded-full text-white flex items-center justify-center font-bold text-sm bg-brand-light flex-shrink-0 overflow-hidden">
-                    {% if peer.profile.avatar %}
-                      <img src="{{ peer.profile.avatar.url }}?t={{ peer.profile.updated_at.timestamp|floatformat:0 }}" alt="{{ peer.username }}" class="w-full h-full object-cover">
-                    {% else %}
-                      <span>{{ peer.username|slice:":1"|upper }}</span>
-                    {% endif %}
+                  <div class="w-10 h-10 rounded-full text-white flex items-center justify-center font-bold text-sm bg-brand-light flex-shrink-0 overflow-hidden" data-peer-avatar="{{ peer.id }}">
+                    {{ peer.username|slice:":1"|upper }}
                   </div>
                   <!-- Details -->
                   <div class="settings-template-row-main">

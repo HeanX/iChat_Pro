@@ -876,7 +876,7 @@ function resolvePeerDisplayMeta(userId, context = {}) {
   const uid = Number(userId);
   const conv = context.conv || (context.groupId ? conversationsById[context.groupId] : null) || conversationsById[activeChatId] || null;
   let displayName = context.displayName || '';
-  let avatarUrl = context.avatarUrl || '';
+  const avatarUrl = '';
   let avatarColor = context.avatarColor || '#5c6bc0';
   let initials = '';
 
@@ -884,13 +884,11 @@ function resolvePeerDisplayMeta(userId, context = {}) {
     const member = getGroupMemberInfo(conv.id, uid);
     if (member) {
       displayName = displayName || member.display_name || member.username || '';
-      avatarUrl = avatarUrl || member.avatar_url || '';
       avatarColor = member.avatar_color || avatarColor;
       initials = member.initials || '';
     }
   } else if (conv && conv.type === 'single' && Number(conv.peer_id) === uid) {
     displayName = displayName || conv.name || conv.peer_username || '';
-    avatarUrl = avatarUrl || conv.avatar_url || '';
     avatarColor = conv.avatar_color || avatarColor;
     initials = conv.initials || '';
   }
@@ -899,7 +897,6 @@ function resolvePeerDisplayMeta(userId, context = {}) {
     const match = conversations.find(c => c && c.type === 'single' && Number(c.peer_id) === uid);
     if (match) {
       displayName = match.name || match.peer_username || '';
-      avatarUrl = avatarUrl || match.avatar_url || '';
       avatarColor = match.avatar_color || avatarColor;
       initials = match.initials || '';
     }
@@ -959,9 +956,9 @@ function confirmRotatedPeerFingerprint(key, context = {}) {
       escapeHtml(isZh ? '（无本地历史指纹记录）' : '(No previous local fingerprint recorded)') +
       '</div>';
 
-  const avatarHtml = meta.avatarUrl
-    ? '<img src="' + escapeHtml(meta.avatarUrl) + '" alt="" class="w-10 h-10 rounded-full object-cover flex-shrink-0">'
-    : '<div class="w-10 h-10 rounded-full flex items-center justify-center text-white font-semibold text-sm flex-shrink-0" style="background:' + escapeHtml(meta.avatarColor) + ';">' + escapeHtml(meta.initials) + '</div>';
+  const avatarHtml = '<div' + peerAvatarAttr(meta.userId) +
+    ' class="w-10 h-10 rounded-full overflow-hidden flex items-center justify-center text-white font-semibold text-sm flex-shrink-0" style="background:' +
+    escapeHtml(meta.avatarColor) + ';">' + escapeHtml(meta.initials) + '</div>';
 
   const titleText = isZh
     ? '安全密钥变更核验'
@@ -1059,7 +1056,6 @@ async function verifyAndRetryPeerKeyMessages(msg) {
     groupId: conv && conv.type === 'group' ? conv.id : null,
     isGroup: Boolean(conv && conv.type === 'group'),
     displayName: msg.sender_name || '',
-    avatarUrl: msg.sender_avatar_url || '',
   });
   if (!confirmed) return false;
 
@@ -1430,10 +1426,11 @@ function appendChatItemToSidebar(conv) {
   const safeLastTime = escapeHtml(lastMsgTime);
   const safeUnread = escapeHtml(unreadCount);
   const safeAvatarColor = /^#[0-9a-fA-F]{6}$/.test(conv.avatar_color || '') ? conv.avatar_color : '#5c6bc0';
-  var avatarInner = conv.avatar_url
+  const directPhoto = conv.type === "group" || conv.is_ai_assistant ? conv.avatar_url : "";
+  var avatarInner = directPhoto
     ? `<img src="${escapeHtml(conv.avatar_url)}" class="${conv.avatar_fit === 'contain' ? 'ai-model-logo-img' : 'w-full h-full object-cover rounded-full'}">`
     : safeInitials;
-  var avatarBgStyle = conv.avatar_url
+  var avatarBgStyle = directPhoto
     ? (conv.avatar_fit === 'contain' ? 'background-color: #ffffff' : 'background-color: transparent')
     : `background-color: ${safeAvatarColor}`;
   var avatarExtraClass = conv.avatar_fit === 'contain' ? ' ai-model-avatar flex items-center justify-center' : '';
@@ -1443,7 +1440,7 @@ function appendChatItemToSidebar(conv) {
       class="chat-item-btn telegram-chat-item w-full text-left focus:outline-none relative group select-none ${conv.is_ai_assistant && activeSpecialChatId === conv.id ? 'active' : ''}">
 
       <div class="telegram-chat-avatar-wrap">
-        <div class="telegram-chat-avatar${avatarExtraClass}" style="${avatarBgStyle}; overflow: hidden;">
+        <div class="telegram-chat-avatar${avatarExtraClass}"${conv.type === "single" && !conv.is_ai_assistant ? peerAvatarAttr(conv.peer_id) : ""} style="${avatarBgStyle}; overflow: hidden;">
           ${avatarInner}
         </div>
       </div>
@@ -1780,7 +1777,6 @@ async function fetchMessages(conversationId, page = 1) {
           sender_name: conv.type === 'group' ? msg.sender_name : conv.name,
           sender_initials: msg.sender_initials,
           sender_avatar_color: msg.sender_avatar_color,
-          sender_avatar_url: msg.sender_avatar_url,
           status: msg.status,
           senderAuthWarning: messageSenderAuthWarning(msg),
           algorithm: msg.algorithm || null,
@@ -1811,7 +1807,6 @@ async function fetchMessages(conversationId, page = 1) {
           sender_name: conv.type === 'group' ? msg.sender_name : conv.name,
           sender_initials: msg.sender_initials,
           sender_avatar_color: msg.sender_avatar_color,
-          sender_avatar_url: msg.sender_avatar_url,
           status: msg.status,
           decryptError: isDecryptErr,
           decryptErrorCode: isDecryptErr && decryptErr ? decryptErr.code || null : null,
@@ -2118,15 +2113,11 @@ function renderRightPanelMembers(conv) {
     const row = document.createElement("div");
     row.className = "chat-details-member-row";
     const safeColor = /^#[0-9a-fA-F]{6}$/.test(member.avatar_color || '') ? member.avatar_color : '#5c6bc0';
-    const avatarInner = member.avatar_url
-      ? `<img src="${escapeHtml(member.avatar_url)}" class="w-full h-full object-cover rounded-full">`
-      : escapeHtml(member.initials || "??");
-    const avatarBgStyle = member.avatar_url
-      ? 'background-color: transparent; overflow: hidden;'
-      : `background-color: ${safeColor}`;
+    const avatarInner = escapeHtml(member.initials || "??");
+    const avatarBgStyle = `background-color: ${safeColor}`;
     row.innerHTML = `
       <div class="chat-details-member-main">
-        <div class="chat-details-member-avatar" style="${avatarBgStyle}">
+        <div class="chat-details-member-avatar"${peerAvatarAttr(member.user_id)} style="${avatarBgStyle}">
           ${avatarInner}
         </div>
         <div class="chat-details-member-copy">
@@ -2197,6 +2188,7 @@ function createVaultSocketState(send, onAccess) {
 
 function resumeVaultChat(refreshList = true) {
   if (!chatStartupComplete || !vaultSocket?.canChat()) return;
+  window.peerAvatars?.ready(myUserId);
   void chatOutbox?.resendPending();
   if (refreshList) void fetchConversations(false);
   sendReadReceipts(conversationsById[activeChatId]);
@@ -2286,6 +2278,7 @@ function connectWebSocket() {
   if (window.iChatKeyVault) {
     window.iChatKeyVault.stopChat = () => {
       window.iChatKeyVault.cancelVaultUpdate?.();
+      window.peerAvatars?.disconnect();
       vaultSocket.stop();
       chatConn.disconnect();
     };
@@ -2302,6 +2295,7 @@ function connectWebSocket() {
         return;
       }
       window.iChatKeyVault?.pauseVaultUpdate?.();
+      window.peerAvatars?.disconnect();
       vaultSocket.reset();
       if (state === "auth_required") {
         window.iChatKeyVault?.cancelVaultUpdate?.();
@@ -2312,7 +2306,8 @@ function connectWebSocket() {
       }
       if (state === "unsupported") {
         window.iChatKeyVault?.cancelVaultUpdate?.();
-        vaultSocket.stop();
+        window.peerAvatars?.disconnect();
+      vaultSocket.stop();
         updateConnectionBadge('unsupported');
         return;
       }
@@ -2548,7 +2543,7 @@ function handleIncomingMessage(data) {
   } else if (event === 'presence.updated') {
     handlePresenceEvent(data);
   } else if (event === 'profile.updated') {
-    refreshPeerAvatar(data.data || data);
+    window.peerAvatars?.invalidate(data.data || data);
   } else if (event === 'message.recalled') {
     handleMessageRecalled(data);
   } else if (event === 'message.deleted') {
@@ -2744,7 +2739,6 @@ async function handlePrivateMessageReceived(data, meta) {
     isSelf: payload.sender_id === myUserId,
     sender: payload.sender_id,
     sender_name: conv ? conv.name : undefined,
-    sender_avatar_url: payload.sender_avatar_url || '',
     status: payload.status === 'read' ? 'read' : 'received',
     senderAuthWarning: !decryptError && messageSenderAuthWarning(payload),
     algorithm: payload.algorithm || null,
@@ -2906,7 +2900,6 @@ async function handleGroupMessageReceived(data, meta) {
     isSelf: payload.sender_id === myUserId,
     sender: payload.sender_id,
     sender_name: payload.sender_name || (getGroupMemberInfo(convId, payload.sender_id) || {}).display_name,
-    sender_avatar_url: payload.sender_avatar_url || '',
     status: payload.status === 'read' ? 'read' : 'received',
     senderAuthWarning: !decryptError && messageSenderAuthWarning(payload),
     algorithm: payload.algorithm || null,
@@ -3555,138 +3548,16 @@ function handlePresenceEvent(data) {
   }
 }
 
-// T14/T15 Helper: handle profile update from WebSocket
-// Invalidate first. Neither an old event nor a delayed fetch may restore a prior image.
-const peerAvatarReads = new Map();
-async function refreshPeerAvatar(event) {
-  const id = Number(event.user_id);
-  const viewer = myUserId;
-  if (!Number.isSafeInteger(id) || id < 1 || id === viewer) return;
-  const read = {};
-  peerAvatarReads.set(id, read);
-  try {
-    handleProfileUpdatedEvent({user_id: id, avatar_url: ''});
-    const current = await apiFetch('/api/profile/peers/' + id + '/avatar/', {cache: 'no-store'});
-    if (peerAvatarReads.get(id) !== read || myUserId !== viewer ||
-        current.viewer_id !== viewer || current.user_id !== id ||
-        current.avatar_revision < event.avatar_revision) return;
-    handleProfileUpdatedEvent(current);
-  } catch {
-    // No longer authorized, offline, or not a peer. Keep the fallback.
-  } finally {
-    if (peerAvatarReads.get(id) === read) peerAvatarReads.delete(id);
-  }
+// Numeric IDs are the only link from a renderer to authorized peer reads.
+function peerAvatarAttr(value) {
+  const id = Number(value);
+  return Number.isSafeInteger(id) && id > 0 ? ' data-peer-avatar="' + id + '"' : '';
 }
 
-function handleProfileUpdatedEvent(data) {
-  var payload = data.data || data;
-  var userId = parseInt(payload.user_id);
-  var username = payload.username;
-  var displayName = payload.display_name;
-  var avatarUrl = payload.avatar_url;
-
-  if (!userId) return;
-
-  // 1. Update conversations cache and sidebar chat item list
-  for (var convId in conversationsById) {
-    var conv = conversationsById[convId];
-    if (conv.type === 'single' && parseInt(conv.peer_id) === userId) {
-      conv.avatar_url = avatarUrl;
-      if (displayName) {
-        conv.name = displayName;
-      }
-      
-      // Update sidebar chat item avatar & name
-      var chatItem = document.getElementById('chat-item-' + conv.id);
-      if (chatItem) {
-        var avatarDiv = chatItem.querySelector('.telegram-chat-avatar');
-        if (avatarDiv) {
-          if (avatarUrl) {
-            avatarDiv.innerHTML = `<img src="${escapeHtml(avatarUrl)}" class="w-full h-full object-cover rounded-full">`;
-            avatarDiv.style.backgroundColor = 'transparent';
-            avatarDiv.style.overflow = 'hidden';
-          } else {
-            var initials = (displayName || username || '?')[0].toUpperCase();
-            avatarDiv.innerHTML = escapeHtml(initials);
-            var safeColor = /^#[0-9a-fA-F]{6}$/.test(conv.avatar_color || '') ? conv.avatar_color : '#5c6bc0';
-            avatarDiv.style.backgroundColor = safeColor;
-          }
-        }
-        var nameSpan = chatItem.querySelector('.telegram-chat-name');
-        if (nameSpan && displayName) {
-          nameSpan.textContent = displayName;
-        }
-      }
-
-      // If this is the active chat, update Header and Details Panel
-      if (activeChatId === conv.id) {
-        var headerAvatar = document.getElementById("chat-header-avatar");
-        if (headerAvatar) {
-          if (avatarUrl) {
-            headerAvatar.innerHTML = `<img src="${escapeHtml(avatarUrl)}" class="w-full h-full object-cover rounded-full">`;
-            headerAvatar.style.backgroundColor = 'transparent';
-          } else {
-            headerAvatar.textContent = (displayName || username || '?')[0].toUpperCase();
-            headerAvatar.style.backgroundColor = conv.avatar_color || '#5c6bc0';
-          }
-        }
-        var headerName = document.getElementById("chat-header-name");
-        if (headerName && displayName) {
-          var headerNameSpan = headerName.querySelector("span:first-child");
-          if (headerNameSpan) {
-            headerNameSpan.textContent = displayName;
-          } else {
-            headerName.textContent = displayName;
-          }
-        }
-
-        var detailsAvatar = document.getElementById("right-panel-avatar");
-        if (detailsAvatar) {
-          if (avatarUrl) {
-            detailsAvatar.innerHTML = `<img src="${escapeHtml(avatarUrl)}" class="w-full h-full object-cover rounded-full">`;
-            detailsAvatar.style.backgroundColor = 'transparent';
-          } else {
-            detailsAvatar.textContent = (displayName || username || '?')[0].toUpperCase();
-            detailsAvatar.style.backgroundColor = conv.avatar_color || '#5c6bc0';
-          }
-        }
-        var detailsName = document.getElementById("right-panel-name");
-        if (detailsName && displayName) {
-          detailsName.textContent = displayName;
-        }
-      }
-    }
-  }
-
-  // 2. Update group member cache and render if active
-  for (var gid in groupMembersByConversation) {
-    var members = groupMembersByConversation[gid];
-    if (members && members[userId]) {
-      var member = members[userId];
-      member.avatar_url = avatarUrl;
-      if (displayName) {
-        member.display_name = displayName;
-      }
-      // If the current active chat is this group, re-render the right panel member list
-      if (activeChatId && activeChatId.toString() === gid.toString()) {
-        const conv = conversationsById[activeChatId];
-        if (conv) {
-          renderRightPanelMembers(conv);
-        }
-      }
-    }
-  }
-
-  // 3. Update any contact list view elements (sidebar contact page, contacts page)
-  var contactAvatars = document.querySelectorAll('.avatar-clickable[data-user-id="' + userId + '"]');
-  contactAvatars.forEach(function(el) {
-    if (avatarUrl) {
-      el.innerHTML = `<img src="${escapeHtml(avatarUrl)}" class="w-full h-full object-cover">`;
-    } else {
-      var initials = (displayName || username || '?')[0].toUpperCase();
-      el.textContent = initials;
-    }
-  });
+function bindConversationAvatar(node, conv) {
+  node.removeAttribute('data-peer-avatar');
+  if (conv.type === 'single' && !conv.is_ai_assistant && Number(conv.peer_id) > 0)
+    node.setAttribute('data-peer-avatar', String(Number(conv.peer_id)));
 }
 
 // 6. Chat Selection & Rendering
@@ -3772,7 +3643,8 @@ async function selectChat(chatId) {
 
   // Populate header
   var headerAvatar = document.getElementById("chat-header-avatar");
-  if (conv.avatar_url) {
+  bindConversationAvatar(headerAvatar, conv);
+  if (conv.type === "group" && conv.avatar_url) {
     headerAvatar.innerHTML = `<img src="${escapeHtml(conv.avatar_url)}" class="w-full h-full object-cover rounded-full">`;
     headerAvatar.style.backgroundColor = 'transparent';
   } else {
@@ -3885,7 +3757,8 @@ async function updateDetailsPanel(conv) {
   const verificationStatus = document.getElementById("right-panel-verification-status");
 
   if (avatar) {
-    if (conv.avatar_url) {
+    bindConversationAvatar(avatar, conv);
+    if (conv.type === "group" && conv.avatar_url) {
       avatar.innerHTML = `<img src="${escapeHtml(conv.avatar_url)}" class="w-full h-full object-cover rounded-full">`;
       avatar.style.backgroundColor = 'transparent';
     } else {
@@ -3994,7 +3867,8 @@ async function updateDetailsPanelRich(conv) {
   }
 
   if (avatar) {
-    if (conv.avatar_url) {
+    bindConversationAvatar(avatar, conv);
+    if (conv.type === "group" && conv.avatar_url) {
       avatar.innerHTML = `<img src="${escapeHtml(conv.avatar_url)}" class="w-full h-full object-cover rounded-full">`;
       avatar.style.backgroundColor = "transparent";
     } else {
@@ -4323,31 +4197,22 @@ function formatSearchResultDate(msg) {
 
 function getSearchResultAvatarHtml(msg, conv) {
   if (msg && msg.isSelf) {
-    return `<div class="chat-search-result-avatar self">${escapeHtml((window.currentUserInitials || "我").slice(0, 2))}</div>`;
+    return `<div class="chat-search-result-avatar self"${peerAvatarAttr(myUserId)}>${escapeHtml((window.currentUserInitials || "我").slice(0, 2))}</div>`;
   }
   const senderName = getMessageSenderName(msg || {}, conv);
   const avatarInfo = getSenderAvatarInfo(senderName, msg || {}, conv);
-  if (avatarInfo.avatarUrl) {
-    return `<div class="chat-search-result-avatar image"><img src="${escapeHtml(avatarInfo.avatarUrl)}" alt=""></div>`;
-  }
-  return `<div class="chat-search-result-avatar ${escapeHtml(avatarInfo.colorClass || "")}"${avatarInfo.safeStyle || ""}>${escapeHtml(avatarInfo.initials || "?")}</div>`;
+  return `<div ${peerAvatarAttr(avatarInfo.userId)} class="chat-search-result-avatar ${escapeHtml(avatarInfo.colorClass || "")}"${avatarInfo.safeStyle || ""}>${escapeHtml(avatarInfo.initials || "?")}</div>`;
 }
 
 function getSearchResultAvatarHtmlRich(msg, conv) {
   if (msg && msg.isSelf) {
-    if (currentUserProfile.avatarUrl) {
-      return `<div class="chat-search-result-avatar image"><img src="${escapeHtml(currentUserProfile.avatarUrl)}" alt=""></div>`;
-    }
     const initials = currentUserProfile.initials || (currentUserProfile.username || "我").slice(0, 2);
     const color = /^#[0-9a-fA-F]{6}$/.test(currentUserProfile.avatarColor) ? currentUserProfile.avatarColor : "#3390ec";
-    return `<div class="chat-search-result-avatar self" style="background-color: ${color}">${escapeHtml(initials)}</div>`;
+    return `<div class="chat-search-result-avatar self"${peerAvatarAttr(myUserId)} style="background-color: ${color}">${escapeHtml(initials)}</div>`;
   }
   const senderName = getMessageSenderName(msg || {}, conv);
   const avatarInfo = getSenderAvatarInfo(senderName, msg || {}, conv);
-  if (avatarInfo.avatarUrl) {
-    return `<div class="chat-search-result-avatar image"><img src="${escapeHtml(avatarInfo.avatarUrl)}" alt=""></div>`;
-  }
-  return `<div class="chat-search-result-avatar ${escapeHtml(avatarInfo.colorClass || "")}"${avatarInfo.safeStyle || ""}>${escapeHtml(avatarInfo.initials || "?")}</div>`;
+  return `<div ${peerAvatarAttr(avatarInfo.userId)} class="chat-search-result-avatar ${escapeHtml(avatarInfo.colorClass || "")}"${avatarInfo.safeStyle || ""}>${escapeHtml(avatarInfo.initials || "?")}</div>`;
 }
 
 function renderSearchResultSnippet(msg) {
@@ -4860,16 +4725,7 @@ function getSenderAvatarInfo(senderName, msg, conv) {
     ? ` style="background-color: ${avatarColor}"`
     : "";
 
-  let avatarUrl = "";
-  if (msg && msg.sender_avatar_url) {
-    avatarUrl = msg.sender_avatar_url;
-  } else if (member && member.avatar_url) {
-    avatarUrl = member.avatar_url;
-  } else if (conv && conv.type === 'single' && msg && msg.sender !== myUserId) {
-    avatarUrl = conv.avatar_url;
-  }
-
-  return { initials, colorClass, safeStyle, avatarUrl };
+  return { initials, colorClass, safeStyle, userId:msg?.sender ?? msg?.sender_id };
 }
 
 // Helper to look up member role in a group chat
@@ -5882,16 +5738,16 @@ function goToGroupCreateFinalStep() {
       const row = document.querySelector(`.group-add-member-item[data-user-id="${uid}"]`);
       if (row) {
         const title = row.querySelector(".settings-template-row-title").textContent.trim();
-        const avatarHtml = row.querySelector(".w-10").innerHTML;
+        const avatarHtml = escapeHtml(title.slice(0, 2).toUpperCase());
         
         const item = document.createElement("div");
         item.className = "settings-template-row py-2";
         item.innerHTML = `
-          <div class="w-8 h-8 rounded-full text-white flex items-center justify-center font-bold text-xs flex-shrink-0 overflow-hidden bg-brand-light">
+          <div${peerAvatarAttr(uid)} class="w-8 h-8 rounded-full text-white flex items-center justify-center font-bold text-xs flex-shrink-0 overflow-hidden bg-brand-light">
             ${avatarHtml}
           </div>
           <div class="settings-template-row-main">
-            <span class="settings-template-row-title text-sm">${title}</span>
+            <span class="settings-template-row-title text-sm">${escapeHtml(title)}</span>
           </div>
           <button class="p-1 rounded-full text-textSecondary hover:text-red-500 transition-colors" data-ichat-onclick="removeSelectedMemberStep2('${escapeHtml(uid)}')">
             <i data-lucide="x" class="w-4 h-4"></i>
@@ -6236,12 +6092,9 @@ function getRoleTranslation(role) {
 
 function groupManageMemberAvatarHtml(member, sizeClass) {
   const classes = sizeClass || "chat-details-member-avatar";
-  if (member && member.avatar_url) {
-    return `<div class="${classes} rounded-full overflow-hidden flex-shrink-0 bg-bgSearch"><img src="${escapeHtml(member.avatar_url)}" alt="" class="w-full h-full object-cover"></div>`;
-  }
   const color = member && /^#[0-9a-fA-F]{6}$/.test(member.avatar_color || "") ? member.avatar_color : "#5c6bc0";
   const initials = (member && (member.initials || member.display_name || member.username || "?")) || "?";
-  return `<div class="${classes} rounded-full text-white flex items-center justify-center font-bold text-sm flex-shrink-0" style="background-color:${color}">${escapeHtml(String(initials).slice(0, 2).toUpperCase())}</div>`;
+  return `<div${peerAvatarAttr(member?.user_id)} class="${classes} rounded-full text-white flex items-center justify-center font-bold text-sm flex-shrink-0" style="background-color:${color}">${escapeHtml(String(initials).slice(0, 2).toUpperCase())}</div>`;
 }
 
 async function fetchGroupManageState(groupId) {
@@ -6449,7 +6302,7 @@ function renderGroupManagePendingInvitations() {
       username: inv.invitee_username,
       initials: inv.invitee_initials,
       avatar_color: inv.invitee_avatar_color,
-      avatar_url: inv.invitee_avatar_url,
+      user_id: inv.invitee_id,
     };
     return `<div class="group-manage-invite-row">
       ${groupManageMemberAvatarHtml(member)}
@@ -6545,13 +6398,7 @@ function groupManageFilterMembers(query) {
 
 function getInviteCandidateAvatarHtml(contact) {
   const initials = String(contact.initials || contact.display_name || contact.username || "?").slice(0, 2).toUpperCase();
-  if (contact.avatar_html) {
-    return `<div class="chat-details-member-avatar">${contact.avatar_html}</div>`;
-  }
-  if (contact.avatar_url) {
-    return `<div class="chat-details-member-avatar"><img src="${escapeHtml(contact.avatar_url)}" alt="" class="w-full h-full object-cover"></div>`;
-  }
-  return `<div class="chat-details-member-avatar" style="background-color:${escapeHtml(contact.avatar_color || "#5c6bc0")}">${escapeHtml(initials)}</div>`;
+  return `<div class="chat-details-member-avatar"${peerAvatarAttr(contact.user_id)} style="background-color:${escapeHtml(contact.avatar_color || "#5c6bc0")}">${escapeHtml(initials)}</div>`;
 }
 
 function getContactCandidatesFromSidebar() {
@@ -6573,12 +6420,10 @@ function getContactCandidatesFromSidebar() {
     const id = Number(row.dataset.userId);
     if (!id || map.has(id)) return;
     const title = row.querySelector(".settings-template-row-title");
-    const avatar = row.querySelector(".w-10");
     map.set(id, {
       user_id: id,
       username: row.dataset.username || "",
       display_name: title ? title.textContent.trim() : (row.dataset.username || ""),
-      avatar_html: avatar ? avatar.innerHTML : "",
       can_invite: true,
       reason_code: "available",
       reason: currentLanguage === "zh" ? "可邀请" : "Available",
@@ -6595,7 +6440,6 @@ function getContactCandidatesFromSidebar() {
       user_id: id,
       username: username,
       display_name: displayName || username,
-      avatar_html: avatar.innerHTML || "",
       can_invite: true,
       reason_code: "available",
       reason: currentLanguage === "zh" ? "可邀请" : "Available",
@@ -6654,14 +6498,10 @@ async function fetchGroupInviteSearchContacts(query) {
       if (!user || !user.is_contact) return;
       const id = Number(user.id);
       if (!id || groupInviteContactCache.has(id)) return;
-      const avatarHtml = user.avatar_url
-        ? `<img src="${escapeHtml(user.avatar_url)}" alt="" class="w-full h-full object-cover">`
-        : `<span>${escapeHtml(String(user.nickname || user.username || "?").slice(0, 2).toUpperCase())}</span>`;
       groupInviteContactCache.set(id, {
         user_id: id,
         username: user.username || "",
         display_name: user.nickname || user.username || "",
-        avatar_html: avatarHtml,
         can_invite: true,
         reason_code: "available",
         reason: currentLanguage === "zh" ? "可邀请" : "Available",
@@ -8209,11 +8049,7 @@ function renderFileMessageBubble(div, msg, conv, groupMeta) {
   if (!msg.isSelf) {
     if (isLastInGroup) {
       var avatarInfo = getSenderAvatarInfo(senderName, msg, conv);
-      if (avatarInfo.avatarUrl) {
-        avatarHtml = '<div class="message-avatar" title="' + escapeHtml(senderName) + '" style="background: transparent; overflow: hidden;"><img src="' + escapeHtml(avatarInfo.avatarUrl) + '" class="w-full h-full object-cover rounded-full"></div>';
-      } else {
-        avatarHtml = '<div class="message-avatar ' + avatarInfo.colorClass + '" title="' + escapeHtml(senderName) + '"' + avatarInfo.safeStyle + '>' + escapeHtml(avatarInfo.initials) + '</div>';
-      }
+      avatarHtml = '<div' + peerAvatarAttr(avatarInfo.userId) + ' class="message-avatar ' + avatarInfo.colorClass + '" title="' + escapeHtml(senderName) + '"' + avatarInfo.safeStyle + '>' + escapeHtml(avatarInfo.initials) + '</div>';
     } else {
       avatarHtml = '<div class="message-avatar-spacer" aria-hidden="true"></div>';
     }
@@ -8401,11 +8237,7 @@ function createMessageBubbleElementNew(msg, groupMeta, conv) {
     var avatarHtml = "";
     if (isLastInGroup) {
       var avatarInfo = getSenderAvatarInfo(senderName, msg, conv);
-      if (avatarInfo.avatarUrl) {
-        avatarHtml = '<div class="message-avatar" title="' + escapeHtml(senderName) + '" style="background: transparent; overflow: hidden;"><img src="' + escapeHtml(avatarInfo.avatarUrl) + '" class="w-full h-full object-cover rounded-full"></div>';
-      } else {
-        avatarHtml = '<div class="message-avatar ' + avatarInfo.colorClass + '" title="' + escapeHtml(senderName) + '"' + avatarInfo.safeStyle + '>' + escapeHtml(avatarInfo.initials) + '</div>';
-      }
+      avatarHtml = '<div' + peerAvatarAttr(avatarInfo.userId) + ' class="message-avatar ' + avatarInfo.colorClass + '" title="' + escapeHtml(senderName) + '"' + avatarInfo.safeStyle + '>' + escapeHtml(avatarInfo.initials) + '</div>';
     } else {
       avatarHtml = '<div class="message-avatar-spacer" aria-hidden="true"></div>';
     }
@@ -9576,7 +9408,7 @@ function renderSearchResults(data, query) {
           return subText;
         })(),
         color: '#5c6bc0',
-        avatar_url: c.avatar_url,
+        peer_id: c.is_contact ? c.id : null,
         onclick: function() {
           if (c.is_contact) {
             // Navigate to chat with this contact
@@ -9651,7 +9483,8 @@ function renderSearchResults(data, query) {
         name: conv.peer_display_name || conv.peer_username || 'Unknown',
         subtitle: '@' + (conv.peer_username || ''),
         color: '#3390ec',
-        avatar_url: conv.avatar_url,
+        peer_id: conv.type === "group" ? null : conv.peer_id,
+        avatar_url: conv.type === "group" ? conv.avatar_url : "",
         onclick: function() {
           navigateSidebar('chat');
           if (conv.conversation_id) {
@@ -9707,7 +9540,7 @@ function createSearchResultItem(opts) {
     ? 'background-color: transparent; overflow: hidden;'
     : 'background-color:' + safeColor;
   var timeHtml = opts.time ? '<span class="result-time">' + escapeHtml(opts.time) + '</span>' : '';
-  btn.innerHTML = '<div class="result-avatar" style="' + avatarBgStyle + '">'
+  btn.innerHTML = '<div' + peerAvatarAttr(opts.peer_id) + ' class="result-avatar" style="' + avatarBgStyle + '">'
     + avatarInner
     + '</div>'
     + '<div class="result-info">'
@@ -9762,7 +9595,8 @@ function showSearchEmpty() {
         subtitle: previewText,
         time: timeStr,
         color: conv.avatar_color || '#3390ec',
-        avatar_url: conv.avatar_url,
+        peer_id: conv.type === "group" ? null : conv.peer_id,
+        avatar_url: conv.type === "group" ? conv.avatar_url : "",
         onclick: function() {
           navigateSidebar('chat');
           if (conv.id != null) selectChat(conv.id.toString());
@@ -10364,7 +10198,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     currentUserProfile = {
       username: keyScript.dataset.username || "",
       initials: keyScript.dataset.initials || "",
-      avatarUrl: keyScript.dataset.avatarUrl || "",
       avatarColor: keyScript.dataset.avatarColor || ""
     };
   }
@@ -11884,6 +11717,7 @@ window.renderAiAvatarHtml = renderAiAvatarHtml;
 
 function applyAiAvatarToElement(el, sizeClass) {
   if (!el) return;
+  el.removeAttribute('data-peer-avatar');
   const info = getAiProviderInfo();
   el.style.removeProperty("background-color");
   el.className = sizeClass + (info.iconUrl

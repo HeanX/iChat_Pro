@@ -278,7 +278,7 @@
         var avatarClass = 'w-9 h-9 rounded-full overflow-hidden text-white flex items-center justify-center font-bold text-xs flex-shrink-0';
         var avatarStyle = 'background-color:' + color;
         var avatarInner = '';
-        if (target.avatar_url) {
+        if (target.avatar_url && (isAiTarget || target.type === 'group')) {
           if (isAiTarget) {
             avatarClass += ' ai-model-avatar';
             avatarStyle = 'background-color:#ffffff';
@@ -298,7 +298,8 @@
             ? (t('botLabel', 'Bot') || 'Bot')
             : (target.peer_user_type === 'agent' ? (t('agentLabel', 'Agent') || 'Agent') : t('privateChat', 'Private')));
         item.innerHTML =
-          '<div class="' + avatarClass + '" style="' + avatarStyle + '">' +
+          '<div' + (!isAiTarget && target.type === 'single' && Number(target.peer_id) > 0
+            ? ' data-peer-avatar="' + Number(target.peer_id) + '"' : '') + ' class="' + avatarClass + '" style="' + avatarStyle + '">' +
           avatarInner +
           '</div>' +
           '<div class="min-w-0 flex-1">' +

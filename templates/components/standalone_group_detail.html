@@ -61,9 +61,9 @@
         {% for member in members %}
         <div class="flex items-center justify-between p-3 bg-bgSidebar border border-borderColor rounded-custom-md">
           <div class="flex items-center space-x-3">
-            <div class="w-9 h-9 rounded-full bg-brand-light dark:bg-brand-dark text-white flex items-center justify-center font-bold text-xs overflow-hidden">
-              {% if member.user.profile.avatar %}
-                <img src="{{ member.user.profile.avatar.url }}?t={{ member.user.profile.updated_at.timestamp|floatformat:0 }}" alt="{{ member.user.username }}" class="w-full h-full object-cover">
+            <div class="w-9 h-9 rounded-full bg-brand-light dark:bg-brand-dark text-white flex items-center justify-center font-bold text-xs overflow-hidden"{% if member.user.id and member.user.id != request.user.id %} data-peer-avatar="{{ member.user.id }}"{% endif %}>
+              {% if member.user.id == request.user.id and settings_avatar_url %}
+                <img src="{{ settings_avatar_url }}" alt="{{ member.user.username }}" class="w-full h-full object-cover">
               {% else %}
                 {{ member.user.username|slice:":1"|upper }}
               {% endif %}

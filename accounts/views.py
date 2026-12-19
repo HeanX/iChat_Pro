@@ -1083,12 +1083,12 @@ def profile_me_api_view(request):
                     return JsonResponse(_profile_result(request, profile.user, profile, command))
             except (writes.Rejected, OperationalError) as exc:
                 return _command_error(exc)
-        if 'X-Profile-Document' in request.headers:
+        if 'X-Avatar-Refresh' in request.headers:
             # A legacy return is only a hint. Keep its read in the original
             # document and login, including logout followed by same-user login.
             try:
                 uid, digest, instance, profile_id, _, _ = writes.unpack(
-                    request.headers['X-Profile-Document'], writes.DOCUMENT_SALT)
+                    request.headers['X-Avatar-Refresh'], writes.DOCUMENT_SALT)
                 if uid != request.user.pk or digest != writes.scope(request):
                     raise writes.Rejected('profile_session_changed', 403)
                 with transaction.atomic():

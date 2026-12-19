@@ -24,7 +24,7 @@
   let returnState = history.state;
   const login = document.cookie.split(';').map(s => s.trim()).find(s => s.startsWith('csrftoken='));
   const vaultOpen = () => document.getElementById('key-vault-dialog')?.open;
-  const owned = edit => active === edit && !edit.closed && !leaving && isProfileOwnerCurrent() &&
+  const owned = edit => active === edit && !edit.closed && !leaving && !gate && isProfileOwnerCurrent() &&
     Date.now() < edit.deadline && edit.generation === profileGeneration && !!login && document.cookie.split(';').some(s => s.trim() === login);
   const editorPath = '/profile/avatar/edit/';
 
@@ -44,8 +44,9 @@
     const proof = profileCommands.proof();
     const response = await fetch('/api/profile/me/', {
       cache:'no-store', redirect:'error', signal:AbortSignal.timeout(30000),
-      headers:{...(ticket ? {'X-Avatar-Receipt':ticket} : {}),
-        'X-Profile-Document':proof, 'X-iChat-E2EE-Cap':'v3'}
+      headers:{...(ticket ? {'X-Avatar-Receipt':ticket, 'X-Profile-Document':proof}
+                          : {'X-Avatar-Refresh':proof}),
+        'X-iChat-E2EE-Cap':'v3'}
     });
     if (!response.ok) throw Error();
     const data = await response.json();
@@ -339,7 +340,7 @@
   window.addEventListener('focus', () => {
     if (active && !owned(active)) finish(active, '登录状态已变化，请重新登录');
   });
-  let gate, suspended, epoch = 0;
+  let gate, suspended, awaitingRestore = false, epoch = 0;
   function freeze() {
     if (gate) return;
     document.documentElement.setAttribute('data-avatar-frozen', '');
@@ -382,14 +383,18 @@
 
   window.addEventListener('pagehide', event => {
     epoch++;
-    if (event.persisted) freeze();
+    awaitingRestore = event.persisted;
+    if (awaitingRestore) freeze();
     const edit = active;
     if (edit) finish(edit, '', true, true);
     suspended = edit?.settled;
   });
   window.addEventListener('pageshow', event => {
     if (!event.persisted) return collectLegacy();
-    freeze();
+    // Only a paired pagehide owns a restoration. A replay cannot hijack
+    // the active editor or initiate a second restore.
+    if (!gate || !awaitingRestore) return;
+    awaitingRestore = false;
     if (history.state?.avatarEdit) history.replaceState(returnState, '', returnUrl);
     restore();
   });

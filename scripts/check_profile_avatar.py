@@ -309,6 +309,11 @@ def check_page(page, image, output, mode, with_avatar):
     page.click('#ae-close-btn')
     returned()
     open_crop()
+    page.evaluate('''() => {
+        window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}));
+        if (document.querySelector('#avatar-restore') || !document.querySelector('#avatar-editor:modal') ||
+            location.pathname !== '/profile/avatar/edit/') throw Error('unpaired restore');
+    }''')
     page.keyboard.press('Escape')
     returned()
     open_crop()
@@ -364,6 +369,7 @@ def check_page(page, image, output, mode, with_avatar):
         page.click('#ratio-square')
     page.evaluate('''() => {
         const send = window.fetch;
+        window.realCropSend = send;
         window.cropPosts = 0;
         window.fetch = async (...args) => {
             const result = await send(...args);
@@ -390,6 +396,42 @@ def check_page(page, image, output, mode, with_avatar):
     assert page.input_value('#profile-username-input') == page.evaluate('ownerSample.username')
     assert page.evaluate("document.querySelector('.settings-template-name').textContent.trim() === ownerSample.display_name")
     assert page.evaluate("document.querySelectorAll('[data-profile-slot] > img').length === 4")
+    # An ordinary successful upload with a malformed first read must stay
+    # in the editor. Retry only the authorized GET, never the crop.
+    open_crop()
+    page.evaluate('''() => {
+        const send = window.fetch;
+        window.readAttempts = 0;
+        window.fetch = async (...args) => {
+            const url = String(args[0]);
+            if (url.endsWith('/avatar/crop/')) {
+                cropPosts++;
+                return realCropSend(...args);
+            }
+            if (args[1]?.headers?.['X-Avatar-Receipt']) {
+                const response = await send(...args);
+                if (++readAttempts === 1) {
+                    const data = await response.json();
+                    return Response.json({...data, id:'wrong-command'});
+                }
+                return response;
+            }
+            return send(...args);
+        };
+    }''')
+    page.click('#ae-confirm-btn')
+    page.wait_for_function("document.querySelector('#avatar-editor output')?.textContent.includes('查询')")
+    assert page.evaluate('cropPosts === 2 && readAttempts === 1 && confirmedAvatarRevision === 1')
+    page.click('#ae-confirm-btn')
+    returned()
+    assert page.evaluate('cropPosts === 2 && readAttempts === 2 && confirmedAvatarRevision === 2')
+    page.evaluate('''() => {
+        window.fetch = async (...args) => {
+            const reply = await realCropSend(...args);
+            if (String(args[0]).endsWith('/avatar/crop/')) throw Error('lost response');
+            return reply;
+        };
+    }''')
     # Block a committed POST in the browser, close, then reuse the same form.
     open_crop()
     page.evaluate('''() => {
@@ -594,7 +636,7 @@ def run(url, passwords, output, temp, check, **kwargs):
             page.wait_for_url(url + '/')
             page.wait_for_function("!!window.iChatKeyVault?.current()")
             assert page.locator('#profile-edit-form [name=bio]').input_value() == 'retained biography'
-            assert page.locator('[data-profile-slot=menu]').get_attribute('data-avatar-revision') == '2'
+            assert page.locator('[data-profile-slot=menu]').get_attribute('data-avatar-revision') == '3'
             print(mode, 'standalone and first paint OK', flush=True)
             page.evaluate("navigateSidebar('settings-profile')")
             page.set_input_files('#profile-avatar-input', image)

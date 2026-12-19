@@ -97,7 +97,7 @@ class ProfileWriteTests(TestCase):
 
     def test_legacy_refresh_requires_original_session_and_preserves_window(self):
         def refresh():
-            return self.client.get(PROFILE, HTTP_X_PROFILE_DOCUMENT=self.document)
+            return self.client.get(PROFILE, HTTP_X_AVATAR_REFRESH=self.document)
         result = refresh().json()
         self.assertEqual(result['profile']['user_id'], self.alice.pk)
         ticket = self.begin('avatar', result['document'])

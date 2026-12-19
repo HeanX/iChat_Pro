@@ -14,6 +14,8 @@
 
 ## 返回与点击外部关闭责任
 
+本轮已补 `closeMainMenuMoreSubmenu()` 作为共享清理入口。移动返回、Escape、主菜单关闭、主菜单隐藏后的外部点击，以及 About、Help、更新、退出和个人资料动作都会清理 `hidden`、`left`、`top` 与 `menu-more-btn.is-open`。这只修复浮层生命周期，不改变菜单导航或布局。
+
 ### 点击外部
 
 `static/js/chat.js` 的集中 document click 监听负责聊天 More、AI More、主菜单及其 More 子菜单、设置 More、联系人 FAB 和窄/中等横屏右面板。每个菜单通过按钮和菜单 `contains` 判断内部点击。主菜单的 More 子菜单被 re-parent 到 body，因此主菜单判断显式排除子菜单。联系人 FAB 外部点击调用 `closeContactsFab()`，同时移除 `expanded`。
@@ -32,7 +34,7 @@
 
 1. 主菜单、设置 More、联系人 FAB 目前是模板 DOM 加全局函数，不是独立组件。组件化时应先抽取状态契约（open/close/toggle、触发按钮、浮层、focus target），不复制 `navigateSidebar` 或现有液态玻璃 DOM。
 2. `chat_layout_base.html` 和 `chat.js` 存在同名全局 toggle 实现。后加载的 `chat.js` 会覆盖 standalone stub。改造时若只删一处，独立设置/联系人页面可能失去入口，若保留两套则容易出现 active/position 不一致。
-3. More 子菜单 re-parent 到 body 是定位修复，也是生命周期风险。关闭、返回、视图切换和 DOM 重渲染都必须恢复 hidden、inline left/top 和按钮 `is-open`，否则会留下脱离侧栏的浮层。
+3. More 子菜单 re-parent 到 body 是定位修复，也是生命周期风险。关闭、返回、视图切换和 DOM 重渲染都必须恢复 hidden、inline left/top 和按钮 `is-open`，否则会留下脱离侧栏的浮层。关闭、返回、Escape、外部点击和已盘点的主菜单 action 已统一经过共享清理，真实浏览器重挂载仍需矩阵验收。
 4. 主菜单和联系人 FAB点击处理依靠 `stopPropagation` 加 document click。键盘激活、PointerEvent、Shadow DOM composedPath、触控滑动结束都没有同等证据。
 5. 移动头部加号与底部 FAB共用 menu id。需验证任一入口打开后另一入口可正确关闭，且不会重复创建图标或重复绑定监听器。
 6. 联系人 FAB 的私聊路径打开既有 contacts modal，群聊路径进入群创建流程，频道按钮是禁用提示。三者不能在组件化时被误合并为同一导航动作。
@@ -47,7 +49,7 @@
 | 移动竖屏 | 主菜单、More、设置 More、联系人 FAB 逐层打开；一次 Android 返回只关闭最上层且保持聊天 hash；第二次返回才交给下层协调器。 |
 | 联系人移动双入口 | 头部加号和底部 FAB分别打开同一 menu；打开一个后点击另一个不会产生双状态；私聊、群聊、频道提示均关闭菜单。 |
 | standalone 设置/联系人页 | 无 `chat.js` 时 `chat_layout_base.html` stub 仍可开关；点击外部只关闭菜单，不破坏搜索结果下拉、表单提交和页面导航。 |
-| body re-parent | More 打开后检查 parent、left/top；关闭、Escape、返回、切换视图后恢复 hidden、位置和按钮标记。 |
+| body re-parent | More 打开后检查 parent、left/top；关闭、Escape、返回、点击外部、菜单 action 和切换视图后恢复 hidden、位置和按钮标记。Node 清理探针已通过，真实浏览器重挂载仍待验收。 |
 | 触控/键盘/可访问性 | Pointer/touch 点击、Enter/Space、Escape、焦点回收和按钮 aria/title；菜单项可见且不被短高视口裁切。 |
 | 回归 | 运行现有 `chat/tests/js/mobile_portrait_liquid_glass.test.js`、`history_search_back.test.js`、`landscape_workspace.test.js`，并新增菜单/FAB 调用计数和 DOM 状态探针。 |
 

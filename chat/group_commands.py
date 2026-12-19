@@ -191,8 +191,8 @@ def describe(row, status=200):
                                                     status=ConversationMember.Status.ACTIVE)
         if not group or not active.filter(user_id=row.owner_id).exists():
             raise Rejected('group_result_unavailable', 403)
-        from .views import _avatar_color, _initials
-        result.update(avatar_url=group.avatar if group.avatar.startswith('/groups/image/') else '',
+        from .views import _avatar_color, _group_avatar_url, _initials
+        result.update(avatar_url=_group_avatar_url(group),
                       initials=_initials(group.name), avatar_color=_avatar_color(group.name),
                       membership_version=group.membership_version, is_secure=True,
                       id=group.pk, name=group.name, type=group.type,

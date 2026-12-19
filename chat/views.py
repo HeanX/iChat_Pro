@@ -85,7 +85,9 @@ def _display_name(user):
 
 
 def _privacy_settings_for(user):
-    settings_obj, _ = UserPrivacySettings.objects.get_or_create(user=user)
+    settings_obj, _ = UserPrivacySettings.objects.get_or_create(
+        user=user, defaults={'profile_photo_visibility': 'nobody'},
+    )
     return settings_obj
 
 
@@ -98,22 +100,30 @@ def _can_view_privacy_field(viewer, target, field_name):
 
 
 def _avatar_url(request, user):
-    """Return absolute avatar image URL for a user, respecting profile-photo privacy."""
+    from accounts.models import authorized_avatar_url
+
     viewer = getattr(request, 'user', None)
-    if viewer and getattr(viewer, 'is_authenticated', False):
-        if not _can_view_privacy_field(viewer, user, 'profile_photo_visibility'):
-            return ''
+    if not getattr(viewer, 'is_authenticated', False):
+        return ''
+    url = authorized_avatar_url(viewer.pk, user)
+    return request.build_absolute_uri(url) if url else ''
+
+
+def _group_avatar_url(group):
+    """For active members only. Never echo legacy URLs or another group's path."""
+    from django.core import signing
+    from django.urls import reverse
+
+    if group.type != Conversation.Type.GROUP or group.status != Conversation.Status.ACTIVE or not group.avatar:
+        return ''
+    token = group.avatar.rstrip('/').rsplit('/', 1)[-1]
     try:
-        if user.profile and user.profile.avatar:
-            timestamp = int(user.profile.updated_at.timestamp())
-            return request.build_absolute_uri(f"{user.profile.avatar.url}?t={timestamp}")
-    except Exception:
-        try:
-            if user.profile and user.profile.avatar:
-                return request.build_absolute_uri(user.profile.avatar.url)
-        except Exception:
-            pass
-    return ''
+        owner, filename = signing.Signer(salt='group-image').unsign(token).split(':', 1)
+    except (signing.BadSignature, ValueError):
+        return ''
+    if owner != str(group.pk) or not filename:
+        return ''
+    return group.avatar if group.avatar == reverse('group_image', args=[group.pk, token]) else ''
 
 
 def _are_contacts(user, peer):
@@ -585,7 +595,7 @@ def conversations_list_view(request, *, preview=False):
                 'name': name,
                 'initials': _initials(name),
                 'avatar_color': _avatar_color(name),
-                'avatar_url': conversation.avatar if conversation.avatar.startswith('/groups/image/') else '',
+                'avatar_url': _group_avatar_url(conversation) if membership.status == ConversationMember.Status.ACTIVE else '',
                 'member_count': ConversationMember.objects.filter(
                     conversation=conversation,
                     status=ConversationMember.Status.ACTIVE,
@@ -1324,14 +1334,17 @@ def update_group_view(request, conversation_id):
     data = _json_body(request)
     if "name" in data:
         conversation.name = data["name"].strip() or conversation.name
+    previous_avatar = conversation.avatar
     if "avatar" in data:
         conversation.avatar = data["avatar"].strip()
     conversation.save(update_fields=["name", "avatar", "updated_at"])
+    if conversation.avatar != previous_avatar:
+        _invalidate_group_avatars(conversation)
 
     return JsonResponse({
         "id": conversation.id,
         "name": conversation.name,
-        "avatar": conversation.avatar,
+        "avatar": _group_avatar_url(conversation),
     })
 
 
@@ -1514,7 +1527,7 @@ def group_invite_candidates_view(request, conversation_id):
             reason_code = "pending_invitation"
             reason = "已经有待处理邀请的人"
         else:
-            privacy, _ = UserPrivacySettings.objects.get_or_create(user=user)
+            privacy = _privacy_settings_for(user)
             if privacy.who_can_add_me_to_groups == "nobody":
                 can_invite = False
                 reason_code = "not_allowed"
@@ -1590,7 +1603,7 @@ def pending_group_invitations_view(request):
                 "status": inv.status,
                 "group_id": inv.conversation_id,
                 "group_name": inv.conversation.name or f"Group #{inv.conversation_id}",
-                "group_avatar": inv.conversation.avatar,
+                "group_avatar": "",  # Pending invitees are not active members.
                 "group_initials": _initials(inv.conversation.name or "G"),
                 "group_avatar_color": _avatar_color(inv.conversation.name or "G"),
                 "inviter_id": inv.inviter_id,
@@ -1647,7 +1660,7 @@ def _group_invitation_push_payload(invitation):
         'invitation_id': invitation.id,
         'group_id': invitation.conversation_id,
         'group_name': conversation.name or f'Group #{invitation.conversation_id}',
-        'group_avatar': conversation.avatar,
+        'group_avatar': '',
         'group_initials': _initials(conversation.name or "G"),
         'group_avatar_color': _avatar_color(conversation.name or "G"),
         'inviter_id': invitation.inviter_id,
@@ -1755,8 +1768,21 @@ def _commit_group_membership_change(conversation, actor_id, member, change, *,
         member.status = status
         member.left_at = timezone.now()
         member.save(update_fields=['status', 'left_at'])
+    # Losing the last shared conversation can revoke visibility in both directions.
+    _invalidate_group_avatars(conversation, member)
     affected_id = member.user_id if member and change != 'group_dissolved' else None
     _publish_group_membership_change(conversation, actor_id, change, affected_id)
+
+
+def _invalidate_group_avatars(conversation, departed=None):
+    from accounts.avatar_events import invalidate_viewers
+
+    viewer_ids = set(ConversationMember.objects.filter(
+        conversation=conversation, status=ConversationMember.Status.ACTIVE,
+    ).values_list('user_id', flat=True))
+    if departed is not None:
+        viewer_ids.add(departed.user_id)
+    invalidate_viewers(viewer_ids)
 
 
 def _publish_group_membership_change(conversation, actor_id, change, affected_id):
@@ -2627,7 +2653,7 @@ def _privacy_field_metadata():
 @login_required(login_url='login')
 def privacy_settings_view(request):
     """Get or update privacy settings for the current user."""
-    ps, _ = UserPrivacySettings.objects.get_or_create(user=request.user)
+    ps = _privacy_settings_for(request.user)
 
     if request.method == 'GET':
         return JsonResponse({

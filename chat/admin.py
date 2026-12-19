@@ -83,9 +83,16 @@ class CustomUserAdmin(BaseUserAdmin):
         self.message_user(request, _(f"{updated} user(s) activated."))
 
     @admin.action(description=_("Deactivate selected users"))
+    @transaction.atomic
     def deactivate_users(self, request, queryset):
-        updated = queryset.update(is_active=False)
-        for user in queryset:
+        from functools import partial
+        from accounts.avatar_events import notify_subject
+
+        # Bulk update bypasses post_save and can change the admin list filter.
+        users = list(queryset.select_for_update().only('id', 'username'))
+        updated = User.objects.filter(pk__in=[user.pk for user in users]).update(is_active=False)
+        for user in users:
+            transaction.on_commit(partial(notify_subject, user.pk), robust=True)
             AdminOperationLog.objects.create(
                 admin=request.user,
                 action=AdminOperationLog.Action.DEACTIVATE_USER,

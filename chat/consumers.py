@@ -990,20 +990,9 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
 
     @staticmethod
     def avatar_url(user, viewer_id):
-        from accounts.models import may_see_avatar
-        if not may_see_avatar(viewer_id, user):
-            return ""
-        try:
-            if user.profile and user.profile.avatar:
-                timestamp = int(user.profile.updated_at.timestamp())
-                return f"{user.profile.avatar.url}?t={timestamp}"
-        except Exception:
-            try:
-                if user.profile and user.profile.avatar:
-                    return user.profile.avatar.url
-            except Exception:
-                pass
-        return ''
+        from accounts.models import authorized_avatar_url
+
+        return authorized_avatar_url(viewer_id, user)
 
     @staticmethod
     def display_name(user):

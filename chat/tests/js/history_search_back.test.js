@@ -80,3 +80,36 @@ test('handleMobileBack does not swallow an open history search without its close
   vm.runInContext(match[0], context);
   assert.equal(context.handleMobileBack(), 'unhandled');
 });
+
+test('handleMobileBack closes AI search before generic menus', () => {
+  let closed = 0;
+  const aiSearch = element('ai-search-overlay');
+  aiSearch.classList.contains = () => false;
+  const menu = element('main-menu-dropdown');
+  const context = vm.createContext({
+    window: {
+      innerWidth: 390,
+      location: { hash: '#ai-assistant-open' },
+      closeActiveAvatarEditor: () => false,
+      iChatFileTransfer: { dismissImageUpload: () => false },
+    },
+    document: {
+      documentElement: { hasAttribute: () => false },
+      getElementById: id => id === 'key-vault-dialog'
+        ? element(id)
+        : id === 'image-preview-viewer'
+          ? element(id)
+          : id === 'ai-search-overlay'
+            ? aiSearch
+            : id === 'main-menu-dropdown' ? menu : null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    },
+    closeAiSearch: () => { closed++; aiSearch.classList.contains = () => true; },
+    isStandaloneMobilePanel: () => false,
+    backToSidebar: () => { throw Error('chat navigation should not run'); },
+  });
+  vm.runInContext(match[0], context);
+  assert.equal(context.handleMobileBack(), 'handled');
+  assert.equal(closed, 1);
+});

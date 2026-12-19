@@ -4562,6 +4562,15 @@ function handleMobileBack() {
     return 'unhandled';
   }
 
+  // AI history search owns its overlay and highlights. Consume its return
+  // before generic dropdowns so one back action clears only the active search.
+  const aiSearch = document.getElementById('ai-search-overlay');
+  if (aiSearch && !aiSearch.classList.contains('hidden')) {
+    if (typeof closeAiSearch === 'function') closeAiSearch();
+    else aiSearch.classList.add('hidden');
+    return 'handled';
+  }
+
   // 4. Dropdown menus, FAB menu, emoji picker, and in-chat search overlay
   const menuIds = [
     'main-menu-more-submenu',
@@ -4589,13 +4598,6 @@ function handleMobileBack() {
     else chatSearch.classList.add('hidden');
     return 'handled';
   }
-  const aiSearch = document.getElementById('ai-search-overlay');
-  if (aiSearch && !aiSearch.classList.contains('hidden')) {
-    if (typeof closeAiSearch === 'function') closeAiSearch();
-    else aiSearch.classList.add('hidden');
-    return 'handled';
-  }
-
   // 5. Message multi-select mode
   if (typeof isSelectingMessages !== 'undefined' && isSelectingMessages) {
     if (typeof exitSelectMode === 'function') exitSelectMode();

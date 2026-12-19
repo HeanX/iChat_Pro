@@ -18,6 +18,14 @@ class UserProfileAdmin(admin.ModelAdmin):
     search_fields = ('user__username', 'nickname')
     readonly_fields = ('avatar', 'avatar_revision', 'profile_revision')
 
+    def has_delete_permission(self, request, obj=None):
+        # Never reset the revision lineage by removing a standalone profile.
+        # The user admin still needs its normal cascade permission check.
+        match = request.resolver_match
+        if match and getattr(match.func, 'model_admin', None) is self:
+            return False
+        return super().has_delete_permission(request, obj)
+
     def get_readonly_fields(self, request, obj=None):
         return self.readonly_fields + (('user',) if obj else ())
 

@@ -5,7 +5,8 @@ import logging
 import uuid
 from datetime import timedelta
 
-from django.contrib.auth import get_user_model
+from django.contrib.auth import HASH_SESSION_KEY, get_user_model
+from django.utils.crypto import constant_time_compare
 from django.core import signing
 from django.db import transaction
 from django.http import JsonResponse
@@ -41,7 +42,7 @@ State = Command.State
 ACTIVE = (State.PENDING, State.PROCESSING)
 OPERATIONS = ('profile', 'birthday', 'standalone', 'avatar', 'clear')
 LIFETIME = timedelta(minutes=10)
-DOCUMENT_SALT = 'accounts.profile.document.v1'
+DOCUMENT_SALT = 'accounts.profile.document.v2'
 COMMAND_SALT = 'accounts.profile.command.v1'
 
 
@@ -63,7 +64,7 @@ def scope(request):
 def document(request, profile, instance=None):
     """Issued with the authenticated page. Never obtain a fresh scope on a stale page."""
     return signing.dumps([request.user.pk, scope(request), instance or uuid.uuid4().hex,
-                          profile.profile_revision, profile.avatar_revision], salt=DOCUMENT_SALT)
+                          profile.pk, profile.profile_revision, profile.avatar_revision], salt=DOCUMENT_SALT)
 
 
 def unpack(token, salt, *, max_age=86400):
@@ -78,7 +79,15 @@ def lock_actor(request):
         check_locked_actor(request.user.pk, request_session(request))
     except PayloadError:
         raise Rejected('inactive_profile_session', 403)
-    return UserProfile.objects.select_for_update().get(user_id=request.user.pk)
+    profile = UserProfile.objects.select_related('user').select_for_update().filter(
+        user_id=request.user.pk,
+    ).first()
+    if profile is None:
+        raise Rejected('missing_profile')
+    # Password reset can invalidate authentication without deleting the session row.
+    if not constant_time_compare(request.session.get(HASH_SESSION_KEY, ''), profile.user.get_session_auth_hash()):
+        raise Rejected('inactive_profile_session', 403)
+    return profile
 
 
 def expire(command):
@@ -92,17 +101,19 @@ def describe(command):
     return {'id': str(command.pk), 'state': command.state, 'operation': command.operation}
 
 
-def locked_command(request, ticket):
+def locked_command(request, ticket, *, inspect_only=False):
     user_id, digest, instance, key = unpack(ticket, COMMAND_SALT)
     if user_id != request.user.pk or digest != scope(request):
         raise Rejected('profile_session_changed', 403)
     proof = request.headers.get('X-Profile-Document', '')
     # The document must be fresh at begin. Once issued, the command has its own
     # expiry and status window, even if the page expires a second later.
-    owner, session, window, base_profile, base_avatar = unpack(proof, DOCUMENT_SALT, max_age=None)
+    owner, session, window, profile_id, base_profile, base_avatar = unpack(proof, DOCUMENT_SALT, max_age=None)
     if (user_id, digest, instance) != (owner, session, window):
         raise Rejected('profile_document_mismatch', 403)
     profile = lock_actor(request)
+    if not inspect_only and profile.pk != profile_id:
+        raise Rejected('stale_profile')
     command = Command.objects.select_for_update().filter(
         pk=key, user_id=user_id, session_digest=digest, document_id=instance,
     ).first()
@@ -117,7 +128,7 @@ def control(request):
     action = request.POST.get('action')
     if action in ('cancel', 'status'):
         with transaction.atomic():
-            _, command = locked_command(request, request.POST.get('ticket', ''))
+            _, command = locked_command(request, request.POST.get('ticket', ''), inspect_only=True)
             expire(command)
             if action == 'cancel' and command.state in ACTIVE:
                 command.state = State.CANCELLED
@@ -128,12 +139,14 @@ def control(request):
             return JsonResponse(describe(command))
     if action not in ('begin', 'pending'):
         raise Rejected('invalid_action', 400)
-    uid, digest, instance, profile_version, avatar_version = unpack(
+    uid, digest, instance, profile_id, profile_version, avatar_version = unpack(
         request.POST.get('document', ''), DOCUMENT_SALT)
     if uid != request.user.pk or digest != scope(request):
         raise Rejected('profile_session_changed', 403)
     with transaction.atomic():
         profile = lock_actor(request)
+        if profile.pk != profile_id:
+            raise Rejected('stale_profile')
         active = Command.objects.select_for_update().filter(user_id=uid, state__in=ACTIVE).first()
         if active:
             expire(active)

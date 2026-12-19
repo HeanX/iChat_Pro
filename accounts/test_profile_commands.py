@@ -329,3 +329,45 @@ class ProfileWriteTests(TestCase):
         self.assertEqual(current['first_name'], 'Updated')
         self.assertEqual(current['profile_revision'], 1)
         self.assertEqual(current['avatar_revision'], 0)
+
+    def test_profile_recreated_at_same_revision_rejects_old_scope(self):
+        ticket = self.begin()
+        UserProfile.objects.filter(user=self.alice).delete()
+        self.assertEqual(self.send(ticket, {'bio': 'old'}).status_code, 409)
+        new = UserProfile.objects.create(user=self.alice)
+        self.assertEqual(self.send(ticket, {'bio': 'old'}).status_code, 409)
+        self.assertEqual(self.state(ticket, 'cancel'), 'cancelled')
+        self.assertEqual(self.start().status_code, 409)
+        new.refresh_from_db()
+        self.assertEqual(new.bio, '')
+
+    def test_admin_profile_cannot_be_deleted_independently(self):
+        from django.urls import reverse
+
+        self.alice.is_superuser = self.alice.is_staff = True
+        self.alice.save(update_fields=['is_superuser', 'is_staff'])
+        pk = self.alice.profile.pk
+        path = reverse('admin:accounts_userprofile_delete', args=[pk])
+        self.assertEqual(self.client.post(path, {'post':'yes'}).status_code, 403)
+        listing = reverse('admin:accounts_userprofile_changelist')
+        self.client.post(listing, {'action':'delete_selected', '_selected_action':pk, 'post':'yes'})
+        self.assertTrue(UserProfile.objects.filter(pk=pk).exists())
+        path = reverse('admin:auth_user_delete', args=[self.alice.pk])
+        self.assertEqual(self.client.get(path).context['perms_lacking'], set())
+
+    def test_password_reset_between_staging_and_publication(self):
+        ticket = self.begin('avatar')
+        stage = writes.stage_image
+
+        def reset(*args):
+            stage(*args)
+            self.alice.set_unusable_password()
+            self.alice.save(update_fields=['password'])
+
+        with patch.object(writes, 'stage_image', reset):
+            result = self.send(ticket, {'cropped_data':picture()}, AVATAR)
+        self.assertEqual(result.status_code, 403)
+        self.assertEqual(ProfileCommand.objects.get().state, 'failed')
+        self.assertFalse(any(f.is_file() for f in self.media.rglob('*')))
+        self.assertEqual(UserProfile.objects.get(user=self.alice).avatar_revision, 0)
+        self.assertFalse(UserProfileUpdateLog.objects.exists())

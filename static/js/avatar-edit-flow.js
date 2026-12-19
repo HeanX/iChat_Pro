@@ -70,7 +70,7 @@
       edit.focus?.focus({preventScroll:true});
       window.scrollTo(edit.x, edit.y);
     }
-    if (!popped && !departing && history.state?.avatarEdit && location.pathname === editorPath) {
+    if (!popped && !departing && history.state?.avatarEdit && edit.pushed) {
       history.back();
     }
     if (message && !departing) profileToast(message);
@@ -144,7 +144,7 @@
   window.openAvatarEditor = async input => {
     const file = input.files?.[0];
     input.value = '';
-    if (!file || gate || active || profileSaving || leaving || vaultOpen() || !isProfileOwnerCurrent()) return;
+    if (!file || history.state?.avatarEdit || gate || active || profileSaving || leaving || vaultOpen() || !isProfileOwnerCurrent()) return;
     if (unresolved) {
       profileSaving = true;
       try {
@@ -176,6 +176,12 @@
       dialog.querySelector('#ae-close-btn').onclick = () => {
         if (!vaultOpen()) finish(edit);
       };
+      // Reserve Back before the first visible frame, even while begin or
+      // status is pending. The crop URL itself requires a verified ticket.
+      returnUrl = location.href;
+      returnState = history.state;
+      history.pushState({avatarEdit:true}, '', returnUrl);
+      edit.pushed = true;
       dialog.showModal();
       lucide.createIcons();
       const ticket = await edit.ready;
@@ -183,9 +189,7 @@
       const status = await profileCommands.inspect(ticket);
       if (status.state !== 'pending') return finish(edit, '本次编辑已过期');
       if (!owned(edit) || vaultOpen()) return finish(edit, '请重新确认登录状态');
-      returnUrl = location.href;
-      returnState = history.state;
-      history.pushState({avatarEdit:true}, '', editorPath);
+      history.replaceState({avatarEdit:true}, '', editorPath);
       edit.source = URL.createObjectURL(file);
       mountAvatarCropper(dialog, edit.source, edit.listeners.signal,
         message => finish(edit, message), (image, circle) => save(edit, image, circle));
@@ -213,7 +217,7 @@
   window.addEventListener('popstate', () => {
     if (active && !active.closed) {
       if (vaultOpen()) {
-        history.pushState({avatarEdit:true}, '', editorPath);
+        history.pushState({avatarEdit:true}, '', active.source ? editorPath : returnUrl);
         return;
       }
       finish(active, '', true);

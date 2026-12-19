@@ -248,6 +248,26 @@ def check_page(page, image, output, mode, with_avatar):
             valueBefore === selectedGroupAvatarBase64""")
         assert page.input_value('#profile-edit-form [name=bio]') == 'Keep this draft'
 
+    for action in ('begin', 'status'):
+        page.evaluate('''action => {
+            const send = window.fetch;
+            window.releasePending = null;
+            window.fetch = async (url, opts) => {
+                const result = await send(url, opts);
+                if (String(url).endsWith('/api/profile/commands/') && opts.body.get('action') === action) {
+                    window.fetch = send;
+                    await new Promise(resolve => { window.releasePending = resolve; });
+                }
+                return result;
+            };
+        }''', action)
+        page.set_input_files('#profile-avatar-input', image)
+        page.wait_for_function('!!window.releasePending')
+        assert page.evaluate('''location.pathname === '/' && history.state?.avatarEdit &&
+            document.querySelector('#avatar-editor:modal') && !document.querySelector('#ae-image').src''')
+        page.go_back()
+        page.evaluate('releasePending()')
+        returned()
     open_crop()
     output.mkdir(parents=True, exist_ok=True)
     page.screenshot(path=output / f'{mode}-crop.png')

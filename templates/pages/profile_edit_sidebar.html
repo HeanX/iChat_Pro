@@ -353,7 +353,7 @@
   }
 
   async function saveCurrentProfile(form, operation) {
-    if (!isProfileOwnerCurrent()) throw new Error('账号已变更，请重新加载');
+    if (!window.profileLoginCurrent()) throw new Error('账号已变更，请重新加载');
     const generation = ++profileGeneration;
     const fields = new FormData();
     const allowed = operation === 'birthday'
@@ -371,7 +371,7 @@
     const ticket = await profileCommands.begin(operation);
     let response, data;
     try {
-      if (generation !== profileGeneration || !isProfileOwnerCurrent()) throw new Error();
+      if (generation !== profileGeneration || !window.profileLoginCurrent()) throw new Error();
       response = await fetch(form.action, {
         method: 'POST', redirect: 'error',
         headers: {
@@ -395,7 +395,7 @@
       var message = firstKey ? errors[firstKey][0] : (data.error || '保存失败');
       throw new Error(message);
     }
-    if (!data.document || !syncProfileUi(data.profile, generation, fields)) {
+    if (!window.profileLoginCurrent() || !data.document || !syncProfileUi(data.profile, generation, fields)) {
       throw new Error('资料已变化，已保留输入，请重新加载确认');
     }
     confirmedProfileRevision = data.profile.profile_revision;

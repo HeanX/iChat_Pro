@@ -387,6 +387,8 @@ def check_page(page, image, output, mode, with_avatar):
     assert ('is_circle=' + ('0' if mode == 'desk' else '1')) in saved.value.request.post_data
     returned()
     assert page.evaluate('cropPosts') == 1
+    assert page.input_value('#profile-username-input') == page.evaluate('ownerSample.username')
+    assert page.evaluate("document.querySelector('.settings-template-name').textContent.trim() === ownerSample.display_name")
     assert page.evaluate("document.querySelectorAll('[data-profile-slot] > img').length === 4")
     # Block a committed POST in the browser, close, then reuse the same form.
     open_crop()
@@ -422,7 +424,88 @@ def check_page(page, image, output, mode, with_avatar):
     page.wait_for_function("""document.querySelectorAll('[data-profile-slot] > img').length === 4 &&
         document.querySelector('#profile-username-input').value &&
         document.querySelector('.settings-template-name').textContent.trim()""")
-    print(mode, 'service upload and legacy refresh OK', flush=True)
+    page.evaluate('''async () => {
+        const send = window.fetch, sync = syncProfileUi;
+        let gets = 0, writes = 0, fail = false, storageDenied = false;
+        const remove = Storage.prototype.removeItem;
+        const show = () => window.dispatchEvent(new PageTransitionEvent('pageshow'));
+        const idle = async () => {
+            for (let i = 0; i < 100 && (window.pendingReads || !gets); ++i)
+                await new Promise(r => setTimeout(r, 20));
+            await new Promise(r => setTimeout(r, 50));
+        };
+        const view = lastSidebarView;
+        window.pendingReads = 0;
+        try {
+            syncProfileUi = (...args) => { writes++; return sync(...args); };
+            window.fetch = async (url, opts) => {
+                if (String(url) !== '/api/profile/me/') return send(url, opts);
+                gets++;
+                window.pendingReads++;
+                try {
+                    if (fail) throw Error('offline');
+                    const response = await send(url, opts);
+                    if (!response.ok) throw Error('read denied');
+                    return response;
+                } finally { window.pendingReads--; }
+            };
+            sessionStorage.setItem('ae_pending_image', 'unused');
+            sessionStorage.setItem('ae_updated_avatar', 'untrusted?legacy=1');
+            show(); show(); show();
+            await idle();
+            if (gets !== 1 || writes || lastSidebarView !== view ||
+                sessionStorage.getItem('ae_updated_avatar') || sessionStorage.getItem('ae_pending_image'))
+                throw Error('legacy signal replayed');
+            Storage.prototype.removeItem = function(key) {
+                if (key.startsWith('ae_')) { storageDenied = true; throw Error('denied'); }
+                return remove.call(this, key);
+            };
+            fail = true;
+            show(); show();
+            await idle();
+            if (!storageDenied || gets !== 2 || writes) throw Error('unsafe storage fallback');
+            fail = false;
+            window.dispatchEvent(new Event('online'));
+            await idle();
+            if (gets !== 3 || writes || lastSidebarView !== view) throw Error('retry changed UI');
+        } finally {
+            window.fetch = send;
+            syncProfileUi = sync;
+            Storage.prototype.removeItem = remove;
+        }
+    }''')
+    print(mode, 'legacy replay, denied storage and read-only recovery OK', flush=True)
+    # Hold a real birthday reply across a simulated login rotation. No old
+    # renderer, proof replacement or success path may run in the old document.
+    page.evaluate('''() => {
+        const send = window.fetch;
+        const original = syncProfileUi;
+        const proof = profileCommands.proof();
+        window.lateWrites = 0;
+        syncProfileUi = (...args) => { lateWrites++; return original(...args); };
+        window.fetch = async (...args) => {
+            const response = await send(...args);
+            if (String(args[0]).endsWith('/api/profile/me/') && args[1]?.method === 'POST') {
+                if (!response.ok) throw Error('expected birthday commit');
+                await new Promise(resolve => { window.releaseBirthday = resolve; });
+            }
+            return response;
+        };
+        document.querySelector('#profile-birthday-input').value = '2000-02-02';
+        window.lateBirthday = postProfileForm(document.querySelector('#profile-edit-form'), 'birthday')
+            .then(() => false, () => lateWrites === 0 && proof === profileCommands.proof());
+    }''')
+    page.wait_for_function('!!window.releaseBirthday')
+    csrf = next(c for c in page.context.cookies() if c['name'] == 'csrftoken')
+    try:
+        page.context.add_cookies([dict(csrf, value='z' * 32)])
+        assert page.evaluate('''async () => { releaseBirthday(); return await lateBirthday; }''')
+    finally:
+        page.context.add_cookies([csrf])
+    page.reload()
+    page.wait_for_function('!!window.iChatKeyVault?.current()')
+    assert page.input_value('#profile-birthday-input') == '2000-02-02'
+    print(mode, 'late birthday response suppressed and reloaded OK', flush=True)
 
 
 def check_group_publication(page, image, mode):

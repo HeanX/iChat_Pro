@@ -30,6 +30,8 @@
 
   const sameLogin = () => !leaving && !!login && isProfileOwnerCurrent() &&
     document.cookie.split(';').some(s => s.trim() === login);
+  // A still-mounted sidebar can outlive its authenticated browser session.
+  window.profileLoginCurrent = () => !gate && sameLogin();
   let legacyPending = false;
   let legacyReading = false;
   let storageUnavailable = false;
@@ -247,7 +249,7 @@
   window.openAvatarEditor = async input => {
     const file = input.files?.[0];
     input.value = '';
-    if (!file || history.state?.avatarEdit || gate || active || profileSaving || leaving || vaultOpen() || !isProfileOwnerCurrent()) return;
+    if (!file || history.state?.avatarEdit || gate || active || profileSaving || vaultOpen() || !sameLogin()) return;
     if (unresolved) {
       profileSaving = true;
       try {
@@ -258,7 +260,7 @@
       } finally {
         profileSaving = false;
       }
-      if (leaving || vaultOpen() || !isProfileOwnerCurrent()) return;
+      if (gate || vaultOpen() || !sameLogin()) return;
     }
     const dialog = document.getElementById('avatar-editor-template').content.firstElementChild.cloneNode(true);
     const edit = {
@@ -393,11 +395,13 @@
   });
   window.addEventListener('ichat:session-leaving', () => {
     leaving = true;
+    profileGeneration++;
     if (active) finish(active);
   });
   window.addEventListener('ichat:session-kept', () => { leaving = false; });
   window.addEventListener('ichat:session-ended', () => {
     leaving = true;
+    profileGeneration++;
     if (active) finish(active, '', true, true);
   });
 })();

@@ -325,7 +325,30 @@
     }
   }
 
-  function syncProfileUi(profile, generation = profileGeneration, submittedUsername) {
+  function reconcileProfileForm(form, profile, submitted) {
+    let conflict = false;
+    for (const key of ['first_name', 'last_name', 'bio', 'username', 'birthday']) {
+      const input = form.elements.namedItem(key);
+      if (!input) continue;
+      const value = profile[key].replace(/\r\n/g, '\n');
+      const original = input.defaultValue;
+      const expected = submitted?.get(key) ?? original;
+      if (input.value === expected) {
+        input.value = value;
+      } else if (value !== original && value !== input.value && value !== expected) {
+        conflict = true;
+      }
+      input.defaultValue = value;
+    }
+    const label = form.querySelector('#profile-birthday-label');
+    if (label) {
+      if (profile.birthday) label.textContent = profile.birthday;
+      else if (!label.querySelector('[data-i18n]')) label.textContent = 'Add Birthday';
+    }
+    return conflict;
+  }
+
+  function syncProfileUi(profile, generation = profileGeneration, submitted) {
     const fields = ['avatar', 'display_name', 'username', 'initials', 'avatar_color',
       'first_name', 'last_name', 'nickname', 'bio', 'birthday', 'phone_number', 'location'];
     if (!isProfileOwnerCurrent() || generation !== profileGeneration
@@ -335,6 +358,7 @@
       profileWriteStats.rejected++;
       return false;
     }
+    let conflict = false;
     for (const target of personalAvatarTargets) {
       try {
         if (!target.root?.isConnected || findPersonalRoot(target) !== target.root) {
@@ -343,26 +367,19 @@
         }
         renderPersonalAvatar(target, profile);
         if (target.slot === 'editor') {
-          const form = target.root.closest('form');
-          const input = form.querySelector('#profile-username-input');
-          if (input && input.value === (submittedUsername ?? input.defaultValue)) {
-            input.defaultValue = input.value = profile.username;
-          } else if (input && input.defaultValue !== profile.username && input.value !== profile.username) {
-            profileToast('用户名已变化，已保留草稿，请重新加载确认');
-          }
-          const birthday = form.querySelector('#profile-birthday-input');
-          const label = form.querySelector('#profile-birthday-label');
-          if (birthday && label) {
-            if (birthday.value === birthday.defaultValue) birthday.value = profile.birthday;
-            birthday.defaultValue = profile.birthday;
-            if (profile.birthday) label.textContent = profile.birthday;
-            else if (!label.querySelector('[data-i18n]')) label.textContent = 'Add Birthday';
-          }
+          conflict = reconcileProfileForm(target.root.closest('form'), profile, submitted);
         }
       } catch (error) {
         profileWriteStats.errors++;
         console.warn('Profile target update failed', target.slot, error.name);
       }
+    }
+    if (conflict) {
+      profileToast(_t4('Profile changed. Your draft was kept. Reload to check before saving.',
+        '资料已变化，已保留草稿，请重新加载确认后再保存。',
+        '資料已變更，已保留草稿，請重新載入確認後再儲存。',
+        'プロフィールが変更されました。下書きを保持しました。再読み込みして確認してください。'));
+      return false;
     }
     return true;
   }
@@ -396,8 +413,8 @@
       var message = firstKey ? errors[firstKey][0] : (data.error || '保存失败');
       throw new Error(message);
     }
-    if (!syncProfileUi(data.profile, generation, fields.get('username'))) {
-      throw new Error('资料已变化，请重新加载确认');
+    if (!syncProfileUi(data.profile, generation, fields)) {
+      throw new Error('资料已变化，已保留输入，请重新加载确认');
     }
   }
 

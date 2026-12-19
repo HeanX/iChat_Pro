@@ -91,23 +91,80 @@ def check_draft(page, image, output, mode):
 
 
 
-def check_page(page, image, output, mode):
+def check_ownership(page):
+    """Reject ambiguous or replaced roots without interrupting the last valid target."""
+    page.evaluate("""() => {
+        const menu = document.querySelector('[data-profile-slot=menu]');
+        const drawer = document.querySelector('[data-profile-slot=drawer]');
+        const clone = menu.cloneNode(true);
+        const initial = menu.innerHTML;
+        const sample = {...ownerSample, initials: 'Z', avatar: ''};
+        const rejected = profileWriteStats.rejected;
+        menu.after(clone);
+        syncProfileUi(sample);
+        if (menu.innerHTML !== initial || clone.innerHTML !== initial ||
+            drawer.textContent.trim() !== 'Z') throw Error('ambiguous target');
+        menu.remove();
+        syncProfileUi(sample);
+        if (clone.innerHTML !== initial) throw Error('unregistered replacement');
+        clone.replaceWith(menu);
+        const owner = menu.dataset.profileOwner;
+        menu.dataset.profileOwner = 'other';
+        syncProfileUi(sample);
+        menu.dataset.profileOwner = owner;
+        if (menu.innerHTML !== initial || profileWriteStats.rejected !== rejected + 3)
+            throw Error('invalid target not rejected');
+        const errors = profileWriteStats.errors;
+        const bad = menu.firstElementChild.cloneNode(true);
+        menu.append(bad);
+        syncProfileUi({...sample, initials: 'Y'});
+        bad.remove();
+        if (drawer.textContent.trim() !== 'Y' || profileWriteStats.errors !== errors + 1)
+            throw Error('failure was not isolated');
+        syncProfileUi(ownerSample);
+    }""")
+
+
+def check_conflicts(page):
+    page.evaluate("""() => {
+        const form = document.querySelector('#profile-edit-form');
+        const original = profileToast;
+        const notices = [];
+        profileToast = message => notices.push(message);
+        try {
+            for (const key of ['birthday', 'first_name', 'last_name', 'username', 'bio']) {
+                const input = form.elements.namedItem(key);
+                const draft = key === 'birthday' ? '2003-02-03' : 'local_draft';
+                const newer = key === 'birthday' ? '2004-02-03' : 'remote_update';
+                input.value = draft;
+                notices.length = 0;
+                syncProfileUi({...ownerSample, [key]: newer});
+                if (input.value !== draft || input.defaultValue !== newer || notices.length !== 1)
+                    throw Error('unreported conflict: ' + key);
+                input.value = newer;
+                syncProfileUi(ownerSample);
+            }
+        } finally {
+            profileToast = original;
+        }
+    }""")
+
+
+def check_page(page, image, output, mode, with_avatar):
     page.evaluate("""() => {
         backToSidebar();
         navigateSidebar('settings-profile');
         const group = document.querySelector('#group-avatar-preview').parentElement;
         window.groupNodes = [...group.children];
         window.groupChanges = [];
-        const observer = new MutationObserver(records => groupChanges.push(...records));
-        observer.observe(group, {childList:true, attributes:true});
+        // The translator can reapply the same title during startup. Ignore only no-op writes.
+        const observer = new MutationObserver(records => groupChanges.push(...records.filter(
+            r => !(r.target === group && r.attributeName === 'title' && r.oldValue === group.title)
+        )));
+        observer.observe(group, {childList:true, attributes:true, attributeOldValue:true});
         for (const node of groupNodes.filter(n => n.id)) {
             observer.observe(node, {subtree:true, attributes:true, childList:true, characterData:true});
         }
-        window.ownerSample = {
-            user_id: myUserId, display_name:'Sample', initials:'S', avatar_color:'#007788',
-            username: 'sample_user', avatar:'', birthday:'2001-01-01', first_name:'', last_name:'',
-            nickname:'Sample', bio:'', location:'', phone_number:''
-        };
     }""")
     page.wait_for_selector('#profile-edit-form', state='visible')
     for selected in (False, True):
@@ -122,6 +179,7 @@ def check_page(page, image, output, mode):
         with page.expect_response('**/api/profile/me/') as request:
             page.locator('#profile-edit-form .profile-edit-save').click()
         assert request.value.status == 200
+        assert bool(request.value.json()['profile']['avatar']) == with_avatar
         page.wait_for_function("!document.querySelector('#profile-edit-form .profile-edit-save').disabled")
         with page.expect_response('**/api/profile/me/') as birthday:
             page.evaluate("""async () => {
@@ -131,6 +189,10 @@ def check_page(page, image, output, mode):
                 await saveBirthdayFromModal();
             }""")
         assert birthday.value.status == 200
+        payload = birthday.value.json()['profile']
+        assert bool(payload['avatar']) == with_avatar
+        assert payload['birthday'] == '2001-01-01'
+        page.evaluate("profile => window.ownerSample = {...profile, initials:'S'}", payload)
         page.evaluate("""() => {
             const image = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
             const icon = document.querySelector('#profile-edit-form .profile-edit-avatar-icon');
@@ -156,7 +218,11 @@ def check_page(page, image, output, mode):
             groupNodes.every(n => n.isConnected) &&
             fileBefore === document.querySelector('#group-avatar-file-input').files[0] &&
             valueBefore === selectedGroupAvatarBase64 && !profileWriteStats.errors""")
-        print(mode, 'protected draft', selected, flush=True)
+        print(mode, 'owner image', with_avatar, 'group image', selected, flush=True)
+    if with_avatar:
+        check_conflicts(page)
+        check_ownership(page)
+        return
     check_retry(page)
     page.set_input_files('#profile-avatar-input', image)
     assert page.evaluate("!document.querySelector('#profile-avatar-input').files.length")
@@ -190,7 +256,8 @@ def run(url, passwords, output, temp, check, **kwargs):
             page.route('**/api/ai/**', lambda route: route.fulfill(json={'enabled': False}))
             page.set_default_timeout(12000)
             demo_stage.login(page, url, ('demo_wanqing', 'demo_zhiyuan')[i], passwords[i], True)
-            check_page(page, image, output, mode)
+            for with_avatar in (False, True):
+                check_page(page, image, output, mode, with_avatar)
             page.close()
         browser.close()
 

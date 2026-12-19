@@ -5895,6 +5895,7 @@ function goToGroupCreateFinalStep() {
 }
 
 function removeSelectedMemberStep2(uid) {
+  if (groupSubmitInFlight || groupSubmitUnknown) return;
   selectedMemberIds.delete(String(uid));
   
   const cb = document.querySelector(`.group-member-checkbox-custom[value="${uid}"]`);

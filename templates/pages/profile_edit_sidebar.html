@@ -102,6 +102,7 @@
 {% include 'components/profile_command.html' %}
 {% include 'pages/avatar_editor.html' %}
 <script src="{% static 'js/avatar-edit-flow.js' %}?v=r1b1" nonce="{{ request.csp_nonce }}"></script>
+<script src="{% static 'js/account-avatar.js' %}?v=v011-a1" nonce="{{ request.csp_nonce }}"></script>
 <script nonce="{{ request.csp_nonce }}">
   window.addEventListener('pagehide', () => { profileGeneration++; });
 
@@ -321,7 +322,12 @@
           profileWriteStats.rejected++;
           continue;
         }
-        renderPersonalAvatar(target, profile);
+        const menuComponent = target.slot === 'menu' && target.root?.dataset.avatarComponent === 'v011';
+        if (menuComponent) {
+          if (!window.iChatAccountAvatar?.apply(profile, generation)) throw new Error('menu avatar rejected');
+        } else {
+          renderPersonalAvatar(target, profile);
+        }
         if (target.slot === 'editor') {
           conflict = reconcileProfileForm(target.root.closest('form'), profile, submitted);
         }

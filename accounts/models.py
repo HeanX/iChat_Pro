@@ -746,5 +746,10 @@ def authorized_avatar_url(viewer_id, target):
     profile = getattr(target, 'profile', None)
     if (profile and profile.avatar and is_avatar_peer(viewer_id, target.pk)
             and may_see_avatar(viewer_id, target)):
+        # The invalidation service needs the former audience as well as the
+        # current relationship graph when access is later revoked.
+        from .avatar_events import remember_avatar_viewer
+        if not remember_avatar_viewer(target.pk, viewer_id):
+            return ''
         return f'{profile.avatar.url}?t={profile.avatar_revision}'
     return ''

@@ -897,11 +897,11 @@ def _peer_avatar(viewer, user_id):
         raise Http404
     profile = get_object_or_404(UserProfile.objects.select_related('user'), user_id=user_id, user__is_active=True)
     user = profile.user
-    visible = may_see_avatar(viewer, user)
+    avatar_url = authorized_avatar_url(viewer, user)
     return JsonResponse({
         'viewer_id': viewer, 'user_id': user_id,
-        'avatar_revision': profile.avatar_revision if visible else 0,
-        'avatar_url': f'{profile.avatar.url}?t={profile.avatar_revision}' if visible and profile.avatar else '',
+        'avatar_revision': profile.avatar_revision if avatar_url else 0,
+        'avatar_url': avatar_url,
         'display_name': profile.nickname or user.get_full_name() or user.username,
     })
 

@@ -3635,7 +3635,7 @@ async function selectChat(chatId) {
   const conv = conversationsById[conversationId];
   if (!conv) return;
   if (activeChatId !== conversationId) {
-    filePreviewCache.clear();
+    if (typeof filePreviewCache !== 'undefined') filePreviewCache.clear();
     if (activeImageViewer) closeImagePreviewViewer();
   }
   saveActiveConversationDraftFromInput();
@@ -4439,7 +4439,7 @@ function clearMobileChatHashWithoutPush() {
 }
 
 function backToSidebar() {
-  filePreviewCache.clear();
+  if (typeof filePreviewCache !== 'undefined') filePreviewCache.clear();
   if (activeImageViewer) closeImagePreviewViewer();
   const layout = document.querySelector('.chat-layout');
   if (layout) layout.classList.remove('chat-window-active');
@@ -4502,7 +4502,7 @@ function handleMobileNavigation(restoreWideSelection = false) {
     }
   } else {
     if (layout?.classList.contains('chat-window-active')) {
-      filePreviewCache.clear();
+      if (typeof filePreviewCache !== 'undefined') filePreviewCache.clear();
       if (activeImageViewer) closeImagePreviewViewer();
     }
     if (layout) layout.classList.remove('chat-window-active');

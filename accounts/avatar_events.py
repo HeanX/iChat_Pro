@@ -21,12 +21,74 @@ logger = logging.getLogger(__name__)
 
 
 _EPOCH_TTL = 14 * 86400
+_AUDIENCE_TTL = 14 * 86400
+_AUDIENCE_LOCK_TTL = 2
 _RETRIES = ThreadPoolExecutor(max_workers=2, thread_name_prefix='avatar-hint')
 _RETRY_SLOTS = BoundedSemaphore(32)
 
 
 def _key(viewer_id):
     return f'avatar:epoch:v1:{viewer_id}'
+
+
+def _audience_key(subject_id):
+    return f'avatar:audience:v1:{subject_id}'
+
+
+def _audience_lock_key(subject_id):
+    return f'avatar:audience-lock:v1:{subject_id}'
+
+
+def remember_avatar_viewer(subject_id, viewer_id):
+    """Retain a short-lived record of viewers who received an authorized image.
+
+    The current relationship graph is insufficient for revocation. A viewer can
+    lose a contact or group relationship after receiving an image, so privacy
+    changes must also reach that former audience. This cache contains IDs only
+    and expires independently of the image URL.
+    """
+    if not subject_id or not viewer_id:
+        return False
+    token = secrets.token_hex(16)
+    lock_key = _audience_lock_key(subject_id)
+    try:
+        acquired = False
+        for _ in range(20):
+            if cache.add(lock_key, token, timeout=_AUDIENCE_LOCK_TTL):
+                acquired = True
+                break
+            time.sleep(0.01)
+        if not acquired:
+            logger.warning('Avatar audience checkpoint lock unavailable')
+            return False
+        key = _audience_key(subject_id)
+        audience = cache.get(key) or set()
+        audience = set(audience)
+        audience.add(int(viewer_id))
+        stored = cache.set(key, audience, timeout=_AUDIENCE_TTL)
+        if stored is False:
+            logger.warning('Avatar audience checkpoint write rejected')
+            return False
+        return True
+    except Exception:
+        # Authorization remains fail-closed. A cache outage must not make an
+        # image visible because the former audience could not be checkpointed.
+        logger.exception('Avatar audience checkpoint failed')
+        return False
+    finally:
+        try:
+            if cache.get(lock_key) == token:
+                cache.delete(lock_key)
+        except Exception:
+            logger.exception('Avatar audience checkpoint unlock failed')
+
+
+def remembered_avatar_viewers(subject_id):
+    try:
+        return set(cache.get(_audience_key(subject_id)) or ())
+    except Exception:
+        logger.exception('Avatar audience checkpoint read failed')
+        return set()
 
 
 def avatar_epoch(viewer_id):
@@ -144,12 +206,16 @@ def notify_subject(user_id, revision=None):
     viewers.update(Contact.objects.filter(contact_id=user_id).values_list('user_id', flat=True))
     contacts = viewers.copy()
     viewers.update(shared_avatar_members(user_id).values_list('user_id', flat=True))
+    # Include viewers from the recent authorized audience even when the
+    # relationship or privacy setting has already been removed.
+    historical = remembered_avatar_viewers(user_id)
+    viewers.update(historical)
     hint = {'user_id': user_id, 'invalidate_avatar': True}
     if revision is not None:
         visibility = UserPrivacySettings.objects.filter(user_id=user_id).values_list(
             'profile_photo_visibility', flat=True,
         ).first()
-        allowed = viewers if visibility == 'everyone' else contacts if visibility == 'contacts' else {user_id}
+        allowed = viewers if visibility == 'everyone' else contacts | historical if visibility == 'contacts' else {user_id} | historical
         _send(allowed, {**hint, 'avatar_revision': revision})
         return
     _send(viewers, hint)

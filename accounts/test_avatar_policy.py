@@ -78,6 +78,31 @@ class AvatarPolicyTests(TestCase):
         self.assertIn('no-store', response['Cache-Control'])
         self.assertNotIn(b'secret.png', self.client.get('/contacts/search/?q=owner').content)
 
+    def test_privacy_change_notifies_recent_audience_after_relationship_is_gone(self):
+        from . import avatar_events as events
+
+        # This viewer was authorized earlier, then ceased to be a current
+        # contact. The historical audience must still receive revocation.
+        events.remember_avatar_viewer(self.owner.pk, self.viewer.pk)
+        Contact.objects.filter(user=self.viewer, contact=self.owner).delete()
+        UserPrivacySettings.objects.filter(user=self.owner).update(
+            profile_photo_visibility='nobody',
+        )
+        with patch('accounts.avatar_events._send') as send:
+            events.notify_subject(self.owner.pk, revision=6)
+        self.assertTrue(send.called)
+        viewers, payload = send.call_args.args
+        self.assertIn(self.viewer.pk, viewers)
+        self.assertEqual(payload['user_id'], self.owner.pk)
+        self.assertTrue(payload['invalidate_avatar'])
+
+    def test_avatar_read_fails_closed_when_audience_checkpoint_is_rejected(self):
+        from . import avatar_events as events
+
+        Contact.objects.create(user=self.viewer, contact=self.owner)
+        with patch.object(events.cache, 'set', return_value=False):
+            self.assertEqual(self.client.get(self.path).json()['avatar_url'], '')
+
 
 class AvatarEpochTests(TestCase):
     def test_tabs_share_epoch_and_eviction_does_not_restore_it(self):

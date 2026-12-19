@@ -245,7 +245,7 @@
         if (existingConv && (allowSameConversation || String(existingConv.id) !== String(window.activeChatId))) {
           if (!allItems.some(function (c) { return String(c.id) === String(existingConv.id); })) {
             allItems.push(normalizeForwardTargetAvatar(Object.assign({}, existingConv, {
-              avatar_url: existingConv.avatar_url || user.avatar_url || '',
+              avatar_url: '',
               avatar_color: existingConv.avatar_color || user.avatar_color || '#5c6bc0',
             })));
           }
@@ -259,7 +259,7 @@
           username: user.username,
           peer_user_type: user.user_type || 'user',
           initials: (user.nickname || user.username || '?').slice(0, 2).toUpperCase(),
-          avatar_url: firstNonEmpty(user.avatar_url, user.peer_avatar_url, user.profile_avatar_url),
+          avatar_url: '',
           avatar_color: user.avatar_color || '#5c6bc0',
         }));
       });
@@ -450,7 +450,7 @@
   function normalizeForwardTargetAvatar(target) {
     if (!target) return target;
     var conv = findConversationForForwardTarget(target);
-    var avatarUrl = firstNonEmpty(
+    var avatarUrl = target.type === 'single' && !target.is_ai_assistant ? '' : firstNonEmpty(
       target.avatar_url,
       target.peer_avatar_url,
       target.profile_avatar_url,

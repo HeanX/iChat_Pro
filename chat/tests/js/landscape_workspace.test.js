@@ -392,7 +392,8 @@ test('search sidebar private_chats matches single conversations and empty scopes
     },
   };
   vm.createContext(sandbox);
-  vm.runInContext(searchSlice, sandbox);
+  vm.runInContext(extractSlice(CHAT_JS_SOURCE, 'function peerAvatarAttr(', 'function bindConversationAvatar(') +
+    '\n' + searchSlice, sandbox);
 
   // 1. Default 'all' scope shows both single & group (excluding AI assistant)
   sandbox.showSearchEmpty();

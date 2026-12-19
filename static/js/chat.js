@@ -1638,6 +1638,9 @@ async function fetchConversations(autoSelect = true) {
     const data = await apiFetch(preview ? '/api/chat-preview/' : '/api/conversations/');
     if (preview !== keyPreview || fetchConversations.latest !== request) return;
     conversations = data.conversations || [];
+    for (const item of conversations) {
+      if (item.type === 'single' && !item.is_ai_assistant) delete item.avatar_url;
+    }
     // Keep live changes made during this request, including an optimistic
     // send. A subsequent fresh snapshot may legitimately move back on delete.
     if (!preview) for (const next of conversations) {
@@ -2543,7 +2546,9 @@ function handleIncomingMessage(data) {
   } else if (event === 'presence.updated') {
     handlePresenceEvent(data);
   } else if (event === 'profile.updated') {
-    window.peerAvatars?.invalidate(data.data || data);
+    const hint = data.data || data;
+    if (hint.invalidate_all_peer_avatars) clearGroupImageReferences();
+    window.peerAvatars?.invalidate(hint);
   } else if (event === 'message.recalled') {
     handleMessageRecalled(data);
   } else if (event === 'message.deleted') {
@@ -3546,6 +3551,22 @@ function handlePresenceEvent(data) {
       }
     }
   }
+}
+
+// A group image is a protected reference independent of all person slots.
+function clearGroupImageReferences() {
+  fetchConversations.latest = Symbol();
+  const known = new Set([...conversations, ...Object.values(conversationsById)]);
+  for (const conv of known) if (conv.type === 'group') conv.avatar_url = '';
+  if (groupManageState.group) groupManageState.group.avatar = '';
+  for (const img of document.querySelectorAll('img[src^="/groups/image/"]')) {
+    const parent = img.parentElement;
+    if (!parent || parent.hasAttribute('data-peer-avatar')) continue;
+    img.removeAttribute('src');
+    parent.replaceChildren('G');
+    parent.style.backgroundColor = '#5c6bc0';
+  }
+  if (vaultSocket?.canChat() && window.profileLoginCurrent?.()) void fetchConversations(false);
 }
 
 // Numeric IDs are the only link from a renderer to authorized peer reads.

@@ -296,8 +296,9 @@ def check_group_publication(page, image, mode):
             const vault = window.iChatKeyVault, pending = groupSubmitSnapshot;
             try {
                 window.iChatKeyVault = {switchAccount: async () => { throw Error('offline'); }};
-                switchGroupSession('/logout/');
-                await Promise.resolve();
+                await switchGroupSession('/logout/');
+                window.iChatKeyVault.switchAccount = async () => {};
+                await switchGroupSession('/logout/');
                 if (!groupSubmitUnknown || groupSubmitSnapshot !== pending || groupSwitchPending)
                     throw Error('lost command during failed switch');
             } finally { window.iChatKeyVault = vault; }
@@ -334,6 +335,14 @@ def run(url, passwords, output, temp, check, **kwargs):
                 check_page(page, image, output, mode, with_avatar)
             check_group_publication(page, image, mode)
             # Normal standalone form, then confirm the sidebar and initial revision agree.
+            page.evaluate('''() => {
+                document.querySelector('#group-create-name-input').value = 'Pending';
+                groupSubmitUnknown = true;
+                window.dispatchEvent(new Event('ichat:session-ended'));
+                if (groupSubmitUnknown || hasActiveGroupDraft() ||
+                    !window.dispatchEvent(new Event('beforeunload', {cancelable:true})))
+                    throw Error('stale logout warning');
+            }''')
             page.goto(url + '/profile/edit/')
             page.fill('#profile-edit-form [name=bio]', 'retained biography')
             with page.expect_response(lambda r: r.url == url + '/profile/edit/' and
@@ -373,6 +382,8 @@ def run(url, passwords, output, temp, check, **kwargs):
                 const send = window.fetch;
                 window.fetch = async (...args) => {
                     const reply = await send(...args);
+                    if (!String(args[0]).endsWith('/groups/create/') ||
+                        args[1].body.get('action') !== 'status') return reply;
                     window.fetch = send;
                     await new Promise(resolve => { window.releaseStatus = resolve; });
                     return reply;

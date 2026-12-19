@@ -740,6 +740,7 @@
       const result = await response.json();
       if ((response.status === 409 && result.error === 'session_mismatch') ||
           (response.status === 403 && result.error === 'device_revoked')) {
+        window.dispatchEvent(new Event('ichat:session-ended'));
         clearInputs();
         vault.stopChat?.();
         await client.discardRevokedSession();
@@ -747,6 +748,7 @@
         return;
       }
       if (!response.ok || !result.redirect_url) throw new vault.VaultError('logout_failed');
+      window.dispatchEvent(new Event('ichat:session-ended'));
       try {
         await client.logout(mode);
         if (mode === 'public') markPending(false);

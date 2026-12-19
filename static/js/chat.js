@@ -5924,6 +5924,11 @@ let groupDraftGeneration = 0;
 let groupAvatarReader = null;
 let groupAvatarFailed = false;
 
+window.addEventListener('ichat:session-ended', () => {
+  groupPageEpoch++;
+  resetGroupCreationFlow();
+});
+
 // A sidebar transition (including Back to member selection) keeps this draft.
 // A document leaving the page must not let an old reader publish after restore.
 window.addEventListener('beforeunload', event => {
@@ -9318,9 +9323,11 @@ function switchGroupSession(url) {
     return;
   }
   groupSwitchPending = true;
-  window.iChatKeyVault.switchAccount(url).catch(error => {
-    groupSwitchPending = false;
+  return window.iChatKeyVault.switchAccount(url).catch(error => {
     window.showToast(error.message);
+  }).finally(() => {
+    // The backup dialog may also cancel a switch without an exception.
+    groupSwitchPending = false;
   });
 }
 

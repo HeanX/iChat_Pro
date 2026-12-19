@@ -36,6 +36,7 @@ def settings_sidebar(request):
     from django.utils import timezone
 
     from accounts.e2ee_vault import revocation_scope
+    from accounts.profile_commands import document
     from chat.models import Conversation, ConversationMember, UserPresence
 
     user = request.user
@@ -99,7 +100,7 @@ def settings_sidebar(request):
     avatar_url = ""
     if profile and profile.avatar:
         try:
-            timestamp = int(profile.updated_at.timestamp())
+            timestamp = profile.avatar_revision
             avatar_url = f"{profile.avatar.url}?t={timestamp}"
         except Exception:
             try:
@@ -117,6 +118,8 @@ def settings_sidebar(request):
         "settings_display_name": display_name,
         "settings_initials": (display_name[:1] or user.username[:1] or "?").upper(),
         "settings_avatar_url": avatar_url,
+        "settings_avatar_revision": profile.avatar_revision if profile else 0,
+        "profile_document": document(request, profile) if profile and request.session.session_key else "",
         "settings_avatar_color": avatar_color,
         "settings_phone_number": phone_number,
         "settings_phone_display": phone_number or "Not set",

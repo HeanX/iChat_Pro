@@ -1,0 +1,40 @@
+{# Keep the document proof and command ticket out of URLs and browser storage. #}
+<script nonce="{{ request.csp_nonce }}">
+  const profileCommands = (() => {
+    let proof = '{{ profile_document|escapejs }}';
+    let ticket = null;
+    async function control(action, operation) {
+      const response = await fetch("{% url 'profile-command' %}", {
+        method: 'POST', redirect: 'error', cache: 'no-store',
+        headers: {'X-CSRFToken': document.querySelector('#profile-edit-form [name=csrfmiddlewaretoken]').value,
+                  'X-iChat-E2EE-Cap': 'v3'},
+        body: new URLSearchParams({action, document: proof, operation, ticket: ticket || ''})
+      });
+      const reply = await response.json();
+      if (!response.ok) throw new Error('资料或会话已变化，请重新加载确认');
+      return reply;
+    }
+    return {
+      async begin(operation) {
+        if (ticket) {
+          const prior = await control('status', operation);
+          if (!['failed', 'expired', 'cancelled'].includes(prior.state)) {
+            throw new Error('请重新加载并核对上次保存结果');
+          }
+          ticket = null;
+        }
+        const command = await control('begin', operation);
+        ticket = command.ticket;
+        return ticket;
+      },
+      async settle() {
+        const prior = await control('status', '');
+        if (prior.state === 'pending') await control('cancel', '');
+      },
+      complete(next) {
+        proof = next;
+        ticket = null;
+      }
+    };
+  })();
+</script>

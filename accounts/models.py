@@ -5,6 +5,7 @@ from django.dispatch import receiver
 
 # Imported for model registration; defined in its own module (login step task).
 from .login_step_model import LoginStepEnrollment  # noqa: F401
+from .profile_command_model import ProfileCommand  # noqa: F401
 
 
 class QRLoginChallenge(models.Model):
@@ -45,6 +46,8 @@ class UserProfile(models.Model):
     )
     nickname = models.CharField(max_length=100, blank=True)
     avatar = models.ImageField(upload_to='avatars/', blank=True, null=True)
+    avatar_revision = models.PositiveBigIntegerField(default=0)
+    profile_revision = models.PositiveBigIntegerField(default=0)
     bio = models.TextField(max_length=500, blank=True)
     verified_email = models.EmailField(blank=True, default='', editable=False)
 

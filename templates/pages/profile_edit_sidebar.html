@@ -99,6 +99,7 @@
   </form>
 </div>
 
+{% include 'components/profile_command.html' %}
 <script nonce="{{ request.csp_nonce }}">
   // ── Avatar Editor Integration ──────────────────────────────────────────
   function openAvatarEditor(input) {
@@ -118,22 +119,16 @@
         'グループの下書きを保持しました。作成を完了するか、新規作成でリセットしてください。'));
       return;
     }
-    var file = input.files[0];
-    const generation = ++profileGeneration;
-    var reader = new FileReader();
-    reader.onload = function(e) {
-      if (generation !== profileGeneration || !isProfileOwnerCurrent() || hasActiveGroupDraft()) return;
-      sessionStorage.setItem('ae_pending_image', e.target.result);
-      window.location.href = '/profile/avatar/edit/';
-    };
-    reader.readAsDataURL(file);
-    // Reset input so same file can be re-selected
+    // A copied sessionStorage entry cannot authorize a new document (R1-F).
     input.value = '';
+    profileToast(_t4('Photo editing is temporarily unavailable', '头像编辑暂不可用',
+      '頭像編輯暫不可用', 'プロフィール画像の編集は現在利用できません'));
   }
 
   // Legacy crop results are only an invalidation signal. Never render a stored URL.
   window.addEventListener('pageshow', async function checkAvatarEditorReturn() {
     try {
+      sessionStorage.removeItem('ae_pending_image');
       if (!sessionStorage.getItem('ae_updated_avatar')) return;
       sessionStorage.removeItem('ae_updated_avatar');
       const form = document.getElementById('profile-edit-form');
@@ -257,7 +252,7 @@
       var button = form.querySelector('.profile-edit-save');
       if (button) button.disabled = true;
       try {
-        await postProfileForm(form);
+        await postProfileForm(form, 'birthday');
         profileToast(currentLanguage === 'zh' ? '生日已更新' : 'Birthday updated');
       } catch (error) {
         profileToast(error.message || '更新失败');
@@ -384,38 +379,55 @@
     return true;
   }
 
-  async function postProfileForm(form) {
+  async function postProfileForm(form, operation = 'profile') {
     if (profileSaving) throw new Error('正在保存资料');
     profileSaving = true;
     try {
-      await saveCurrentProfile(form);
+      await saveCurrentProfile(form, operation);
     } finally {
       profileSaving = false;
     }
   }
 
-  async function saveCurrentProfile(form) {
+  async function saveCurrentProfile(form, operation) {
     if (!isProfileOwnerCurrent()) throw new Error('账号已变更，请重新加载');
     const generation = ++profileGeneration;
     const fields = new FormData(form);
-    var response = await fetch(form.action, {
-      method: 'POST',
-      headers: {
-        'X-CSRFToken': getProfileCsrfToken(),
-        'X-Requested-With': 'XMLHttpRequest'
-      },
-      body: fields
-    });
-    var data = await response.json().catch(function() { return {}; });
+    fields.delete('avatar');
+    fields.delete('nickname');
+    if (operation === 'birthday') {
+      for (const key of [...fields.keys()]) if (key !== 'birthday') fields.delete(key);
+    }
+    const ticket = await profileCommands.begin(operation);
+    let response, data;
+    try {
+      if (generation !== profileGeneration || !isProfileOwnerCurrent()) throw new Error();
+      response = await fetch(form.action, {
+        method: 'POST', redirect: 'error',
+        headers: {
+          'X-CSRFToken': getProfileCsrfToken(),
+          'X-iChat-E2EE-Cap': 'v3',
+          'X-Profile-Command': ticket,
+          'X-Requested-With': 'XMLHttpRequest'
+        },
+        body: fields
+      });
+      data = await response.json();
+    } catch {
+      await profileCommands.settle();
+      throw new Error('请核对上次保存结果');
+    }
     if (!response.ok) {
+      await profileCommands.settle();
       var errors = data.errors || {};
       var firstKey = Object.keys(errors)[0];
       var message = firstKey ? errors[firstKey][0] : (data.error || '保存失败');
       throw new Error(message);
     }
-    if (!syncProfileUi(data.profile, generation, fields)) {
+    if (!data.document || !syncProfileUi(data.profile, generation, fields)) {
       throw new Error('资料已变化，已保留输入，请重新加载确认');
     }
+    profileCommands.complete(data.document);
   }
 
   async function submitProfileEditForm(event) {

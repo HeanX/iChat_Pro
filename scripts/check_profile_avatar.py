@@ -2,6 +2,7 @@
 
 Run python scripts/check_profile_avatar.py --check. No real accounts or remote services.
 """
+import base64
 import os
 
 from playwright.sync_api import sync_playwright
@@ -231,15 +232,31 @@ def check_page(page, image, output, mode, with_avatar):
         !document.querySelector('#group-avatar-file-input').files.length""")
     page.evaluate("navigateSidebar('settings-profile')")
     page.set_input_files('#profile-avatar-input', image)
-    page.wait_for_url('**/profile/avatar/edit/')
-    page.wait_for_function("document.querySelector('img#ae-image')?.naturalWidth > 0")
+    # Legacy cross-document editor remains blocked until R1-F. Exercise the
+    # authenticated service independently using only this disposable test image.
+    assert page.evaluate("!sessionStorage.getItem('ae_pending_image') && location.pathname === '/'")
+    payload = 'data:image/png;base64,' + base64.b64encode(image.read_bytes()).decode()
+    page.evaluate("""async image => {
+        const ticket = await profileCommands.begin('avatar');
+        const response = await fetch('/api/profile/avatar/crop/', {
+            method:'POST',
+            headers:{'X-CSRFToken':getProfileCsrfToken(), 'X-Profile-Command':ticket,
+                     'X-iChat-E2EE-Cap':'v3'},
+            body:new URLSearchParams({cropped_data:image})
+        });
+        const result = await response.json();
+        if (!response.ok || !result.ok) throw Error('avatar command failed');
+        profileCommands.complete(result.document);
+        sessionStorage.setItem('ae_updated_avatar', 'legacy-placeholder');
+    }""", payload)
     with page.expect_response('**/api/profile/me/') as refresh:
-        page.click('#ae-confirm-btn')
+        page.reload()
     assert refresh.value.status == 200
+    page.wait_for_function("!!window.iChatKeyVault?.current()")
     page.wait_for_function("""document.querySelectorAll('[data-profile-slot] > img').length === 4 &&
         document.querySelector('#profile-username-input').value &&
         document.querySelector('.settings-template-name').textContent.trim()""")
-    print(mode, 'crop refresh OK', flush=True)
+    print(mode, 'service upload and legacy refresh OK', flush=True)
 
 
 def run(url, passwords, output, temp, check, **kwargs):

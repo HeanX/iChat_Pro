@@ -1,0 +1,226 @@
+"""Session-scoped profile writes. Actor, profile and command always lock in that order."""
+import hashlib
+import json
+import uuid
+from datetime import timedelta
+
+from django.contrib.auth import get_user_model
+from django.core import signing
+from django.db import transaction
+from django.http import JsonResponse
+from django.utils import timezone
+
+from chat.errors import PayloadError
+from chat.services.messaging import check_locked_actor
+
+from .e2ee_access import request_session
+from .e2ee_vault import revocation_scope
+from .models import ProfileCommand as Command, UserProfile
+
+State = Command.State
+ACTIVE = (State.PENDING, State.PROCESSING)
+OPERATIONS = ('profile', 'birthday', 'standalone', 'avatar', 'clear')
+LIFETIME = timedelta(minutes=10)
+DOCUMENT_SALT = 'accounts.profile.document.v1'
+COMMAND_SALT = 'accounts.profile.command.v1'
+
+
+class Rejected(Exception):
+    def __init__(self, reason, status=409):
+        self.reason = reason
+        self.status = status
+
+    def response(self):
+        return JsonResponse({'error': self.reason}, status=self.status)
+
+
+def scope(request):
+    if not request.session.session_key:
+        raise Rejected('session_required', 403)
+    return revocation_scope(request.user.pk, request.session.session_key)['session_digest']
+
+
+def document(request, profile, instance=None):
+    """Issued with the authenticated page. Never obtain a fresh scope on a stale page."""
+    return signing.dumps([request.user.pk, scope(request), instance or uuid.uuid4().hex,
+                          profile.profile_revision, profile.avatar_revision], salt=DOCUMENT_SALT)
+
+
+def unpack(token, salt):
+    try:
+        return signing.loads(token, salt=salt, max_age=86400)
+    except (signing.BadSignature, TypeError, ValueError):
+        raise Rejected('invalid_profile_scope', 403)
+
+
+def lock_actor(request):
+    try:
+        check_locked_actor(request.user.pk, request_session(request))
+    except PayloadError:
+        raise Rejected('inactive_profile_session', 403)
+    return UserProfile.objects.select_for_update().get(user_id=request.user.pk)
+
+
+def expire(command):
+    if command.state in ACTIVE and command.expires_at <= timezone.now():
+        command.state = State.EXPIRED
+        command.save(update_fields=['state'])
+
+
+def describe(command):
+    return {'id': str(command.pk), 'state': command.state, 'operation': command.operation}
+
+
+def locked_command(request, ticket):
+    user_id, digest, instance, key = unpack(ticket, COMMAND_SALT)
+    if user_id != request.user.pk or digest != scope(request):
+        raise Rejected('profile_session_changed', 403)
+    profile = lock_actor(request)
+    command = Command.objects.select_for_update().filter(
+        pk=key, user_id=user_id, session_digest=digest, document_id=instance,
+    ).first()
+    if not command:
+        raise Rejected('unknown_profile_command', 404)
+    return profile, command
+
+
+def control(request):
+    action = request.POST.get('action')
+    if action in ('cancel', 'status'):
+        with transaction.atomic():
+            _, command = locked_command(request, request.POST.get('ticket', ''))
+            expire(command)
+            if action == 'cancel' and command.state in ACTIVE:
+                command.state = State.CANCELLED
+                command.save(update_fields=['state'])
+            return JsonResponse(describe(command))
+    if action not in ('begin', 'pending'):
+        raise Rejected('invalid_action', 400)
+    uid, digest, instance, profile_version, avatar_version = unpack(
+        request.POST.get('document', ''), DOCUMENT_SALT)
+    if uid != request.user.pk or digest != scope(request):
+        raise Rejected('profile_session_changed', 403)
+    with transaction.atomic():
+        profile = lock_actor(request)
+        active = Command.objects.select_for_update().filter(user_id=uid, state__in=ACTIVE).first()
+        if active:
+            expire(active)
+        if action == 'pending':
+            # Discovery grants neither a ticket nor the ability to adopt another document's work.
+            return JsonResponse({'pending': bool(active and active.state in ACTIVE)})
+        if active and active.state in ACTIVE:
+            raise Rejected('profile_command_pending')
+        operation = request.POST.get('operation')
+        if operation not in OPERATIONS:
+            raise Rejected('invalid_operation', 400)
+        if (profile_version, avatar_version) != (profile.profile_revision, profile.avatar_revision):
+            raise Rejected('stale_profile')
+        command = Command.objects.create(
+            user_id=uid, session_digest=digest, document_id=instance, operation=operation,
+            base_profile=profile_version, base_avatar=avatar_version, expires_at=timezone.now() + LIFETIME,
+        )
+        ticket = signing.dumps([uid, digest, instance, command.pk.hex], salt=COMMAND_SALT)
+        return JsonResponse({**describe(command), 'ticket': ticket}, status=201)
+
+
+def check_base(profile, command):
+    if (profile.profile_revision, profile.avatar_revision) != (command.base_profile, command.base_avatar):
+        raise Rejected('stale_profile')
+    if command.expires_at <= timezone.now():
+        raise Rejected('profile_command_expired')
+
+
+def claim(request, ticket, operations, payload):
+    body = json.dumps(payload, sort_keys=True, separators=(',', ':')).encode()
+    fingerprint = hashlib.sha256(body).hexdigest()
+    with transaction.atomic():
+        profile, command = locked_command(request, ticket)
+        if command.operation not in operations:
+            raise Rejected('wrong_profile_operation')
+        if command.state != State.PENDING:
+            if command.body_digest and command.body_digest != fingerprint:
+                raise Rejected('profile_command_reused')
+            expire(command)
+            return JsonResponse(describe(command), status=200 if command.state == State.COMMITTED else 409)
+        check_base(profile, command)
+        command.body_digest = fingerprint
+        command.state = State.PROCESSING
+        command.save(update_fields=['body_digest', 'state'])
+
+
+def finalize(request, ticket, write):
+    with transaction.atomic():
+        profile, command = locked_command(request, ticket)
+        if command.state != State.PROCESSING:
+            raise Rejected('profile_command_inactive')
+        check_base(profile, command)
+        user = get_user_model().objects.get(pk=profile.user_id)
+        result = write(user, profile, command)
+        # Recheck while holding the actor lock, before any change becomes visible.
+        lock_actor(request)
+        if command.expires_at <= timezone.now():
+            raise Rejected('profile_command_expired')
+        command.state = State.COMMITTED
+        command.staged_name = ''
+        command.save(update_fields=['state', 'staged_name'])
+        return result
+
+
+def fail(request, ticket):
+    # Only the worker that successfully claimed the command may report failure.
+    uid, digest, instance, key = signing.loads(ticket, salt=COMMAND_SALT)
+    Command.objects.filter(pk=key, user_id=uid, session_digest=digest, document_id=instance,
+                           state=State.PROCESSING).update(state=State.FAILED)
+
+
+def execute(request, operations, payload, write, prepare=None):
+    ticket = request.headers.get('X-Profile-Command') or request.POST.get('_profile_command', '')
+    replay = claim(request, ticket, operations, payload)
+    if replay is not None:
+        return replay
+    try:
+        if prepare:
+            prepare(ticket)
+        return finalize(request, ticket, write)
+    except Exception:
+        fail(request, ticket)
+        cleanup(signing.loads(ticket, salt=COMMAND_SALT)[3])
+        raise
+
+
+def stage_image(request, ticket, image, extension):
+    """Journal the immutable storage name before doing any external I/O."""
+    with transaction.atomic():
+        profile, command = locked_command(request, ticket)
+        if command.operation != 'avatar' or command.state != State.PROCESSING:
+            raise Rejected('profile_command_inactive')
+        check_base(profile, command)
+        command.staged_name = f'avatars/{uuid.uuid4().hex}.{extension}'
+        command.save(update_fields=['staged_name'])
+    with transaction.atomic():
+        profile, command = locked_command(request, ticket)
+        check_base(profile, command)
+        if command.state != State.PROCESSING:
+            raise Rejected('profile_command_inactive')
+        storage = profile.avatar.storage
+        actual = storage.save(command.staged_name, image)
+        if actual != command.staged_name:
+            storage.delete(actual)
+            raise Rejected('avatar_storage_conflict')
+
+
+def cleanup(command_id):
+    with transaction.atomic():
+        command = Command.objects.select_for_update().filter(pk=command_id).first()
+        if not command:
+            return
+        expire(command)
+        if command.state in ACTIVE:
+            return
+        if command.staged_name:
+            if not UserProfile.objects.filter(avatar=command.staged_name).exists():
+                UserProfile._meta.get_field('avatar').storage.delete(command.staged_name)
+            command.staged_name = ''
+            command.save(update_fields=['staged_name'])
+        if command.expires_at < timezone.now() - timedelta(days=2):
+            command.delete()

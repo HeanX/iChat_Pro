@@ -79,3 +79,28 @@ class ProfileCommandConcurrency(TransactionTestCase):
         self.assertEqual(profile.avatar_revision, 1)
         self.assertEqual(UserProfileUpdateLog.objects.count(), 1)
         self.assertEqual([f for f in self.root.rglob('*') if f.is_file()], [Path(profile.avatar.path)])
+
+    def test_logout_after_staging_prevents_publication(self):
+        staged, release = Event(), Event()
+        ticket = self.start(self.client).json()['ticket']
+        original = profile_commands.stage_image
+
+        def hold(*args):
+            original(*args)
+            staged.set()
+            self.assertTrue(release.wait(15))
+
+        def submit(client):
+            return client.post(AVATAR, {'cropped_data':picture()}, HTTP_X_PROFILE_COMMAND=ticket)
+
+        with patch.object(profile_commands, 'stage_image', hold), ThreadPoolExecutor(1) as pool:
+            old = pool.submit(self.worker, submit)
+            try:
+                self.assertTrue(staged.wait(10))
+                self.assertEqual(self.client.post('/logout/', {'mode':'switch'}).status_code, 302)
+            finally:
+                release.set()
+            self.assertIn(old.result().status_code, (401, 403))
+        self.assertFalse(UserProfile.objects.get(user=self.user).avatar)
+        self.assertFalse(UserProfileUpdateLog.objects.exists())
+        self.assertFalse(any(f.is_file() for f in self.root.rglob('*')))

@@ -436,3 +436,15 @@ if not DEBUG:
     # Also enable Django's built-in security checks
     SILENCED_SYSTEM_CHECKS = []
 
+
+# Only a non-reversible correlation label, operation phase and state are logged.
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'handlers': {'profile_audit': {'class': 'logging.StreamHandler'}},
+    'loggers': {
+        'accounts.profile_commands': {
+            'handlers': ['profile_audit'], 'level': 'INFO', 'propagate': False,
+        },
+    },
+}

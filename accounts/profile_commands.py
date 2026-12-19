@@ -66,9 +66,9 @@ def document(request, profile, instance=None):
                           profile.profile_revision, profile.avatar_revision], salt=DOCUMENT_SALT)
 
 
-def unpack(token, salt):
+def unpack(token, salt, *, max_age=86400):
     try:
-        return signing.loads(token, salt=salt, max_age=86400)
+        return signing.loads(token, salt=salt, max_age=max_age)
     except (signing.BadSignature, TypeError, ValueError):
         raise Rejected('invalid_profile_scope', 403)
 
@@ -97,7 +97,9 @@ def locked_command(request, ticket):
     if user_id != request.user.pk or digest != scope(request):
         raise Rejected('profile_session_changed', 403)
     proof = request.headers.get('X-Profile-Document', '')
-    owner, session, window, base_profile, base_avatar = unpack(proof, DOCUMENT_SALT)
+    # The document must be fresh at begin. Once issued, the command has its own
+    # expiry and status window, even if the page expires a second later.
+    owner, session, window, base_profile, base_avatar = unpack(proof, DOCUMENT_SALT, max_age=None)
     if (user_id, digest, instance) != (owner, session, window):
         raise Rejected('profile_document_mismatch', 403)
     profile = lock_actor(request)

@@ -277,3 +277,39 @@ class ProfileWriteTests(TestCase):
         self.assertFalse(self.client.get(path).json()['avatar_url'])
         Contact.objects.all().delete()
         self.assertEqual(self.client.get(path).status_code, 404)
+
+    def test_deleted_conversation_is_not_a_peer_relationship(self):
+        from chat.models import Conversation, ConversationMember
+        from .views import _notify_avatar
+
+        Contact.objects.all().delete()
+        conv = Conversation.objects.create(type=Conversation.Type.GROUP, created_by=self.alice)
+        for user in (self.alice, self.bob):
+            ConversationMember.objects.create(conversation=conv, user=user)
+        self.client.force_login(self.bob)
+        path = f'/api/profile/peers/{self.alice.pk}/avatar/'
+        self.assertEqual(self.client.get(path).status_code, 200)
+        conv.status = Conversation.Status.DELETED
+        conv.save(update_fields=['status'])
+        self.assertEqual(self.client.get(path).status_code, 404)
+        with patch('accounts.views.get_channel_layer') as layer:
+            _notify_avatar(self.alice.pk, 0)
+            layer.return_value.group_send.assert_not_called()
+
+    def test_expiring_document_does_not_strand_issued_command(self):
+        import time
+        now = int(time.time())
+        with patch('django.core.signing.time.time', return_value=now - 86390):
+            self.document = writes.document(self.client.get(PROFILE).wsgi_request, self.alice.profile)
+        ticket = self.begin()
+        with patch('django.core.signing.time.time', return_value=now + 20):
+            self.assertEqual(self.start().status_code, 403)
+            self.assertEqual(self.state(ticket), 'pending')
+            self.assertEqual(self.state(ticket, 'cancel'), 'cancelled')
+
+    def test_initial_html_and_payload_share_current_values(self):
+        UserProfile.objects.filter(user=self.alice).update(bio='do not erase', avatar_revision=7)
+        page = self.client.get('/')
+        self.assertContains(page, 'data-avatar-revision="7"')
+        self.assertContains(page, '>do not erase</textarea>')
+        self.assertEqual(self.client.get(PROFILE).json()['profile']['avatar_revision'], 7)

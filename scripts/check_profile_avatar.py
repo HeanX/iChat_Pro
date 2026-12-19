@@ -276,6 +276,18 @@ def run(url, passwords, output, temp, check, **kwargs):
             demo_stage.login(page, url, ('demo_wanqing', 'demo_zhiyuan')[i], passwords[i], True)
             for with_avatar in (False, True):
                 check_page(page, image, output, mode, with_avatar)
+            # Normal standalone form, then confirm the sidebar and initial revision agree.
+            page.goto(url + '/profile/edit/')
+            page.fill('#profile-edit-form [name=bio]', 'retained biography')
+            with page.expect_response(lambda r: r.url == url + '/profile/edit/' and
+                                      r.request.method == 'POST') as saved:
+                page.click('#profile-edit-form [type=submit]')
+            assert saved.value.status == 200
+            page.wait_for_url(url + '/')
+            page.wait_for_function("!!window.iChatKeyVault?.current()")
+            assert page.locator('#profile-edit-form [name=bio]').input_value() == 'retained biography'
+            assert page.locator('[data-profile-slot=menu]').get_attribute('data-avatar-revision') == '1'
+            print(mode, 'standalone and first paint OK', flush=True)
             page.close()
         browser.close()
 

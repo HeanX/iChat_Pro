@@ -876,7 +876,7 @@ def _notify_avatar(user_id, version):
         return
     peers = set(Contact.objects.filter(user_id=user_id).values_list('contact_id', flat=True))
     peers.update(Contact.objects.filter(contact_id=user_id).values_list('user_id', flat=True))
-    active = ChatMember.objects.filter(status=ChatMember.Status.ACTIVE)
+    active = ChatMember.objects.filter(status=ChatMember.Status.ACTIVE, conversation__status=Conversation.Status.ACTIVE)
     conversations = active.filter(user_id=user_id).values('conversation_id')
     peers.update(active.filter(conversation_id__in=conversations).values_list('user_id', flat=True))
     for peer in peers - {user_id}:
@@ -896,7 +896,7 @@ def peer_avatar_view(request, user_id):
         models.Q(user_id=user_id, contact_id=viewer) | models.Q(contact_id=user_id, user_id=viewer),
     ).exists()
     if not contact:
-        active = ChatMember.objects.filter(status=ChatMember.Status.ACTIVE)
+        active = ChatMember.objects.filter(status=ChatMember.Status.ACTIVE, conversation__status=Conversation.Status.ACTIVE)
         shared = active.filter(user_id=viewer).values('conversation_id')
         if not active.filter(user_id=user_id, conversation_id__in=shared).exists():
             raise Http404

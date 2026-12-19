@@ -1291,12 +1291,12 @@ def create_group_view(request):
             fmt = match.group('fmt').lower()
             ext = 'jpg' if fmt in ('jpeg', 'jpg') else fmt
             try:
-                raw = base64.b64decode(match.group('data'))
+                raw = base64.b64decode(match.group('data'), validate=True)
                 filename = f'group_avatars/group_{uuid.uuid4().hex}.{ext}'
                 saved_path = default_storage.save(filename, ContentFile(raw))
                 avatar_url = default_storage.url(saved_path)
             except Exception:
-                pass
+                return JsonResponse({"error": "group_avatar_unavailable"}, status=503)
     else:
         avatar_url = avatar_data
 

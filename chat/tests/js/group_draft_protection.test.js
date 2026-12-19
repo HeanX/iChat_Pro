@@ -21,10 +21,12 @@ test('R1-E group submission carries an immutable draft and submit identity', () 
 test('R1-E personal profile saves submit explicit field deltas only', () => {
   assert.match(profile, /const allowed = operation === 'birthday'/);
   assert.match(profile, /input.value !== input.defaultValue/);
-  assert.doesNotMatch(profile, /const fields = new FormData(form);s*fields.delete('avatar')/);
+  assert.doesNotMatch(profile, /const fields = new FormData\(form\);\s*fields.delete\('avatar'\)/);
 });
 
 test('R1-E active group drafts are protected when leaving the document', () => {
   assert.ok(chat.includes("addEventListener('beforeunload'"));
-  assert.ok(chat.includes("hasActiveGroupDraft() && !groupSubmitInFlight"));
+  assert.ok(chat.includes('hasActiveGroupDraft() && !groupSubmitInFlight'));
+  assert.ok(chat.includes('setGroupDraftEditingLocked(true)'));
+  assert.ok(chat.includes('groupSubmitUnknown = true'));
 });

@@ -5676,10 +5676,24 @@ let groupSelectionRevision = 0;
 let groupSubmitRevision = 0;
 let groupSubmitSnapshot = null;
 let groupSubmitInFlight = false;
+let groupSubmitUnknown = false;
 
 function newGroupDraftId() {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
   return 'group-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+}
+
+function setGroupDraftEditingLocked(locked) {
+  const nameInput = document.getElementById("group-create-name-input");
+  if (nameInput) nameInput.disabled = !!locked;
+  document.querySelectorAll(".group-member-checkbox-custom").forEach(cb => {
+    cb.disabled = !!locked;
+  });
+  document.querySelectorAll(".group-add-member-item").forEach(row => {
+    row.classList.toggle("pointer-events-none", !!locked);
+  });
+  const avatarInput = document.getElementById("group-avatar-file-input");
+  if (avatarInput) avatarInput.disabled = !!locked;
 }
 
 function resetGroupCreationFlow() {
@@ -5688,6 +5702,8 @@ function resetGroupCreationFlow() {
   groupSelectionRevision++;
   groupSubmitSnapshot = null;
   groupSubmitInFlight = false;
+  groupSubmitUnknown = false;
+  setGroupDraftEditingLocked(false);
   clearGroupAvatar();
   const submit = document.getElementById('group-create-submit-btn');
   if (submit) submit.disabled = false;
@@ -5990,7 +6006,10 @@ function previewGroupAvatar(input) {
 }
 
 async function submitCreateGroupForm() {
-  if (groupSubmitInFlight) return;
+  if (groupSubmitInFlight || groupSubmitUnknown) {
+    if (groupSubmitUnknown) window.showToast(_t4('Check the previous group result before retrying', '请先核对上一次建群结果，再重试', '請先核對上一次建立群組結果，再重試', '前回のグループ作成結果を確認してから再試行してください'));
+    return;
+  }
   if (groupAvatarReader || groupAvatarFailed) {
     window.showToast(_t4('Wait for the group photo or select it again', '请等待群头像读取完成或重新选择', '請等待群組頭像讀取完成或重新選擇', '画像の読み込みを待つか選び直してください'));
     return;
@@ -6016,6 +6035,8 @@ async function submitCreateGroupForm() {
   };
   groupSubmitSnapshot = snapshot;
   groupSubmitInFlight = true;
+  groupSubmitUnknown = false;
+  setGroupDraftEditingLocked(true);
   if (submitBtn) submitBtn.disabled = true;
   
   try {
@@ -6042,12 +6063,20 @@ async function submitCreateGroupForm() {
     resetGroupCreationFlow();
   } catch (err) {
     if (draft !== groupDraftGeneration || groupSubmitSnapshot !== snapshot) return;
+    if (!err?.status) {
+      groupSubmitUnknown = true;
+      setGroupDraftEditingLocked(true);
+      if (submitBtn) submitBtn.disabled = true;
+      window.showToast(_t4('Check the previous group result before retrying', '建群结果未知，请先核对后再继续', '建立群組結果未知，請先核對後再繼續', '結果が不明です。再試行する前に確認してください'));
+      return;
+    }
     console.error("Create group failed:", err);
     window.showToast(_t4("Failed to create group, please try again", "创建群组失败，请重试", "建立群組失敗，請重試", "グループの作成に失敗しました。もう一度お試しください"));
   } finally {
     if (submitBtn && draft === groupDraftGeneration && groupSubmitSnapshot === snapshot) {
       submitBtn.disabled = false;
       groupSubmitInFlight = false;
+      if (!groupSubmitUnknown) setGroupDraftEditingLocked(false);
     }
   }
 }

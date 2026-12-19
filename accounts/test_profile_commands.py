@@ -371,3 +371,35 @@ class ProfileWriteTests(TestCase):
         self.assertFalse(any(f.is_file() for f in self.media.rglob('*')))
         self.assertEqual(UserProfile.objects.get(user=self.alice).avatar_revision, 0)
         self.assertFalse(UserProfileUpdateLog.objects.exists())
+
+    def test_birthday_does_not_revalidate_registration_username(self):
+        for username in ('bob', 'a.bcd'):
+            user = get_user_model().objects.create_user(username=username)
+            self.client.force_login(user)
+            doc = self.client.get(PROFILE).json()['document']
+            ticket = self.begin('birthday', doc)
+            response = self.send(ticket, {'birthday':'2000-01-01'})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()['profile']['birthday'], '2000-01-01')
+            self.assertEqual(self.state(ticket), 'committed')
+
+    def test_partial_save_and_unchanged_username_preserve_registered_spelling(self):
+        user = get_user_model().objects.create_user(username='A.bcd')
+        self.client.force_login(user)
+        for operation, path, data in [
+            ('profile', PROFILE, {'bio':'partial'}),
+            ('profile', PROFILE, {'username':user.username, 'bio':'sidebar'}),
+            ('standalone', STANDALONE, {'username':user.username, 'bio':'independent'}),
+        ]:
+            doc = self.client.get(PROFILE).json()['document']
+            response = self.send(self.begin(operation, doc), data, path)
+            self.assertEqual(response.status_code, 302 if operation == 'standalone' else 200)
+            self.assertEqual(UserProfile.objects.get(user=user).bio, data['bio'])
+            self.assertEqual(get_user_model().objects.get(pk=user.pk).username, 'A.bcd')
+
+    def test_explicit_invalid_rename_still_rejected_atomically(self):
+        ticket = self.begin()
+        response = self.send(ticket, {'username':'xy', 'bio':'must roll back'})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.state(ticket), 'failed')
+        self.assertEqual(UserProfile.objects.get(user=self.alice).bio, '')

@@ -969,9 +969,17 @@ def _profile_form_write(request, values, *, standalone=False):
         initial = {key: getattr(user, key) for key in user_fields}
         initial.update({key: getattr(profile, key) or '' for key in profile_fields})
         form = ProfileForm({**initial, **values}, instance=profile, user=user)
+        # A partial save must not revalidate unrelated legacy values. The two
+        # full forms also echo usernames valid at registration but not for rename.
+        submitted = set(values)
+        if values.get('username') == user.username:
+            submitted.discard('username')
+        all_fields = form.fields
+        form.fields = {key: field for key, field in all_fields.items() if key in submitted}
         if not form.is_valid():
+            form.fields = all_fields  # keep the complete standalone error form
             raise InvalidProfile(form)
-        changed = user_fields & values.keys()
+        changed = user_fields & submitted
         for key in changed:
             value = form.cleaned_data[key].strip()
             setattr(user, key, value.lower() if key == 'username' else value)

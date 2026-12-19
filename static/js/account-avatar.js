@@ -187,6 +187,8 @@
     if (event.persisted) resume();
   });
   window.addEventListener('ichat:profile-restored', () => {
+    if (typeof window.profileLoginCurrent === 'function' && !window.profileLoginCurrent()) return;
+    if (!currentOwner(rootForMenu())) return;
     state.ended = false;
     resume();
   });

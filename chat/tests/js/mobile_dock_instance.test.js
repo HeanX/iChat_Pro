@@ -72,6 +72,7 @@ test('mobile liquid dock remains a single instance with stable observers and fou
   domReady();
   const second = h.window.iChatMobileDock;
   assert.strictEqual(second, first);
+  assert.equal(h.nav.dataset.lgMounted, '1');
   assert.equal(h.nav.children.length, childCount);
   assert.deepEqual(h.nav.querySelectorAll('.mobile-dock-cell').map((n) => n.dataset.dockId),
     ['chat', 'contacts', 'groups', 'settings-home', 'chat', 'contacts', 'groups', 'settings-home']);

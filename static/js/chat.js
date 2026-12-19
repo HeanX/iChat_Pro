@@ -5671,9 +5671,23 @@ async function handleAddContact(username) {
 
 let selectedGroupAvatarBase64 = "";
 let selectedMemberIds = new Set();
+let groupDraftId = "";
+let groupSelectionRevision = 0;
+let groupSubmitRevision = 0;
+let groupSubmitSnapshot = null;
+let groupSubmitInFlight = false;
+
+function newGroupDraftId() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  return 'group-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+}
 
 function resetGroupCreationFlow() {
   groupDraftGeneration++;
+  groupDraftId = newGroupDraftId();
+  groupSelectionRevision++;
+  groupSubmitSnapshot = null;
+  groupSubmitInFlight = false;
   clearGroupAvatar();
   const submit = document.getElementById('group-create-submit-btn');
   if (submit) submit.disabled = false;
@@ -5792,6 +5806,7 @@ function toggleGroupMemberSelection(rowEl, userId) {
       selectedMemberIds.delete(String(userId));
     }
     updateGroupMemberCount();
+    groupSelectionRevision++;
   }
 }
 
@@ -5808,6 +5823,7 @@ function updateGroupMemberCount() {
     }
   });
 
+  groupSelectionRevision++;
   const nextBtn = document.getElementById("group-add-next-btn");
   if (nextBtn) {
     if (selectedMemberIds.size > 0) {
@@ -5882,6 +5898,12 @@ let groupAvatarFailed = false;
 
 // A sidebar transition (including Back to member selection) keeps this draft.
 // A document leaving the page must not let an old reader publish after restore.
+window.addEventListener('beforeunload', event => {
+  if (hasActiveGroupDraft() && !groupSubmitInFlight) {
+    event.preventDefault();
+    event.returnValue = '';
+  }
+});
 window.addEventListener('pagehide', () => {
   const reader = groupAvatarReader;
   groupAvatarReader = null;
@@ -5968,6 +5990,7 @@ function previewGroupAvatar(input) {
 }
 
 async function submitCreateGroupForm() {
+  if (groupSubmitInFlight) return;
   if (groupAvatarReader || groupAvatarFailed) {
     window.showToast(_t4('Wait for the group photo or select it again', '请等待群头像读取完成或重新选择', '請等待群組頭像讀取完成或重新選擇', '画像の読み込みを待つか選び直してください'));
     return;
@@ -5982,32 +6005,50 @@ async function submitCreateGroupForm() {
   }
   
   const submitBtn = document.getElementById("group-create-submit-btn");
+  const snapshot = {
+    draftId: groupDraftId || (groupDraftId = newGroupDraftId()),
+    submitId: groupDraftId + ':' + (++groupSubmitRevision),
+    generation: draft,
+    selectionRevision: groupSelectionRevision,
+    name,
+    avatar: selectedGroupAvatarBase64 || "",
+    memberIds: Array.from(selectedMemberIds).map(function(uid) { return parseInt(uid, 10); })
+  };
+  groupSubmitSnapshot = snapshot;
+  groupSubmitInFlight = true;
   if (submitBtn) submitBtn.disabled = true;
   
   try {
     const data = await apiFetch("/api/groups/", {
       method: "POST",
+      headers: {
+        "X-Group-Draft": snapshot.draftId,
+        "X-Group-Submit": snapshot.submitId
+      },
       body: JSON.stringify({
-        name: name,
-        avatar: selectedGroupAvatarBase64 || "",
-        initial_member_ids: Array.from(selectedMemberIds).map(function(uid) { return parseInt(uid, 10); })
+        name: snapshot.name,
+        avatar: snapshot.avatar,
+        initial_member_ids: snapshot.memberIds
       })
     });
     
-    if (draft !== groupDraftGeneration) return;
+    if (draft !== groupDraftGeneration || groupSubmitSnapshot !== snapshot) return;
     await fetchConversations();
-    if (draft !== groupDraftGeneration) return;
+    if (draft !== groupDraftGeneration || groupSubmitSnapshot !== snapshot) return;
     if (data.id) selectChat(data.id.toString());
     
     navigateSidebar('chat');
     window.showToast(_t4("Group created", "群组已创建", "群組已建立", "グループが作成されました"));
     resetGroupCreationFlow();
   } catch (err) {
-    if (draft !== groupDraftGeneration) return;
+    if (draft !== groupDraftGeneration || groupSubmitSnapshot !== snapshot) return;
     console.error("Create group failed:", err);
     window.showToast(_t4("Failed to create group, please try again", "创建群组失败，请重试", "建立群組失敗，請重試", "グループの作成に失敗しました。もう一度お試しください"));
   } finally {
-    if (submitBtn && draft === groupDraftGeneration) submitBtn.disabled = false;
+    if (submitBtn && draft === groupDraftGeneration && groupSubmitSnapshot === snapshot) {
+      submitBtn.disabled = false;
+      groupSubmitInFlight = false;
+    }
   }
 }
 

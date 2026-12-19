@@ -1,0 +1,30 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const ROOT = path.resolve(__dirname, '../../..');
+const chat = fs.readFileSync(path.join(ROOT, 'static/js/chat.js'), 'utf8');
+const profile = fs.readFileSync(path.join(ROOT, 'templates/pages/profile_edit_sidebar.html'), 'utf8');
+
+test('R1-E group submission carries an immutable draft and submit identity', () => {
+  assert.match(chat, /groupDraftId = newGroupDraftId/);
+  assert.match(chat, /groupSubmitSnapshot = snapshot/);
+  assert.match(chat, /"X-Group-Draft": snapshot.draftId/);
+  assert.match(chat, /"X-Group-Submit": snapshot.submitId/);
+  assert.match(chat, /groupSubmitInFlight/);
+  assert.match(chat, /groupSubmitSnapshot !== snapshot/);
+});
+
+test('R1-E personal profile saves submit explicit field deltas only', () => {
+  assert.match(profile, /const allowed = operation === 'birthday'/);
+  assert.match(profile, /input.value !== input.defaultValue/);
+  assert.doesNotMatch(profile, /const fields = new FormData(form);s*fields.delete('avatar')/);
+});
+
+test('R1-E active group drafts are protected when leaving the document', () => {
+  assert.ok(chat.includes("addEventListener('beforeunload'"));
+  assert.ok(chat.includes("hasActiveGroupDraft() && !groupSubmitInFlight"));
+});

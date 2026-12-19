@@ -392,12 +392,19 @@
   async function saveCurrentProfile(form, operation) {
     if (!isProfileOwnerCurrent()) throw new Error('账号已变更，请重新加载');
     const generation = ++profileGeneration;
-    const fields = new FormData(form);
-    fields.delete('avatar');
-    fields.delete('nickname');
-    if (operation === 'birthday') {
-      for (const key of [...fields.keys()]) if (key !== 'birthday') fields.delete(key);
+    const fields = new FormData();
+    const allowed = operation === 'birthday'
+      ? ['birthday']
+      : ['first_name', 'last_name', 'bio', 'username', 'birthday'];
+    for (const key of allowed) {
+      const input = form.elements.namedItem(key);
+      if (!input) continue;
+      if (operation === 'birthday' || input.value !== input.defaultValue) {
+        fields.append(key, input.value);
+      }
     }
+    const sidebar = form.elements.namedItem('_sidebar');
+    if (sidebar) fields.append('_sidebar', sidebar.value);
     const ticket = await profileCommands.begin(operation);
     let response, data;
     try {

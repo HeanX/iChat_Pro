@@ -16,7 +16,7 @@
 
 1. 已修复 `handleMobileBack()` 未优先检查 `HistorySearch.isOpen()` 的问题。历史搜索现在在通用菜单和聊天窗口之前消费一次返回，保持哈希不变并调用搜索模块的取消/关闭逻辑。
 2. `HistorySearch` 自己有 `close()` 和取消运行逻辑，已由返回协调器读取其公开状态。打开、关闭、失败和结果跳转的焦点恢复仍需要单独记录。
-3. `syncMobileDockState()` 每次导航、尺寸变化和主题恢复都会调用 `refreshGeometry()`。当前没有独立的根挂载计数器，重复初始化是否会堆积观察器需用运行时证据确认。
+3. `syncMobileDockState()` 每次导航、尺寸变化和主题恢复都会调用 `refreshGeometry()`。`mountMobileLiquidDock()` 通过 `data-lg-mounted` 拒绝同一根的重复挂载，`bindInteractiveGlow()` 通过脚本实例级标志避免重复 document pointermove 监听。新增 Node 证据覆盖重复初始化、观察器、Dock 指针监听和四项顺序。
 4. `liquid-glass.js` 的 `selectIndex()` 和 `finishPointer()` 都能调用 `navigateSidebar()`。现有测试覆盖拖动态和重复抬手，仍需补充导航调用计数与隐藏状态下的真实触控路径。
 5. `navigateSidebar()` 直接清除聊天 hash 并切换多个容器。它是业务导航函数，不应被新的组件重复包装成第二个路由源。
 
@@ -30,11 +30,11 @@
 
 1. 先建立 `BackPolicy` 的只读登记入口，不改变现有优先级。每个层提供 `isOpen`、`close`、`focusTarget` 和 `source`，一次返回只消费一层。
 2. 把 `HistorySearch` 接入登记入口，保留当前搜索 token、取消和结果跳转语义。浏览器工具栏返回继续按原历史处理，不声称统一。
-3. 给 `mountMobileLiquidDock()` 增加单实例和销毁标记，记录根节点、观察器、事件监听器与当前版本。保留现有液态玻璃 DOM 和动画参数。
+3. R5 单实例保护已落地。保留 `data-lg-mounted`、现有液态玻璃 DOM 和动画参数，新增测试记录根节点、观察器、事件监听器与四项顺序。同一脚本实例已通过，重复加载两份脚本和中途异常销毁仍留作运行环境专项。
 4. 补桌面横屏、触控竖屏、短高视口和 Android 原生返回的调用计数、焦点和哈希证据，再决定是否进入代码重构。
 
 ## 暂停边界
 
 - 未取得历史搜索真实返回、浏览器工具栏历史和 Android 真机的分栏证据前，不改变返回顺序。
-- 未证明底栏单实例前，不抽取第二套 Dock 组件，不复制液态玻璃监听器。
+- 底栏单实例已在同一脚本实例通过。重复加载两份脚本和中途异常销毁仍未宣称通过，不抽取第二套 Dock 组件，也不复制液态玻璃监听器。
 - AI 搜索、转发和密钥弹窗继续保持各自现有状态机，不随 R3 一起合并。

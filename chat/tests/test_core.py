@@ -279,10 +279,13 @@ class GroupAPITests(TestCase):
     def _post(self, url, data, user=None):
         user = user or self.alice
         self.client.login(username=user.username, password="test1234")
+        from .group_requests import begin_group
+        headers = {}
+        if url == '/api/groups/':
+            headers = begin_group(self.client)
+            data = {**data, 'selection': 1}
         return self.client.post(
-            url,
-            data=json.dumps(data),
-            content_type="application/json",
+            url, data=json.dumps(data), content_type="application/json", **headers,
         )
 
     def _put(self, url, data, user=None):

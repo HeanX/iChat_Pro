@@ -35,20 +35,26 @@ def check_draft(page, image, output, mode):
     page.locator('#group-avatar-preview').locator('..').screenshot(path=output / f'{mode}-group.png')
     page.evaluate("""async () => {
         const button = document.getElementById('group-create-submit-btn');
-        const original = apiFetch;
         document.getElementById('group-create-name-input').value = 'Example';
+        const original = groupRequest;
         let fail;
-        apiFetch = () => new Promise((_, reject) => { fail = reject; });
+        groupRequest = (snapshot, action) => action ? original(snapshot, action)
+            : new Promise((_, reject) => { fail = reject; });
         try {
+            await groupDraftReady;
             const task = submitCreateGroupForm();
             if (!button.disabled) throw Error('submit unlocked');
+            await Promise.resolve();
+            if (!fail) throw Error('missing submit');
             for (const type of ['pagehide', 'pageshow'])
                 dispatchEvent(new PageTransitionEvent(type, {persisted:true}));
             fail(new Error('simulated failure'));
             await task;
-            if (button.disabled) throw Error('failed submit stuck after restore');
+            if (button.disabled || !groupSubmitUnknown) throw Error('missing status check');
+            await submitCreateGroupForm();
+            if (groupSubmitUnknown || button.disabled) throw Error('cancel did not settle');
         } finally {
-            apiFetch = original;
+            groupRequest = original;
         }
     }""")
     page.evaluate("""() => {
@@ -177,6 +183,7 @@ def check_page(page, image, output, mode, with_avatar):
             window.fileBefore = document.querySelector('#group-avatar-file-input').files[0];
             window.valueBefore = selectedGroupAvatarBase64;
         }""")
+        page.fill('#profile-edit-form [name=bio]', f'sample-{with_avatar}-{selected}')
         with page.expect_response('**/api/profile/me/') as request:
             page.locator('#profile-edit-form .profile-edit-save').click()
         assert request.value.status == 200

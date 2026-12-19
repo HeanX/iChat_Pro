@@ -133,28 +133,32 @@ class GroupCreationTests(TestCase):
         self.c = Client(); self.c.force_login(self.u1)
 
     def test_create_group_with_initial_members(self):
-        resp = self.c.post('/api/groups/',
-                           data='{"name":"Team","initial_member_ids":[%d]}' % self.u2.pk,
+        from .group_requests import begin_group
+        resp = self.c.post('/api/groups/', **begin_group(self.c),
+                           data='{"selection":1,"name":"Team","initial_member_ids":[%d]}' % self.u2.pk,
                            content_type='application/json')
         self.assertEqual(resp.status_code, 201)
         self.assertEqual(resp.json()['member_count'], 2)
 
     def test_create_group_deduplicate_members(self):
-        resp = self.c.post('/api/groups/',
-                           data='{"name":"Team2","initial_member_ids":[%d,%d,%d]}' % (
+        from .group_requests import begin_group
+        resp = self.c.post('/api/groups/', **begin_group(self.c),
+                           data='{"selection":1,"name":"Team2","initial_member_ids":[%d,%d,%d]}' % (
                                self.u2.pk, self.u2.pk, self.u1.pk),
                            content_type='application/json')
         self.assertEqual(resp.status_code, 201)
         self.assertEqual(resp.json()['member_count'], 2)  # self + u2 only
 
     def test_create_group_no_name(self):
-        resp = self.c.post('/api/groups/',
-                           data='{"name":""}', content_type='application/json')
+        from .group_requests import begin_group
+        resp = self.c.post('/api/groups/', **begin_group(self.c),
+                           data='{"selection":1,"name":""}', content_type='application/json')
         self.assertEqual(resp.status_code, 400)
 
     def test_create_group_creator_is_owner(self):
-        resp = self.c.post('/api/groups/',
-                           data='{"name":"Team3"}', content_type='application/json')
+        from .group_requests import begin_group
+        resp = self.c.post('/api/groups/', **begin_group(self.c),
+                           data='{"selection":1,"name":"Team3"}', content_type='application/json')
         gid = resp.json()['id']
         member = ConversationMember.objects.get(conversation_id=gid, user=self.u1)
         self.assertEqual(member.role, ConversationMember.Role.OWNER)

@@ -184,7 +184,10 @@ def describe(row, status=200):
                                                     status=ConversationMember.Status.ACTIVE)
         if not group or not active.filter(user_id=row.owner_id).exists():
             raise Rejected('group_result_unavailable', 403)
-        result.update(id=group.pk, name=group.name, type=group.type,
+        from .views import _avatar_color, _initials
+        result.update(initials=_initials(group.name), avatar_color=_avatar_color(group.name),
+                      membership_version=group.membership_version, is_secure=True,
+                      id=group.pk, name=group.name, type=group.type,
                       created_at=group.created_at.isoformat(), member_count=active.count())
     return JsonResponse(result, status=status)
 

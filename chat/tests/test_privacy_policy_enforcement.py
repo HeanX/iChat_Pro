@@ -282,10 +282,12 @@ class WhoCanAddMeToGroupsPolicyTests(TestCase):
         self.bob = _user('grp_bob')
 
     def _create_group_with_initial_member(self):
-        return _client_for(self.alice).post(
-            '/api/groups/',
+        from .group_requests import begin_group
+        client = _client_for(self.alice)
+        return client.post(
+            '/api/groups/', **begin_group(client),
             data=json.dumps({
-                'name': 'Policy Group',
+                'selection': 1, 'name': 'Policy Group',
                 'initial_member_ids': [self.bob.id],
             }),
             content_type='application/json',

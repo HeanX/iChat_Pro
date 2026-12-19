@@ -1345,7 +1345,8 @@ class GroupViewTests(TestCase):
         self.assertEqual(response.status_code, 302)
 
     def test_create_group(self):
-        self.client.post(reverse('group_create'), {'name': 'Alpha'})
+        from chat.tests.group_requests import standalone_document
+        self.client.post(reverse('group_create'), {'name': 'Alpha', '_group_document': standalone_document(self.client)})
         self.assertTrue(
             Conversation.objects.filter(
                 name='Alpha', type=Conversation.Type.GROUP,
@@ -1359,7 +1360,9 @@ class GroupViewTests(TestCase):
         )
 
     def test_create_group_empty_name(self):
-        self.client.post(reverse('group_create'), {'name': ''})
+        from chat.tests.group_requests import standalone_document
+        result = self.client.post(reverse('group_create'), {'name': '', '_group_document': standalone_document(self.client)})
+        self.assertEqual(result.status_code, 400)
         self.assertFalse(
             Conversation.objects.filter(type=Conversation.Type.GROUP).exists(),
         )

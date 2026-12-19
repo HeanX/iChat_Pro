@@ -730,6 +730,14 @@ class V3WebSocketTests(MessageFixture, TransactionTestCase):
                 with ThreadPoolExecutor(max_workers=1) as pool:
                     revoked = False
                     creating = action in ('create', 'legacy-create')
+                    headers = {}
+                    if creating:
+                        from .group_requests import begin_group, standalone_document
+                        if action == 'create':
+                            headers = begin_group(actor)
+                            payload['selection'] = 1
+                        else:
+                            payload['_group_document'] = standalone_document(actor)
 
                     def before_lock(execute, sql, params, many, context):
                         nonlocal revoked
@@ -747,7 +755,7 @@ class V3WebSocketTests(MessageFixture, TransactionTestCase):
 
                     with connection.execute_wrapper(before_lock):
                         response = actor.post(url, payload) if action.startswith('legacy-') else actor.generic(
-                            method, url, json.dumps(payload), content_type='application/json',
+                            method, url, json.dumps(payload), content_type='application/json', **headers,
                         )
                     self.assertTrue(revoked)
                     self.result(response, 403, 'device_revoked')

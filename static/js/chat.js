@@ -1344,7 +1344,12 @@ function renderGroupsSidebar(query) {
 }
 
 function startGroupCreationFromGroups() {
+  if (groupSubmitInFlight || groupSubmitUnknown) {
+    navigateSidebar('group-create-final');
+    return;
+  }
   resetGroupCreationFlow();
+  bindGroupDraft();
   navigateSidebar("group-add-members");
 }
 
@@ -5673,14 +5678,17 @@ let selectedGroupAvatarBase64 = "";
 let selectedMemberIds = new Set();
 let groupDraftId = "";
 let groupSelectionRevision = 0;
-let groupSubmitRevision = 0;
+let groupReadyFile;
 let groupSubmitSnapshot = null;
 let groupSubmitInFlight = false;
 let groupSubmitUnknown = false;
 
 function newGroupDraftId() {
-  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
-  return 'group-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 15) | 64;
+  b[8] = (b[8] & 63) | 128;
+  return Array.from(b, (n, i) => ([4,6,8,10].includes(i) ? '-' : '') + n.toString(16).padStart(2,'0')).join('');
 }
 
 function setGroupDraftEditingLocked(locked) {
@@ -5698,7 +5706,8 @@ function setGroupDraftEditingLocked(locked) {
 
 function resetGroupCreationFlow() {
   groupDraftGeneration++;
-  groupDraftId = newGroupDraftId();
+  groupDraftId = '';
+  groupDraftReady = null;
   groupSelectionRevision++;
   groupSubmitSnapshot = null;
   groupSubmitInFlight = false;
@@ -5924,6 +5933,7 @@ window.addEventListener('beforeunload', event => {
   }
 });
 window.addEventListener('pagehide', () => {
+  groupPageEpoch++;
   const reader = groupAvatarReader;
   groupAvatarReader = null;
   if (reader) reader.abort();
@@ -5945,6 +5955,7 @@ function hasActiveGroupDraft() {
 }
 
 function clearGroupAvatar() {
+  groupReadyFile = undefined;
   const reader = groupAvatarReader;
   groupAvatarReader = null;
   if (reader) reader.abort();
@@ -5961,12 +5972,17 @@ function clearGroupAvatar() {
 }
 
 function previewGroupAvatar(input) {
+  if (groupSubmitInFlight || groupSubmitUnknown) return;
   if (input !== document.getElementById('group-avatar-file-input')) return;
   const file = input.files?.[0];
   if (!file) {
+    const lost = !!(groupReadyFile || groupAvatarReader || groupAvatarFailed);
     clearGroupAvatar();
+    groupAvatarFailed = lost;
     return;
   }
+  groupSelectionRevision++;
+  groupReadyFile = undefined;
   const draft = groupDraftGeneration;
   const previous = groupAvatarReader;
   const reader = new FileReader();
@@ -5995,6 +6011,7 @@ function previewGroupAvatar(input) {
   reader.onload = function() {
     if (!current()) return;
     if (!reader.result) return fail();
+    groupReadyFile = file;
     selectedGroupAvatarBase64 = reader.result;
     preview.src = reader.result;
     preview.classList.remove('hidden');
@@ -6008,84 +6025,136 @@ function previewGroupAvatar(input) {
   }
 }
 
-async function submitCreateGroupForm() {
-  if (groupSubmitInFlight || groupSubmitUnknown) {
-    if (groupSubmitUnknown) window.showToast(_t4('Check the previous group result before retrying', '请先核对上一次建群结果，再重试', '請先核對上一次建立群組結果，再重試', '前回のグループ作成結果を確認してから再試行してください'));
-    return;
-  }
-  if (groupAvatarReader || groupAvatarFailed) {
-    window.showToast(_t4('Wait for the group photo or select it again', '请等待群头像读取完成或重新选择', '請等待群組頭像讀取完成或重新選擇', '画像の読み込みを待つか選び直してください'));
-    return;
-  }
-  if (!isProfileOwnerCurrent()) return;
-  const draft = groupDraftGeneration;
-  const nameInput = document.getElementById("group-create-name-input");
-  const name = nameInput ? nameInput.value.trim() : "";
-  if (!name) {
-    window.showToast(_t4("Please enter group name", "请输入群聊名称", "請輸入群組名稱", "グループ名を入力してください"));
-    return;
-  }
-  
-  const submitBtn = document.getElementById("group-create-submit-btn");
-  const snapshot = {
-    draftId: groupDraftId || (groupDraftId = newGroupDraftId()),
-    submitId: groupDraftId + ':' + (++groupSubmitRevision),
-    generation: draft,
-    selectionRevision: groupSelectionRevision,
-    name,
-    avatar: selectedGroupAvatarBase64 || "",
-    memberIds: Array.from(selectedMemberIds).map(function(uid) { return parseInt(uid, 10); })
+// A document proof is issued at page render. Never refresh it from another login.
+let groupPageEpoch = 0;
+let groupDraftReady = null;
+
+async function groupRequest(snapshot, action) {
+  const headers = {
+    'X-CSRFToken': getCookie('csrftoken'),
+    'X-Group-Document': groupDocument,
+    "X-Group-Draft": snapshot.draftId,
+    "X-Group-Submit": snapshot.submitId,
+    ...window.iChatAuthenticatedE2EE?.capabilityHeaders
   };
-  groupSubmitSnapshot = snapshot;
-  groupSubmitInFlight = true;
-  groupSubmitUnknown = false;
-  setGroupDraftEditingLocked(true);
-  if (submitBtn) submitBtn.disabled = true;
-  
-  try {
-    const data = await apiFetch("/api/groups/", {
-      method: "POST",
-      headers: {
-        "X-Group-Draft": snapshot.draftId,
-        "X-Group-Submit": snapshot.submitId
-      },
-      body: JSON.stringify({
-        name: snapshot.name,
-        avatar: snapshot.avatar,
-        initial_member_ids: snapshot.memberIds
+  if (!action) headers['Content-Type'] = 'application/json';
+  const response = await fetch(action ? '/api/groups/commands/' : '/api/groups/', {
+    method: 'POST', headers, cache: 'no-store', redirect: 'error', mode: 'same-origin',
+    body: action ? new URLSearchParams({action}) : snapshot.body,
+    signal: AbortSignal.timeout(30000)
+  });
+  const data = await response.json();
+  if (!response.ok || data.command !== snapshot.draftId) {
+    throw Object.assign(new Error('Group command rejected'), {status:response.status, code:data.error});
+  }
+  return data;
+}
+
+function bindGroupDraft() {
+  groupDraftId = newGroupDraftId();
+  const draftId = groupDraftId;
+  groupDraftReady = groupRequest({draftId, submitId:draftId}, 'begin').catch(() => null);
+}
+
+function groupSnapshotCurrent(snapshot) {
+  return snapshot === groupSubmitSnapshot && groupDraftId === snapshot.draftId &&
+    snapshot.generation === groupDraftGeneration && isProfileOwnerCurrent();
+}
+
+async function submitCreateGroupForm() {
+  if (groupSubmitInFlight || !isProfileOwnerCurrent() || lastSidebarView !== 'group-create-final') return;
+  const checking = groupSubmitUnknown;
+  if (!checking) {
+    const input = document.getElementById('group-avatar-file-input');
+    if (groupAvatarReader || groupAvatarFailed || input.files[0] !== groupReadyFile ||
+        Boolean(groupReadyFile) !== Boolean(selectedGroupAvatarBase64)) {
+      window.showToast(_t4('Wait or select the photo again', '请等待读取或重新选择群头像', '請等待讀取或重選群組頭像', '画像を選び直してください'));
+      return;
+    }
+    const name = document.getElementById('group-create-name-input').value.trim();
+    if (!name || !selectedMemberIds.size) {
+      window.showToast(_t4('Enter a name and select members', '请输入群名并选择成员', '請輸入群名並選擇成員', '名前とメンバーを指定してください'));
+      return;
+    }
+    if (!groupDraftReady) return;
+    const snapshot = Object.freeze({
+      draftId: groupDraftId, submitId: groupDraftId, generation: groupDraftGeneration,
+      ready: groupDraftReady, body: JSON.stringify({
+        name, selection: groupSelectionRevision, avatar: selectedGroupAvatarBase64,
+        initial_member_ids: Array.from(selectedMemberIds, Number)
       })
     });
-    
-    if (draft !== groupDraftGeneration || groupSubmitSnapshot !== snapshot) return;
-    await fetchConversations();
-    if (draft !== groupDraftGeneration || groupSubmitSnapshot !== snapshot) return;
-    if (data.id) selectChat(data.id.toString());
-    
-    navigateSidebar('chat');
-    window.showToast(_t4("Group created", "群组已创建", "群組已建立", "グループが作成されました"));
-    resetGroupCreationFlow();
-  } catch (err) {
-    if (draft !== groupDraftGeneration || groupSubmitSnapshot !== snapshot) return;
-    if (err?.status === 503 && err.code === 'group_avatar_unavailable') {
-      clearGroupAvatar();
-      groupAvatarFailed = true;
-      window.showToast(_t4('Select the group photo again', '群头像保存失败，请重新选择', '群組頭像儲存失敗，請重新選擇', 'グループ画像の保存に失敗しました。選び直してください'));
-      return;
-    }
-    if (!err?.status) {
+    groupSubmitSnapshot = snapshot;
+  }
+  const snapshot = groupSubmitSnapshot;
+  const page = groupPageEpoch;
+  const current = () => groupSnapshotCurrent(snapshot) && page === groupPageEpoch &&
+    lastSidebarView === 'group-create-final';
+  const button = document.getElementById('group-create-submit-btn');
+  button.disabled = true;
+  groupSubmitInFlight = true;
+  setGroupDraftEditingLocked(true);
+  try {
+    let result;
+    if (!checking) {
+      const ready = await snapshot.ready;
+      if (!current()) return;
+      if (ready?.state !== 'pending') {
+        window.showToast(_t4('Draft unavailable. Check your login.', '草稿不可用，请核对登录状态', '草稿無法使用，請核對登入狀態', 'ログインを確認してください'));
+        return;
+      }
       groupSubmitUnknown = true;
-      setGroupDraftEditingLocked(true);
-      if (submitBtn) submitBtn.disabled = true;
-      window.showToast(_t4('Check the previous group result before retrying', '建群结果未知，请先核对后再继续', '建立群組結果未知，請先核對後再繼續', '結果が不明です。再試行する前に確認してください'));
-      return;
+      try {
+        await groupRequest(snapshot);
+      } catch (err) {
+        if (!current()) return;
+        if (err.status === 400 || (err?.status === 503 && err.code === 'group_avatar_unavailable')) {
+          // Definitive validation failures still require a terminal receipt.
+          result = await groupRequest(snapshot, 'cancel');
+          if (current() && result.state === 'failed' && selectedGroupAvatarBase64) {
+            clearGroupAvatar();
+            groupAvatarFailed = true;
+          }
+        }
+      }
+      if (!current()) return;
     }
-    console.error("Create group failed:", err);
-    window.showToast(_t4("Failed to create group, please try again", "创建群组失败，请重试", "建立群組失敗，請重試", "グループの作成に失敗しました。もう一度お試しください"));
-  } finally {
-    if (submitBtn && draft === groupDraftGeneration && groupSubmitSnapshot === snapshot) {
-      submitBtn.disabled = false;
+    // Check even a successful response under the current cookie before touching the UI.
+    result ??= await groupRequest(snapshot, 'status');
+    if (!current()) return;
+    if (result.state === 'pending') result = await groupRequest(snapshot, 'cancel');
+    if (!current()) return;
+    if (result.state === 'committed' && result.id) {
+      // Never hydrate an unrelated account's full conversation list from a late response.
+      if (!conversationsById[result.id]) {
+        conversationsById[result.id] = result;
+        conversations.unshift(result);
+      }
+      resetGroupCreationFlow();
+      navigateSidebar('chat');
+      renderChatList();
+      selectChat(String(result.id));
+      window.showToast(_t4('Group created', '群组已创建', '群組已建立', 'グループを作成しました'));
+    } else if (['failed','cancelled','expired'].includes(result.state)) {
+      groupSubmitUnknown = false;
+      groupSubmitSnapshot = null;
       groupSubmitInFlight = false;
-      if (!groupSubmitUnknown) setGroupDraftEditingLocked(false);
+      setGroupDraftEditingLocked(false);
+      button.disabled = false;
+      bindGroupDraft();
+      window.showToast(groupAvatarFailed
+        ? _t4('Select the photo again', '请重新选择群头像', '請重新選擇群組頭像', '画像を選び直してください')
+        : _t4('Not created. Draft kept.', '未建群，草稿已保留', '未建立群組，已保留下草稿', '未作成です。下書きを保持しました'));
+    }
+  } catch {
+    // Keep the same ID. The next click checks status; it never repeats a POST to create.
+  } finally {
+    if (groupSnapshotCurrent(snapshot)) {
+      groupSubmitInFlight = false;
+      button.disabled = false;
+      setGroupDraftEditingLocked(groupSubmitUnknown);
+      if (groupSubmitUnknown && current()) window.showToast(_t4(
+        'Click again to check status', '结果待确认，再次点击仅查询状态', '再次點擊僅查詢狀態', '再度押すと状態を確認します'));
     }
   }
 }
@@ -9012,6 +9081,8 @@ function toggleDrawer() {
 let lastSidebarView = 'chat';
 
 function navigateSidebar(viewName) {
+  if (viewName !== lastSidebarView) groupPageEpoch++;
+  if (viewName === 'group-add-members' && !groupDraftReady && isProfileOwnerCurrent()) bindGroupDraft();
   lastSidebarView = viewName;
   var views = [
     'chat',
@@ -9228,6 +9299,7 @@ function switchToAccount(username) {
     ? '切换到账号 "' + username + '" ？当前会话将退出。'
     : 'Switch to "' + username + '"? You will be logged out of the current account.';
   if (!window.confirm(msg)) return;
+  resetGroupCreationFlow();
   // T11: logout then redirect to login to switch accounts
   const url = '/logout/?mode=switch&next=' + encodeURIComponent('/login/?next=/');
   if (window.iChatKeyVault?.switchAccount) {
@@ -9238,6 +9310,7 @@ function switchToAccount(username) {
 }
 
 function addNewAccount() {
+  resetGroupCreationFlow();
   // T11: logout first so login_view won't redirect authenticated users away
   const url = '/logout/?mode=switch&next=' + encodeURIComponent('/login/?next=' + encodeURIComponent('/?add_account=1'));
   if (window.iChatKeyVault?.switchAccount) {

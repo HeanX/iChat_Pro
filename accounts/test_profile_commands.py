@@ -339,7 +339,7 @@ class ProfileWriteTests(TestCase):
         self.assertEqual(self.client.get(path).status_code, 404)
         with patch('accounts.avatar_events._send') as send:
             _notify_avatar(self.alice.pk, 0)
-            send.assert_called_once_with({self.alice.pk}, {
+            send.assert_called_once_with({self.alice.pk, self.bob.pk}, {
                 'user_id': self.alice.pk, 'avatar_revision': 0, 'invalidate_avatar': True,
             })
 

@@ -5651,7 +5651,8 @@ let selectedGroupAvatarBase64 = "";
 let selectedMemberIds = new Set();
 
 function resetGroupCreationFlow() {
-  selectedGroupAvatarBase64 = "";
+  groupDraftGeneration++;
+  clearGroupAvatar();
   selectedMemberIds.clear();
   
   const searchInput = document.getElementById("group-add-search-input");
@@ -5671,18 +5672,6 @@ function resetGroupCreationFlow() {
   
   const nameInput = document.getElementById("group-create-name-input");
   if (nameInput) nameInput.value = "";
-  
-  const avatarPreview = document.getElementById("group-avatar-preview");
-  if (avatarPreview) {
-    avatarPreview.src = "";
-    avatarPreview.classList.add("hidden");
-  }
-  
-  const avatarPlaceholder = document.getElementById("group-avatar-placeholder");
-  if (avatarPlaceholder) avatarPlaceholder.classList.remove("hidden");
-  
-  const fileInput = document.getElementById("group-avatar-file-input");
-  if (fileInput) fileInput.value = "";
   
   filterGroupAddMembers("");
   updateGroupMemberCount();
@@ -5862,24 +5851,87 @@ function removeSelectedMemberStep2(uid) {
   }
 }
 
+// Keep the draft file, preview and serializable value under one owner.
+let groupDraftGeneration = 0;
+let groupAvatarReader = null;
+let groupAvatarFailed = false;
+
+function hasActiveGroupDraft() {
+  return !!(selectedMemberIds.size || groupAvatarReader || selectedGroupAvatarBase64 ||
+    document.getElementById('group-avatar-file-input')?.files?.length ||
+    document.getElementById('group-create-name-input')?.value.trim());
+}
+
+function clearGroupAvatar() {
+  const reader = groupAvatarReader;
+  groupAvatarReader = null;
+  if (reader) reader.abort();
+  selectedGroupAvatarBase64 = '';
+  groupAvatarFailed = false;
+  const preview = document.getElementById('group-avatar-preview');
+  if (preview) {
+    preview.removeAttribute('src');
+    preview.classList.add('hidden');
+  }
+  document.getElementById('group-avatar-placeholder')?.classList.remove('hidden');
+  const input = document.getElementById('group-avatar-file-input');
+  if (input) input.value = '';
+}
+
 function previewGroupAvatar(input) {
-  if (input.files && input.files[0]) {
-    const reader = new FileReader();
-    reader.onload = function(e) {
-      selectedGroupAvatarBase64 = e.target.result;
-      const preview = document.getElementById("group-avatar-preview");
-      if (preview) {
-        preview.src = e.target.result;
-        preview.classList.remove("hidden");
-      }
-      const placeholder = document.getElementById("group-avatar-placeholder");
-      if (placeholder) placeholder.classList.add("hidden");
-    };
-    reader.readAsDataURL(input.files[0]);
+  if (input !== document.getElementById('group-avatar-file-input')) return;
+  const file = input.files?.[0];
+  if (!file) {
+    clearGroupAvatar();
+    return;
+  }
+  const draft = groupDraftGeneration;
+  const previous = groupAvatarReader;
+  const reader = new FileReader();
+  groupAvatarReader = reader;
+  if (previous) previous.abort();
+  selectedGroupAvatarBase64 = '';
+  groupAvatarFailed = false;
+  const preview = document.getElementById('group-avatar-preview');
+  const placeholder = document.getElementById('group-avatar-placeholder');
+  preview.classList.add('hidden');
+  preview.removeAttribute('src');
+  placeholder.classList.remove('hidden');
+
+  function current() {
+    return reader === groupAvatarReader && draft === groupDraftGeneration &&
+      input.isConnected && input.files[0] === file && preview.isConnected && placeholder.isConnected &&
+      isProfileOwnerCurrent();
+  }
+  function fail() {
+    if (!current()) return;
+    clearGroupAvatar();
+    groupAvatarFailed = true;
+    window.showToast(_t4('Select the group photo again', '请重新选择群头像', '請重新選擇群組頭像', 'グループ画像を選び直してください'));
+  }
+  reader.onerror = reader.onabort = fail;
+  reader.onload = function() {
+    if (!current()) return;
+    if (!reader.result) return fail();
+    selectedGroupAvatarBase64 = reader.result;
+    preview.src = reader.result;
+    preview.classList.remove('hidden');
+    placeholder.classList.add('hidden');
+    groupAvatarReader = null;
+  };
+  try {
+    reader.readAsDataURL(file);
+  } catch {
+    fail();
   }
 }
 
 async function submitCreateGroupForm() {
+  if (groupAvatarReader || groupAvatarFailed) {
+    window.showToast(_t4('Wait for the group photo or select it again', '请等待群头像读取完成或重新选择', '請等待群組頭像讀取完成或重新選擇', '画像の読み込みを待つか選び直してください'));
+    return;
+  }
+  const draft = groupDraftGeneration;
   const nameInput = document.getElementById("group-create-name-input");
   const name = nameInput ? nameInput.value.trim() : "";
   if (!name) {
@@ -5900,7 +5952,9 @@ async function submitCreateGroupForm() {
       })
     });
     
+    if (draft !== groupDraftGeneration) return;
     await fetchConversations();
+    if (draft !== groupDraftGeneration) return;
     if (data.id) selectChat(data.id.toString());
     
     navigateSidebar('chat');
@@ -8837,6 +8891,10 @@ function toggleDrawer() {
 let lastSidebarView = 'chat';
 
 function navigateSidebar(viewName) {
+  if (lastSidebarView === 'group-create-final' && viewName !== lastSidebarView && groupAvatarReader) {
+    clearGroupAvatar();
+    groupAvatarFailed = true;
+  }
   lastSidebarView = viewName;
   var views = [
     'chat',
@@ -9055,6 +9113,8 @@ function switchToAccount(username) {
   if (!window.confirm(msg)) return;
   // T11: logout then redirect to login to switch accounts
   const url = '/logout/?mode=switch&next=' + encodeURIComponent('/login/?next=/');
+  groupDraftGeneration++;
+  clearGroupAvatar();
   if (window.iChatKeyVault?.switchAccount) {
     window.iChatKeyVault.switchAccount(url).catch(error => window.showToast(error.message));
   } else {
@@ -9065,6 +9125,8 @@ function switchToAccount(username) {
 function addNewAccount() {
   // T11: logout first so login_view won't redirect authenticated users away
   const url = '/logout/?mode=switch&next=' + encodeURIComponent('/login/?next=' + encodeURIComponent('/?add_account=1'));
+  groupDraftGeneration++;
+  clearGroupAvatar();
   if (window.iChatKeyVault?.switchAccount) {
     window.iChatKeyVault.switchAccount(url).catch(error => window.showToast(error.message));
   } else {

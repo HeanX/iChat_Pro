@@ -2,11 +2,11 @@
 <div class="settings-template-body">
 
   <section class="settings-template-profile" aria-label="Profile summary">
-    <button type="button" class="settings-template-avatar-wrap" data-ichat-onclick="navigateSidebar('settings-profile')" title="Edit Profile" style="background: {% if settings_avatar_url %}transparent{% else %}{{ settings_avatar_color|default:'#5c6bc0' }}{% endif %};">
+    <button type="button" data-profile-slot="settings" data-profile-owner="{{ request.user.pk }}" class="settings-template-avatar-wrap" data-ichat-onclick="navigateSidebar('settings-profile')" title="Edit Profile" style="background: {% if settings_avatar_url %}transparent{% else %}{{ settings_avatar_color|default:'#5c6bc0' }}{% endif %};">
       {% if settings_avatar_url %}
-      <img src="{{ settings_avatar_url }}" alt="{{ settings_display_name }}" class="settings-template-avatar-image">
+      <img data-profile-content src="{{ settings_avatar_url }}" alt="{{ settings_display_name }}" class="settings-template-avatar-image">
       {% else %}
-      <span class="settings-template-avatar-fallback">{{ settings_initials }}</span>
+      <span data-profile-content class="settings-template-avatar-fallback">{{ settings_initials }}</span>
       {% endif %}
       <span class="settings-template-avatar-overlay">
         <i data-lucide="camera"></i>

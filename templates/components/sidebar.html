@@ -16,11 +16,11 @@
         <div id="main-menu-dropdown" class="main-menu-dropdown hidden absolute left-0 mt-1.5 bg-bgSidebar/90 dark:bg-bgSidebar/95 backdrop-blur-lg border border-borderColor/60 rounded-[22px] shadow-xl z-50 py-1.5 animate-fadeIn select-none">
           <!-- User Account info section -->
           <div data-ichat-onclick="triggerMyProfileFromInfo(event)" class="main-menu-account-area">
-            <div class="main-menu-avatar-wrap w-10 h-10 rounded-full text-white flex items-center justify-center font-bold text-base shadow-sm overflow-hidden flex-shrink-0" style="background-color: {% if settings_avatar_url %}transparent{% else %}{{ settings_avatar_color|default:'#5c6bc0' }}{% endif %};">
+            <div data-profile-slot="menu" data-profile-owner="{{ request.user.pk }}" class="main-menu-avatar-wrap w-10 h-10 rounded-full text-white flex items-center justify-center font-bold text-base shadow-sm overflow-hidden flex-shrink-0" style="background-color: {% if settings_avatar_url %}transparent{% else %}{{ settings_avatar_color|default:'#5c6bc0' }}{% endif %};">
               {% if settings_avatar_url %}
-                <img src="{{ settings_avatar_url }}" alt="{{ settings_display_name }}" class="w-full h-full object-cover">
+                <img data-profile-content src="{{ settings_avatar_url }}" alt="{{ settings_display_name }}" class="w-full h-full object-cover">
               {% else %}
-                <span class="settings-template-avatar-fallback">{{ settings_initials }}</span>
+                <span data-profile-content class="settings-template-avatar-fallback">{{ settings_initials }}</span>
               {% endif %}
             </div>
             <div class="leading-tight min-w-0 flex-1">

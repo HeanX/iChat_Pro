@@ -21,11 +21,11 @@
     <input type="hidden" name="nickname" value="{{ form.nickname.value|default:request.user.profile.nickname }}">
 
     <section class="profile-edit-hero">
-      <button type="button" class="profile-edit-avatar" data-ichat-onclick="document.getElementById('profile-avatar-input').click()" title="Change Avatar" data-i18n-title="change_avatar" style="background-color: {% if settings_avatar_url %}transparent{% else %}{{ settings_avatar_color|default:'#5c6bc0' }}{% endif %};">
+      <button type="button" data-profile-slot="editor" data-profile-owner="{{ request.user.pk }}" class="profile-edit-avatar" data-ichat-onclick="document.getElementById('profile-avatar-input').click()" title="Change Avatar" data-i18n-title="change_avatar" style="background-color: {% if settings_avatar_url %}transparent{% else %}{{ settings_avatar_color|default:'#5c6bc0' }}{% endif %};">
         {% if settings_avatar_url %}
-        <img src="{{ settings_avatar_url }}" alt="{{ request.user.username }}">
+        <img data-profile-content src="{{ settings_avatar_url }}" alt="{{ request.user.username }}">
         {% else %}
-        <span>{{ settings_initials }}</span>
+        <span data-profile-content>{{ settings_initials }}</span>
         {% endif %}
         <span class="profile-edit-avatar-icon">
           <i data-lucide="camera" aria-hidden="true"></i>
@@ -103,9 +103,16 @@
   // ── Avatar Editor Integration ──────────────────────────────────────────
   function openAvatarEditor(input) {
     if (!input.files || !input.files[0]) return;
+    if (hasActiveGroupDraft()) {
+      input.value = '';
+      profileToast('请先完成或放弃建群草稿');
+      return;
+    }
     var file = input.files[0];
+    const generation = ++profileGeneration;
     var reader = new FileReader();
     reader.onload = function(e) {
+      if (generation !== profileGeneration || !isProfileOwnerCurrent() || hasActiveGroupDraft()) return;
       sessionStorage.setItem('ae_pending_image', e.target.result);
       window.location.href = '/profile/avatar/edit/';
     };
@@ -114,32 +121,25 @@
     input.value = '';
   }
 
-  // After editor redirects back, check for updated avatar
-  window.addEventListener('pageshow', function checkAvatarEditorReturn() {
-    var updatedAvatar = sessionStorage.getItem('ae_updated_avatar');
-    if (!updatedAvatar) return;
-    sessionStorage.removeItem('ae_updated_avatar');
-    
-    // Add cache buster to the image URL to prevent browser caching of the avatar
-    var cleanUrl = updatedAvatar.split('?')[0];
-    var cacheBustUrl = cleanUrl + '?t=' + Date.now();
-    var fakeProfile = { avatar: cacheBustUrl };
-    
-    // Switch sidebar to settings-profile view
-    if (typeof navigateSidebar === 'function') {
+  // Legacy crop results are only an invalidation signal. Never render a stored URL.
+  window.addEventListener('pageshow', async function checkAvatarEditorReturn() {
+    try {
+      if (!sessionStorage.getItem('ae_updated_avatar')) return;
+      sessionStorage.removeItem('ae_updated_avatar');
+      const form = document.getElementById('profile-edit-form');
+      const generation = ++profileGeneration;
+      const response = await fetch(form.action, { cache: 'no-store' });
+      if (!response.ok) throw new Error('profile refresh');
+      const { profile } = await response.json();
+      if (!syncProfileUi(profile, generation)) return;
       navigateSidebar('settings-profile');
-    }
-    
-    // Sync UI with the new avatar
-    if (typeof syncProfileUi === 'function') {
-      syncProfileUi(fakeProfile);
-    }
-    
-    // Show toast message
-    if (typeof profileToast === 'function') {
       profileToast('头像已更新');
+    } catch {
+      profileToast('无法刷新个人资料，请重新加载');
     }
   });
+
+  window.addEventListener('pagehide', () => { profileGeneration++; });
 
   function validateUsername() {
     var input = document.getElementById('profile-username-input');
@@ -237,6 +237,7 @@
     var input = document.getElementById('profile-birthday-input');
     var label = document.getElementById('profile-birthday-label');
     if (input) input.value = dateString;
+    const previousLabel = label?.cloneNode(true);
     if (label) label.textContent = dateString;
     
     window.closeBirthdayModal();
@@ -247,10 +248,10 @@
       var button = form.querySelector('.profile-edit-save');
       if (button) button.disabled = true;
       try {
-        var profile = await postProfileForm(form);
-        syncProfileUi(profile);
+        await postProfileForm(form);
         profileToast(currentLanguage === 'zh' ? '生日已更新' : 'Birthday updated');
       } catch (error) {
+        if (label && label.textContent === dateString) label.replaceChildren(...previousLabel.childNodes);
         profileToast(error.message || '更新失败');
       } finally {
         if (button) button.disabled = false;
@@ -258,98 +259,104 @@
     }
   };
 
-  function syncProfileUi(profile) {
-    if (!profile) return;
-    var displayName = profile.display_name || profile.username;
-    var initials = profile.initials || (displayName || '?').slice(0, 1).toUpperCase();
+  // The four legacy renderers stay in place. Group drafts never register here.
+  const personalAvatarTargets = [
+    { slot: 'menu', scope: '#main-menu-dropdown .main-menu-account-area', name: '.settings-display-name-sync' },
+    { slot: 'settings', scope: '#sidebar-view-settings-home', name: '.settings-template-name' },
+    { slot: 'editor', scope: '#profile-edit-form' },
+    { slot: 'drawer', scope: '#drawer-menu-content', name: '.settings-display-name-sync' }
+  ];
+  const profileOwner = '{{ request.user.pk|escapejs }}';
+  const profileWriteStats = { rejected: 0, errors: 0 };
+  let profileGeneration = 0;
 
-    document.querySelectorAll('.settings-template-name, .settings-display-name-sync').forEach(function(el) {
-      el.textContent = displayName;
-    });
+  function isProfileOwnerCurrent() {
+    return !!profileOwner && document.getElementById('ichat-key-manager-script')?.dataset.currentUserId === profileOwner
+      && typeof myUserId !== 'undefined' && String(myUserId) === profileOwner;
+  }
 
-    var usernameInput = document.getElementById('profile-username-input');
-    if (usernameInput) usernameInput.value = profile.username || '';
+  function findPersonalRoot(target) {
+    const scopes = document.querySelectorAll(target.scope);
+    const roots = document.querySelectorAll('[data-profile-slot="' + target.slot + '"]');
+    if (scopes.length !== 1 || roots.length !== 1 || !scopes[0].contains(roots[0])
+        || roots[0].dataset.profileOwner !== profileOwner) return null;
+    return roots[0];
+  }
 
-    var avatarButtons = document.querySelectorAll('.settings-template-avatar-wrap, .profile-edit-avatar, .drawer-avatar-wrap, .main-menu-avatar-wrap');
-    avatarButtons.forEach(function(el) {
-      var overlay = el.querySelector('.settings-template-avatar-overlay, .profile-edit-avatar-icon, .absolute.inset-0');
-      if (profile.avatar) {
-        el.querySelectorAll('img, .settings-template-avatar-fallback, .profile-edit-avatar > span:first-child').forEach(function(child) {
-          child.remove();
-        });
-        var img = document.createElement('img');
-        img.src = profile.avatar;
-        img.alt = displayName;
-        if (el.classList.contains('settings-template-avatar-wrap')) {
-          img.className = 'settings-template-avatar-image';
-        } else if (el.classList.contains('drawer-avatar-wrap')) {
-          img.className = 'w-full h-full object-cover';
-        } else if (el.classList.contains('main-menu-avatar-wrap')) {
-          img.className = 'w-full h-full object-cover';
+  document.addEventListener('DOMContentLoaded', function registerProfileRoots() {
+    for (const target of personalAvatarTargets) {
+      target.root = findPersonalRoot(target);
+    }
+  }, { once: true });
+
+  function renderPersonalAvatar(target, profile) {
+    const root = target.root;
+    const contents = root.querySelectorAll(':scope > [data-profile-content]');
+    if (contents.length > 1) throw new Error('Ambiguous profile content');
+    const previous = contents[0];
+    const image = !!profile.avatar;
+    const tag = image ? 'img' : 'span';
+    const node = previous?.localName === tag ? previous : document.createElement(tag);
+    node.setAttribute('data-profile-content', '');
+    if (image) {
+      node.className = target.slot === 'settings' ? 'settings-template-avatar-image'
+        : target.slot === 'editor' ? '' : 'w-full h-full object-cover';
+      node.alt = profile.display_name;
+      if (node.getAttribute('src') !== profile.avatar) node.src = profile.avatar;
+    } else {
+      node.className = target.slot === 'editor' ? '' : 'settings-template-avatar-fallback';
+      node.textContent = profile.initials;
+    }
+    if (!previous) root.prepend(node);
+    else if (previous !== node) previous.replaceWith(node);
+    root.style.backgroundColor = image ? 'transparent' : profile.avatar_color;
+    if (target.name) {
+      const labels = root.closest(target.scope).querySelectorAll(target.name);
+      if (labels.length === 1) labels[0].textContent = profile.display_name;
+    }
+  }
+
+  function syncProfileUi(profile, generation = profileGeneration, submittedUsername) {
+    const fields = ['avatar', 'display_name', 'username', 'initials', 'avatar_color'];
+    if (!isProfileOwnerCurrent() || generation !== profileGeneration
+        || String(profile?.user_id) !== profileOwner
+        || !fields.every(key => typeof profile[key] === 'string')
+        || !profile.username || !profile.display_name || !profile.initials || !profile.avatar_color) {
+      profileWriteStats.rejected++;
+      return false;
+    }
+    for (const target of personalAvatarTargets) {
+      try {
+        if (!target.root?.isConnected || findPersonalRoot(target) !== target.root) {
+          profileWriteStats.rejected++;
+          continue;
         }
-        
-        if (el.classList.contains('settings-template-avatar-wrap') || el.classList.contains('profile-edit-avatar') || el.classList.contains('drawer-avatar-wrap') || el.classList.contains('main-menu-avatar-wrap')) {
-          el.style.background = 'transparent';
-          el.style.backgroundColor = 'transparent';
-        }
-        
-        el.insertBefore(img, overlay || null);
-      } else {
-        var bgVal = profile.avatar_color || '#5c6bc0';
-        
-        // Remove existing img if any
-        el.querySelectorAll('img').forEach(function(child) {
-          child.remove();
-        });
-        
-        if (el.classList.contains('drawer-avatar-wrap')) {
-          el.style.backgroundColor = bgVal;
-          var fallback = el.querySelector('.settings-template-avatar-fallback');
-          if (fallback) {
-            fallback.textContent = initials;
-          } else {
-            fallback = document.createElement('span');
-            fallback.className = 'settings-template-avatar-fallback';
-            fallback.textContent = initials;
-            el.insertBefore(fallback, overlay || null);
+        renderPersonalAvatar(target, profile);
+        if (target.slot === 'editor') {
+          const input = target.root.closest('form').querySelector('#profile-username-input');
+          if (input && input.value === (submittedUsername ?? input.defaultValue)) {
+            input.defaultValue = input.value = profile.username;
           }
-        } else if (el.classList.contains('main-menu-avatar-wrap')) {
-          el.style.backgroundColor = bgVal;
-          var fallback = el.querySelector('.settings-template-avatar-fallback');
-          if (fallback) {
-            fallback.textContent = initials;
-          } else {
-            fallback = document.createElement('span');
-            fallback.className = 'settings-template-avatar-fallback';
-            fallback.textContent = initials;
-            el.insertBefore(fallback, overlay || null);
-          }
-        } else if (el.classList.contains('settings-template-avatar-wrap')) {
-          el.style.background = bgVal;
-          el.style.backgroundColor = bgVal;
-          var fallback = el.querySelector('.settings-template-avatar-fallback');
-          if (fallback) fallback.textContent = initials;
-        } else if (el.classList.contains('profile-edit-avatar')) {
-          el.style.background = bgVal;
-          el.style.backgroundColor = bgVal;
-          var fallback = el.querySelector('.settings-template-avatar-fallback') || el.querySelector('.profile-edit-avatar > span:first-child');
-          if (fallback) fallback.textContent = initials;
-        } else {
-          var fallback = el.querySelector('.settings-template-avatar-fallback') || el.querySelector('.profile-edit-avatar > span:first-child');
-          if (fallback) fallback.textContent = initials;
         }
+      } catch (error) {
+        profileWriteStats.errors++;
+        console.warn('Profile target update failed', target.slot, error.name);
       }
-    });
+    }
+    return true;
   }
 
   async function postProfileForm(form) {
+    if (!isProfileOwnerCurrent()) throw new Error('账号已变更，请重新加载');
+    const generation = ++profileGeneration;
+    const fields = new FormData(form);
     var response = await fetch(form.action, {
       method: 'POST',
       headers: {
         'X-CSRFToken': getProfileCsrfToken(),
         'X-Requested-With': 'XMLHttpRequest'
       },
-      body: new FormData(form)
+      body: fields
     });
     var data = await response.json().catch(function() { return {}; });
     if (!response.ok) {
@@ -358,7 +365,9 @@
       var message = firstKey ? errors[firstKey][0] : (data.error || '保存失败');
       throw new Error(message);
     }
-    return data.profile;
+    if (!syncProfileUi(data.profile, generation, fields.get('username'))) {
+      throw new Error('资料已变化，请重新加载确认');
+    }
   }
 
   async function submitProfileEditForm(event) {
@@ -367,8 +376,7 @@
     var button = form.querySelector('.profile-edit-save');
     if (button) button.disabled = true;
     try {
-      var profile = await postProfileForm(form);
-      syncProfileUi(profile);
+      await postProfileForm(form);
       profileToast('个人资料已保存');
     } catch (error) {
       profileToast(error.message || '保存失败');
@@ -379,8 +387,7 @@
 
   async function submitProfileAvatar(form) {
     try {
-      var profile = await postProfileForm(form);
-      syncProfileUi(profile);
+      await postProfileForm(form);
       profileToast('头像已更新');
     } catch (error) {
       profileToast(error.message || '头像更新失败');

@@ -4585,6 +4585,12 @@ function handleMobileBack() {
     const el = document.getElementById(menuIds[i]);
     if (el && !el.classList.contains('hidden')) {
       el.classList.add('hidden');
+      if (menuIds[i] === 'main-menu-more-submenu') {
+        el.style.left = '';
+        el.style.top = '';
+        const moreBtn = document.getElementById('menu-more-btn');
+        if (moreBtn) moreBtn.classList.remove('is-open');
+      }
       if (menuIds[i] === 'main-menu-dropdown') {
         const db = document.getElementById('drawer-btn');
         if (db) db.classList.remove('active', 'bg-bgSearch', 'text-textMain');

@@ -113,3 +113,41 @@ test('handleMobileBack closes AI search before generic menus', () => {
   assert.equal(context.handleMobileBack(), 'handled');
   assert.equal(closed, 1);
 });
+
+test('handleMobileBack resets the re-parented main menu more submenu', () => {
+  let hidden = false;
+  let open = true;
+  const more = element('main-menu-more-submenu');
+  more.classList.contains = name => name === 'hidden' ? hidden : false;
+  more.classList.add = name => { if (name === 'hidden') hidden = true; };
+  more.style = { left: '320px', top: '40px' };
+  const moreButton = element('menu-more-btn');
+  moreButton.classList.remove = name => { if (name === 'is-open') open = false; };
+  const context = vm.createContext({
+    window: {
+      innerWidth: 390,
+      location: { hash: '#chat-open' },
+      closeActiveAvatarEditor: () => false,
+      iChatFileTransfer: { dismissImageUpload: () => false },
+    },
+    document: {
+      documentElement: { hasAttribute: () => false },
+      getElementById: id => id === 'key-vault-dialog'
+        ? element(id)
+        : id === 'image-preview-viewer'
+          ? element(id)
+          : id === 'main-menu-more-submenu' ? more
+            : id === 'menu-more-btn' ? moreButton : null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    },
+    isStandaloneMobilePanel: () => false,
+    backToSidebar: () => { throw Error('chat navigation should not run'); },
+  });
+  vm.runInContext(match[0], context);
+  assert.equal(context.handleMobileBack(), 'handled');
+  assert.equal(hidden, true);
+  assert.equal(more.style.left, '');
+  assert.equal(more.style.top, '');
+  assert.equal(open, false);
+});

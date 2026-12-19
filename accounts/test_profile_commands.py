@@ -95,6 +95,20 @@ class ProfileWriteTests(TestCase):
         self.client.force_login(self.alice)
         self.assertEqual(restore().status_code, 403)
 
+    def test_legacy_refresh_requires_original_session_and_preserves_window(self):
+        def refresh():
+            return self.client.get(PROFILE, HTTP_X_PROFILE_DOCUMENT=self.document)
+        result = refresh().json()
+        self.assertEqual(result['profile']['user_id'], self.alice.pk)
+        ticket = self.begin('avatar', result['document'])
+        self.client.defaults['HTTP_X_PROFILE_DOCUMENT'] = self.document
+        self.assertEqual(self.state(ticket, 'cancel'), 'cancelled')
+        self.client.logout()
+        self.client.force_login(self.alice)
+        self.assertEqual(refresh().status_code, 403)
+        self.client.force_login(self.bob)
+        self.assertEqual(refresh().status_code, 403)
+
     def test_no_unbound_writes(self):
         for path, body in [(PROFILE, {'bio': 'bad'}), (STANDALONE, {'username': 'other'}),
                            (AVATAR, {'cropped_data': picture()})]:

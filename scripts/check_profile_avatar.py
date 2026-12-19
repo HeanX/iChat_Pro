@@ -331,8 +331,8 @@ def check_page(page, image, output, mode, with_avatar):
     open_crop()
     page.route('**/api/profile/avatar/crop/', lambda r: r.fulfill(status=400, json={'error':'sample'}), times=1)
     page.click('#ae-confirm-btn')
-    returned()
-    open_crop()
+    page.wait_for_function("document.querySelector('#avatar-editor output')?.textContent.includes('重试')")
+    assert page.is_enabled('#ae-confirm-btn')
     # Lose the failure status to a concurrent close. Neither may strand the next ticket.
     page.evaluate('''() => {
         const send = window.fetch;

@@ -25,14 +25,14 @@
   const login = document.cookie.split(';').map(s => s.trim()).find(s => s.startsWith('csrftoken='));
   const vaultOpen = () => document.getElementById('key-vault-dialog')?.open;
   const owned = edit => active === edit && !edit.closed && !leaving && isProfileOwnerCurrent() &&
-    edit.generation === profileGeneration && !!login && document.cookie.split(';').some(s => s.trim() === login);
+    Date.now() < edit.deadline && edit.generation === profileGeneration && !!login && document.cookie.split(';').some(s => s.trim() === login);
   const editorPath = '/profile/avatar/edit/';
 
   const sameLogin = () => !leaving && !!login && isProfileOwnerCurrent() &&
     document.cookie.split(';').some(s => s.trim() === login);
   let legacyPending = false;
   let legacyReading = false;
-  let storageChecked = false;
+  let storageUnavailable = false;
   let legacyRetry = false;
 
   // Both receipts and old invalidations enter through this single receiver.
@@ -116,11 +116,12 @@
         sessionStorage.removeItem('ae_updated_avatar');
         legacyPending = true;
       }
+      storageUnavailable = false;
     } catch {
       // No usable storage: never trust a value and never loop on pageshow.
-      if (!storageChecked) legacyPending = true;
+      if (!storageUnavailable) legacyPending = true;
+      storageUnavailable = true;
     }
-    storageChecked = true;
     drainLegacy();
   }
   window.addEventListener('online', () => {
@@ -175,7 +176,7 @@
     }).finally(() => release(edit));
   }
 
-  async function save(edit, image, circle) {
+  async function save(edit, crop, circle) {
     if (vaultOpen() || edit.saving) return;
     if (!owned(edit)) return finish(edit, '登录状态已变化，请重新登录');
     edit.saving = true;
@@ -185,9 +186,23 @@
     const report = edit.dialog.querySelector('output');
     report.textContent = '正在确认头像';
     try {
+      if (edit.retry) {
+        // Only a deliberate new confirmation after a terminal rejection may
+        // start another command. A read retry must not encode the image again.
+        edit.retry = false;
+        edit.done = false;
+        edit.sent = false;
+        edit.ready = profileCommands.begin('avatar');
+      }
       const ticket = await edit.ready;
       if (!owned(edit)) return;
       if (!edit.sent) {
+        let image;
+        try {
+          image = crop();
+        } catch {
+          return finish(edit, '无法裁剪，请重新选择图片');
+        }
         edit.sent = true;
         try {
           await fetch('/api/profile/avatar/crop/', {
@@ -207,16 +222,25 @@
       if (status.state !== 'committed') {
         profileCommands.retireAvatar(ticket, status);
         edit.done = true;
-        return finish(edit, '头像未保存，请重新选择图片');
+        if (status.state === 'expired') return finish(edit, '编辑已超时，请重新选择图片');
+        edit.retry = true;
+        report.textContent = '头像未保存，点击确认重试';
+        button.disabled = false;
+        button.classList.remove('is-loading');
+        edit.saving = false;
+        return;
       }
       await readCommitted(edit, ticket);
       finish(edit, '头像已更新');
     } catch {
       if (!owned(edit)) return;
+      if (!edit.sent) return finish(edit, '无法重新确认编辑权限，请重新选择图片');
       report.textContent = '结果待确认，再次点击仅查询状态';
       button.disabled = false;
       button.classList.remove('is-loading');
       edit.saving = false;
+    } finally {
+      if (!edit.closed && !owned(edit)) finish(edit, '编辑已失效，请重新选择图片');
     }
   }
 
@@ -238,7 +262,7 @@
     }
     const dialog = document.getElementById('avatar-editor-template').content.firstElementChild.cloneNode(true);
     const edit = {
-      dialog, listeners:new AbortController(), generation:++profileGeneration,
+      dialog, deadline:Date.now() + 600000, listeners:new AbortController(), generation:++profileGeneration,
       focus:document.querySelector('[data-profile-slot="editor"]'),
       x:scrollX, y:scrollY
     };
@@ -271,7 +295,7 @@
       history.replaceState({avatarEdit:true}, '', editorPath);
       edit.source = URL.createObjectURL(file);
       mountAvatarCropper(dialog, edit.source, edit.listeners.signal,
-        message => finish(edit, message), (image, circle) => save(edit, image, circle));
+        message => finish(edit, message), (crop, circle) => save(edit, crop, circle), () => owned(edit));
     } catch {
       finish(edit, '无法开始编辑，请核对登录状态并重试');
     }
@@ -284,7 +308,10 @@
   };
   window.addEventListener('keydown', event => {
     if (!active || active.closed || vaultOpen()) return;
-    if (event.key === 'Escape') {
+    if (event.key === 'Enter' && (active.saving || event.repeat)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    } else if (event.key === 'Escape') {
       event.preventDefault();
       event.stopImmediatePropagation();
       finish(active);
@@ -303,6 +330,9 @@
     } else if (history.state?.avatarEdit) {
       history.replaceState(returnState, '', returnUrl);
     }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (active && !owned(active)) finish(active, '编辑已失效，请重新选择图片');
   });
   window.addEventListener('focus', () => {
     if (active && !owned(active)) finish(active, '登录状态已变化，请重新登录');

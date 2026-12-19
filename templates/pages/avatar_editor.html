@@ -723,7 +723,7 @@
 </template>
 
 <script nonce="{{ request.csp_nonce }}">
-  function mountAvatarCropper(dialog, source, signal, close, save) {
+  function mountAvatarCropper(dialog, source, signal, close, save, current) {
     'use strict';
     // ── State ──────────────────────────────────────────────────────────────
     var state = {
@@ -782,6 +782,7 @@
     img.onerror = () => close('图片无法读取，请重新选择');
     img.onload = () => {
       if (signal.aborted) return;
+      if (!current()) return close('编辑已失效，请重新选择图片');
       state.naturalSize.w = img.naturalWidth;
       state.naturalSize.h = img.naturalHeight;
       initLayout();
@@ -1332,11 +1333,7 @@
 
     confirmBtn.addEventListener('click', () => {
       if (confirmBtn.disabled) return;
-      try {
-        save(crop(), state.isCircle);
-      } catch {
-        close('无法裁剪，请重新选择图片');
-      }
+      save(crop, state.isCircle);
     });
 
     function crop() {

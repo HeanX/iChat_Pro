@@ -8,7 +8,7 @@
 |---|---|---|---|
 | 移动聊天/AI 返回 | `chat.js:handleMobileBack()`、`backToSidebar()`、`handleMobileNavigation()` | 按固定优先级关闭 Vault、头像编辑、图片、菜单、弹窗、资料栏和聊天窗口 | 浏览器工具栏返回不走该函数，Android 原生返回才要求同步返回 handled/unhandled |
 | 浏览器历史 | `chat.js:clearMobileChatHashWithoutPush()`、`hashchange`、`popstate` | 聊天和 AI 使用 `#chat-open`、`#ai-assistant-open`，关闭时 replaceState | 不新增 pushState，不把历史搜索强行套入浏览器后退 |
-| 历史搜索 | `history-search.js` 的 `HistorySearch.open/close/cancel` | 搜索运行有 token、AbortController、结果去重和失败摘要 | 当前 `handleMobileBack()` 没有优先调用 `HistorySearch.isOpen()`，需用实测确认是否被其他层抢先处理 |
+| 历史搜索 | `history-search.js` 的 `HistorySearch.open/close/cancel` | 搜索运行有 token、AbortController、结果去重和失败摘要 | 在上下文菜单之后、通用菜单之前检查搜索。缺少 close 时返回 unhandled，原生可能后退或退后台，异常路径不保证 hash 不变。Node 三组 40/40，未做本次真机验证 |
 | 移动底栏 | `liquid-glass.js:mountMobileLiquidDock()`、`chat.js:syncMobileDockState()` | Liquid Glass 独占根节点、指针拖动、键盘隐藏、选中标签和未读徽标 | 不能重复创建根节点、重复绑定监听器或改变四项顺序 |
 | Android 返回 | `MainActivity.java:357-410` | 先调用网页 `handleMobileBack()`，未处理时按同源历史决定 WebView 后退或退后台 | 网页不能同时后退，原生真机与浏览器模拟分开记录 |
 

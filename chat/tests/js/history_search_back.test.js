@@ -54,3 +54,29 @@ test('handleMobileBack closes dynamic history search before chat navigation', ()
   assert.equal(open, false);
   assert.equal(context.window.location.hash, '#chat-open');
 });
+
+test('handleMobileBack does not swallow an open history search without its closer', () => {
+  const context = vm.createContext({
+    window: {
+      innerWidth: 390,
+      location: { hash: '#chat-open' },
+      HistorySearch: { isOpen: () => true },
+      closeActiveAvatarEditor: () => false,
+      iChatFileTransfer: { dismissImageUpload: () => false },
+    },
+    document: {
+      documentElement: { hasAttribute: () => false },
+      getElementById: id => id === 'key-vault-dialog'
+        ? { open: false, classList: { contains: () => true }, querySelector: () => null }
+        : id === 'image-preview-viewer'
+          ? { open: false, classList: { contains: name => name === 'hidden' }, querySelector: () => null }
+          : null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    },
+    isStandaloneMobilePanel: () => false,
+    backToSidebar: () => { throw Error('chat navigation should not run'); },
+  });
+  vm.runInContext(match[0], context);
+  assert.equal(context.handleMobileBack(), 'unhandled');
+});

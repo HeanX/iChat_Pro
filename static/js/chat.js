@@ -1344,12 +1344,7 @@ function renderGroupsSidebar(query) {
 }
 
 function startGroupCreationFromGroups() {
-  if (!hasActiveGroupDraft() || window.confirm(_t4(
-    'Discard the current draft and start a new group? Cancel to continue editing.',
-    '放弃现有建群草稿并新建？取消可继续编辑原草稿。',
-    '放棄現有群組草稿並新建？取消可繼續編輯原草稿。',
-    '下書きを破棄して新しいグループを作成しますか？キャンセルで編集を続けます。'
-  ))) resetGroupCreationFlow();
+  resetGroupCreationFlow();
   navigateSidebar("group-add-members");
 }
 
@@ -5866,7 +5861,6 @@ let groupAvatarFailed = false;
 // A sidebar transition (including Back to member selection) keeps this draft.
 // A document leaving the page must not let an old reader publish after restore.
 window.addEventListener('pagehide', () => {
-  groupDraftGeneration++;
   const reader = groupAvatarReader;
   groupAvatarReader = null;
   if (reader) reader.abort();
@@ -5875,6 +5869,10 @@ window.addEventListener('pageshow', event => {
   if (!event.persisted || !isProfileOwnerCurrent()) return;
   const input = document.getElementById('group-avatar-file-input');
   if (input?.files.length && !selectedGroupAvatarBase64 && !groupAvatarReader) previewGroupAvatar(input);
+  if (!input?.files.length && selectedGroupAvatarBase64) {
+    clearGroupAvatar();
+    groupAvatarFailed = true;
+  }
 });
 
 function hasActiveGroupDraft() {

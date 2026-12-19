@@ -103,11 +103,19 @@
   // ── Avatar Editor Integration ──────────────────────────────────────────
   function openAvatarEditor(input) {
     if (!input.files || !input.files[0]) return;
-    if (typeof hasActiveGroupDraft !== 'function' || hasActiveGroupDraft()) {
+    if (typeof hasActiveGroupDraft !== 'function') {
       input.value = '';
-      profileToast(_t4('Finish or discard your draft under New Group first',
-        '请先从新建群组入口继续或放弃草稿', '請先從新增群組入口繼續或放棄草稿',
-        'グループ作成画面で下書きを完了または破棄してください'));
+      profileToast('请重新加载后再试');
+      return;
+    }
+    if (hasActiveGroupDraft()) {
+      input.value = '';
+      // Resume without calling the new-group entry, which explicitly starts over.
+      navigateSidebar('group-add-members');
+      profileToast(_t4('Group draft kept. Finish it or start a new group before changing your photo.',
+        '已保留建群草稿。请完成建群或从新建群组入口重置后再更换头像。',
+        '已保留群組草稿。請完成或從新增群組入口重設後再更換頭像。',
+        'グループの下書きを保持しました。作成を完了するか、新規作成でリセットしてください。'));
       return;
     }
     var file = input.files[0];

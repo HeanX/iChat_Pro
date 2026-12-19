@@ -23,15 +23,33 @@ def check_retry(page):
     page.wait_for_function("document.querySelector('#profile-birthday-label').textContent === '2002-01-01'")
 
 
-def check_draft(page, image):
-    page.evaluate("navigateSidebar('groups')")
-    page.once('dialog', lambda dialog: dialog.dismiss())
-    page.locator('.groups-sidebar-body [data-ichat-onclick="startGroupCreationFromGroups()"]').click()
+def check_draft(page, image, output, mode):
     page.wait_for_selector('#sidebar-view-group-add-members', state='visible')
     assert page.evaluate('valueBefore === selectedGroupAvatarBase64 && !!valueBefore')
     page.locator('.group-add-member-item:visible').last.click()
     page.locator('#group-add-next-btn').click()
     page.wait_for_selector('#sidebar-view-group-create-final', state='visible')
+    page.wait_for_function("document.getElementById('group-avatar-preview').naturalWidth > 0")
+    output.mkdir(parents=True, exist_ok=True)
+    page.locator('#group-avatar-preview').locator('..').screenshot(path=output / f'{mode}-group.png')
+    page.evaluate("""async () => {
+        const button = document.getElementById('group-create-submit-btn');
+        const original = apiFetch;
+        document.getElementById('group-create-name-input').value = 'Example';
+        let fail;
+        apiFetch = () => new Promise((_, reject) => { fail = reject; });
+        try {
+            const task = submitCreateGroupForm();
+            if (!button.disabled) throw Error('submit unlocked');
+            for (const type of ['pagehide', 'pageshow'])
+                dispatchEvent(new PageTransitionEvent(type, {persisted:true}));
+            fail(new Error('simulated failure'));
+            await task;
+            if (button.disabled) throw Error('failed submit stuck after restore');
+        } finally {
+            apiFetch = original;
+        }
+    }""")
     page.evaluate("""() => {
         window.realReader = window.FileReader;
         window.reads = [];
@@ -62,8 +80,10 @@ def check_draft(page, image):
         !document.getElementById('group-avatar-file-input').files.length &&
         !document.getElementById('group-avatar-preview').hasAttribute('src')""")
     page.set_input_files(field, image)
+    # A fresh group explicitly discards the previous draft.
+    page.evaluate("navigateSidebar('groups')")
+    page.locator('.groups-sidebar-body [data-ichat-onclick="startGroupCreationFromGroups()"]').click()
     page.evaluate("""() => {
-        resetGroupCreationFlow();
         reads[3].result = 'late';
         reads[3].onload();
         window.FileReader = realReader;
@@ -140,11 +160,7 @@ def check_page(page, image, output, mode):
     check_retry(page)
     page.set_input_files('#profile-avatar-input', image)
     assert page.evaluate("!document.querySelector('#profile-avatar-input').files.length")
-    page.evaluate("navigateSidebar('group-create-final')")
-    page.wait_for_function("document.getElementById('group-avatar-preview').naturalWidth > 0")
-    output.mkdir(parents=True, exist_ok=True)
-    page.locator('#group-avatar-preview').locator('..').screenshot(path=output / f'{mode}-group.png')
-    check_draft(page, image)
+    check_draft(page, image, output, mode)
     assert page.evaluate("""!selectedGroupAvatarBase64 &&
         !document.querySelector('#group-avatar-file-input').files.length""")
     page.evaluate("navigateSidebar('settings-profile')")

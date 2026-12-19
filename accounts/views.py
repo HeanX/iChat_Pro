@@ -1113,14 +1113,18 @@ def group_create_view(request):
         from chat.group_commands import Draft
 
         try:
-            if request.FILES or request.POST.keys() - {'name', '_group_document', 'csrfmiddlewaretoken'}:
+            draft = Draft(request, standalone=True)
+            if 'action' in request.POST:
+                return draft.control(request.POST['action'])
+            if request.FILES or request.POST.keys() - {'name', 'description', '_group_document', 'csrfmiddlewaretoken'}:
                 raise writes.Rejected('invalid_group_fields', 400)
-            result = Draft(request, standalone=True).submit({'name': request.POST.get('name', '')})
+            result = draft.submit({'name': request.POST.get('name', ''),
+                                   'description': request.POST.get('description', '')})
         except writes.Rejected as error:
             return error.response()
         except PayloadError as error:
             return error_response(error.code)
-        if result.status_code not in (200, 201):
+        if request.headers.get('Accept') == 'application/json' or result.status_code not in (200, 201):
             return result
         return redirect('group_detail', group_id=json.loads(result.content)['id'])
 

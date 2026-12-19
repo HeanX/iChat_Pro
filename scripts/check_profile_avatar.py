@@ -269,6 +269,7 @@ def check_page(page, image, output, mode, with_avatar):
 
 def check_group_publication(page, image, mode):
     # Commit locally but discard both the POST response and first status read.
+    page.route('**/api/groups/commands/', lambda r: r.abort(), times=1)
     page.evaluate("backToSidebar(); startGroupCreationFromGroups()")
     page.locator('.group-add-member-item:visible').last.click()
     page.locator('#group-add-next-btn').click()
@@ -282,16 +283,18 @@ def check_group_publication(page, image, mode):
         groupRequest = async (snapshot, action) => {
             calls.push(action || 'submit');
             const reply = await original(snapshot, action);
-            if (reply.state !== 'committed') throw Error('not committed');
-            if (calls.length <= 2) throw Error('lost reply');
+            if (action !== 'begin' && reply.state !== 'committed') throw Error('not committed');
+            if (action === 'begin') return reply;
+            if (calls.length <= 3) throw Error('lost reply');
             return reply;
         };
         try {
+            const previous = fetchConversations.latest = Symbol();
             await Promise.all([submitCreateGroupForm(), submitCreateGroupForm()]);
             if (!groupSubmitUnknown || !document.querySelector('#group-create-name-input').disabled)
                 throw Error('unresolved draft unlocked');
             await submitCreateGroupForm();
-            if (calls.join() !== 'submit,status,status' || groupSubmitUnknown ||
+            if (fetchConversations.latest === previous || calls.join() !== 'begin,submit,status,status' || groupSubmitUnknown ||
                 !activeChatId || lastSidebarView !== 'chat' || hasActiveGroupDraft())
                 throw Error('unexpected group result: ' + calls.join());
         } finally { groupRequest = original; }
@@ -328,6 +331,32 @@ def run(url, passwords, output, temp, check, **kwargs):
             assert page.locator('#profile-edit-form [name=bio]').input_value() == 'retained biography'
             assert page.locator('[data-profile-slot=menu]').get_attribute('data-avatar-revision') == '1'
             print(mode, 'standalone and first paint OK', flush=True)
+            page.goto(url + '/groups/create/')
+            page.fill('#group-name', 'Standalone ' + mode)
+            page.fill('#group-desc', 'Local sample')
+            page.evaluate('''() => {
+                const send = window.fetch;
+                window.groupPosts = 0;
+                window.fetch = async (target, options) => {
+                    const reply = await send(target, options);
+                    if (String(target).endsWith('/groups/create/') && !options.body.has('action')) {
+                        groupPosts++;
+                        if (reply.status !== 201) throw Error('unexpected status');
+                        throw Error('lost response');
+                    }
+                    return reply;
+                };
+            }''')
+            submit = page.locator('#standalone-create-group button[type=submit]')
+            submit.click()
+            page.wait_for_function("window.groupPosts === 1 && document.querySelector('#standalone-create-group output').textContent.length")
+            with page.expect_response(lambda r: r.url == url + '/groups/create/' and
+                                      r.request.method == 'POST') as checked:
+                submit.click()
+            assert checked.value.status == 200 and b'status' in checked.value.request.post_data_buffer
+            page.wait_for_url(lambda target: target.startswith(url + '/groups/') and
+                              target.rstrip('/').split('/')[-1].isdigit())
+            print(mode, 'standalone group status recovery OK', flush=True)
             page.close()
         browser.close()
 

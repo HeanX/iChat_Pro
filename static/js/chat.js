@@ -6097,7 +6097,12 @@ async function submitCreateGroupForm() {
   try {
     let result;
     if (!checking) {
-      const ready = await snapshot.ready;
+      let ready = await snapshot.ready;
+      if (!current()) return;
+      if (!ready) {
+        groupDraftReady = groupRequest(snapshot, 'begin').catch(() => null);
+        ready = await groupDraftReady;
+      }
       if (!current()) return;
       if (ready?.state !== 'pending') {
         window.showToast(_t4('Draft unavailable. Check your login.', '草稿不可用，请核对登录状态', '草稿無法使用，請核對登入狀態', 'ログインを確認してください'));
@@ -6126,6 +6131,7 @@ async function submitCreateGroupForm() {
     if (!current()) return;
     if (result.state === 'committed' && result.id) {
       // Never hydrate an unrelated account's full conversation list from a late response.
+      fetchConversations.latest = Symbol();
       if (!conversationsById[result.id]) {
         conversationsById[result.id] = result;
         conversations.unshift(result);

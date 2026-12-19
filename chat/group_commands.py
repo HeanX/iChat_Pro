@@ -141,7 +141,8 @@ class Draft:
         return describe(row, status=201)
 
     def submit(self, data):
-        if not isinstance(data, dict) or data.keys() - {'name', 'avatar', 'initial_member_ids', 'selection'}:
+        allowed = {'name', 'description'} if self.standalone else {'name', 'avatar', 'initial_member_ids', 'selection'}
+        if not isinstance(data, dict) or data.keys() - allowed:
             raise Rejected('invalid_group_fields', 400)
         name = data.get('name')
         members = data.get('initial_member_ids', [])

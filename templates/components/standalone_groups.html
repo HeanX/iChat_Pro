@@ -43,7 +43,7 @@
     {% if show_create %}
     <section>
       <h2 class="text-sm font-semibold text-textSecondary uppercase tracking-wide mb-3" data-i18n="new_group_title">Create New Group</h2>
-      <form method="POST" action="{% url 'group_create' %}" class="space-y-4 p-5 bg-bgSidebar border border-borderColor rounded-custom-md">
+      <form id="standalone-create-group" method="POST" action="{% url 'group_create' %}" class="space-y-4 p-5 bg-bgSidebar border border-borderColor rounded-custom-md">
         {% csrf_token %}
         <input type="hidden" name="_group_document" value="{{ standalone_draft }}">
         <div class="space-y-1.5">
@@ -65,7 +65,62 @@
             Create Group
           </button>
         </div>
+        <output aria-live="polite"></output>
       </form>
+      <script nonce="{{ request.csp_nonce }}">
+      (() => {
+        const form = document.getElementById('standalone-create-group');
+        const button = form.querySelector('button[type=submit]');
+        const report = form.querySelector('output');
+        const proof = form.elements._group_document.value;
+        let uncertain = false;
+        let busy = false;
+        async function send(action, fields) {
+          const body = fields || new FormData();
+          body.set('_group_document', proof);
+          if (action) body.set('action', action);
+          const response = await fetch(form.action, {
+            method: 'POST', body, redirect: 'error', cache: 'no-store',
+            headers: {'X-CSRFToken': form.elements.csrfmiddlewaretoken.value,
+                      'X-iChat-E2EE-Cap': 'v3', Accept: 'application/json'},
+            signal: AbortSignal.timeout(30000)
+          });
+          if (!response.ok) throw Error();
+          return response.json();
+        }
+        form.addEventListener('submit', async event => {
+          event.preventDefault();
+          if (busy) return;
+          busy = button.disabled = true;
+          try {
+            if (!uncertain) {
+              const fields = new FormData(form);
+              const name = fields.get('name').trim();
+              if (!name || Array.from(name).length > 100) {
+                report.textContent = '请输入 1 至 100 个字符的群名';
+                return;
+              }
+              form.elements.namedItem('name').readOnly = form.elements.description.readOnly = true;
+              const ready = await send('begin');
+              uncertain = true;
+              if (ready.state === 'pending') await send(null, fields);
+            }
+            let result = await send('status');
+            if (result.state === 'pending') result = await send('cancel');
+            if (result.state === 'committed' && result.id) {
+              location.assign("{% url 'group_detail' group_id=1 %}".replace('/1/', '/' + result.id + '/'));
+              return;
+            }
+            report.textContent = result.state === 'processing' ? '处理中，再次点击仅查询状态' : '未创建，请重新打开建群页';
+          } catch {
+            report.textContent = uncertain ? '结果待确认，再次点击仅查询状态' : '初始化失败，请核对登录状态后重试';
+          } finally {
+            if (!uncertain) form.elements.namedItem('name').readOnly = form.elements.description.readOnly = false;
+            busy = button.disabled = false;
+          }
+        });
+      })();
+      </script>
     </section>
     {% endif %}
 

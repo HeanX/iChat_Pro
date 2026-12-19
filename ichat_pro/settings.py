@@ -101,6 +101,13 @@ TEMPLATES = [
 WSGI_APPLICATION = 'ichat_pro.wsgi.application'
 ASGI_APPLICATION = 'ichat_pro.asgi.application'
 
+# C01 V011 remains opt-in until its isolated desktop and touch acceptance is
+# complete. Production and existing local runs stay on the protected legacy
+# renderer unless this explicit environment flag is enabled.
+V011_ACCOUNT_AVATAR_ENABLED = os.environ.get('ICHAT_V011_ACCOUNT_AVATAR', '').lower() in {
+    '1', 'true', 'yes', 'on',
+}
+
 # Database
 # https://docs.djangoproject.com/en/6.0/ref/settings/#databases
 # In production, set DATABASE_URL=postgres://USER:PASSWORD@HOST:PORT/NAME

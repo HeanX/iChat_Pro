@@ -5924,7 +5924,17 @@ let groupDraftGeneration = 0;
 let groupAvatarReader = null;
 let groupAvatarFailed = false;
 
+let groupSessionLeaving = false;
+let groupSessionEnded = false;
+window.addEventListener('ichat:session-leaving', () => {
+  groupSessionLeaving = true;
+  groupPageEpoch++;
+});
+window.addEventListener('ichat:session-kept', () => {
+  groupSessionLeaving = false;
+});
 window.addEventListener('ichat:session-ended', () => {
+  groupSessionEnded = true;
   groupPageEpoch++;
   resetGroupCreationFlow();
 });
@@ -6038,7 +6048,7 @@ const groupLoginCookie = getCookie('csrftoken');
 function groupLoginCurrent() {
   // Login rotates CSRF even if the replacement account has the same user ID.
   // This is a late-response guard only. The server checks the actual session.
-  return !groupSwitchPending && !!groupLoginCookie && groupLoginCookie === getCookie('csrftoken') &&
+  return !groupSessionEnded && !groupSessionLeaving && !groupSwitchPending && !!groupLoginCookie && groupLoginCookie === getCookie('csrftoken') &&
     isProfileOwnerCurrent();
 }
 let groupDraftReady = null;

@@ -76,6 +76,20 @@
         const cookie = () => document.cookie.split(';').map(s => s.trim()).find(s => s.startsWith('csrftoken='));
         const login = cookie();
         let generation = 0;
+        let leaving = false;
+        let ended = false;
+        window.addEventListener('ichat:session-leaving', () => {
+          generation++;
+          leaving = true;
+        });
+        window.addEventListener('ichat:session-kept', () => { leaving = false; });
+        window.addEventListener('ichat:session-ended', () => {
+          generation++;
+          ended = true;
+          button.disabled = true;
+          form.reset();
+          report.textContent = '';
+        });
         window.addEventListener('pagehide', () => { generation++; });
         const cancel = form.querySelector('a[data-i18n=cancel_btn]');
         const exit = cancel.href;
@@ -109,7 +123,7 @@
           event.preventDefault();
           if (busy) return;
           const page = generation;
-          const current = () => page === generation && !!login && login === cookie();
+          const current = () => !ended && !leaving && page === generation && !!login && login === cookie();
           if (!current()) return;
           busy = button.disabled = true;
           lockCancel(true);
@@ -146,6 +160,7 @@
             if (!current()) return;
             report.textContent = uncertain ? '结果待确认，再次点击仅查询状态' : '初始化失败，请核对登录状态后重试';
           } finally {
+            if (ended) return;
             if (!uncertain) form.elements.namedItem('name').readOnly = form.elements.description.readOnly = false;
             busy = false;
             button.disabled = form.dataset.finished === 'true';

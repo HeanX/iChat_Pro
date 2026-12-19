@@ -726,6 +726,7 @@
       if (!window.confirm(t(otherActive ? 'logout_unlock' : 'logout_single'))) return;
     }
     signingOut = true;
+    window.dispatchEvent(new Event('ichat:session-leaving'));
     vault.cancelVaultUpdate();
     try {
       const csrf = /(?:^|;\s*)csrftoken=([^;]+)/.exec(document.cookie);
@@ -758,6 +759,7 @@
       }
     } catch (error) {
       signingOut = false;
+      window.dispatchEvent(new Event('ichat:session-kept'));
       throw error;
     }
   }
@@ -1119,6 +1121,7 @@
     if (resetting) { revokeDeferred = { scope }; return; }
     if (signingOut) return;
     signingOut = true;
+    window.dispatchEvent(new Event('ichat:session-ended'));
     vault.cancelVaultUpdate();
     clearInputs();
     view('retry', t('revoked'));

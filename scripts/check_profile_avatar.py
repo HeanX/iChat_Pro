@@ -379,15 +379,19 @@ def run(url, passwords, output, temp, check, **kwargs):
             assert page.url == url + '/groups/create/' and page.evaluate('groupPosts') == 1
             # Simulate Django login cookie rotation after the server answered status.
             page.evaluate('''() => {
-                const send = window.fetch;
-                window.fetch = async (...args) => {
-                    const reply = await send(...args);
-                    if (!String(args[0]).endsWith('/groups/create/') ||
-                        args[1].body.get('action') !== 'status') return reply;
-                    window.fetch = send;
-                    await new Promise(resolve => { window.releaseStatus = resolve; });
-                    return reply;
+                window.holdGroupStatus = () => {
+                    const send = window.fetch;
+                    window.releaseStatus = null;
+                    window.fetch = async (...args) => {
+                        const reply = await send(...args);
+                        if (!String(args[0]).endsWith('/groups/create/') ||
+                            args[1].body.get('action') !== 'status') return reply;
+                        window.fetch = send;
+                        await new Promise(resolve => { window.releaseStatus = resolve; });
+                        return reply;
+                    };
                 };
+                holdGroupStatus();
             }''')
             submit.click()
             page.wait_for_function('!!window.releaseStatus')
@@ -399,6 +403,16 @@ def run(url, passwords, output, temp, check, **kwargs):
                 assert page.url == url + '/groups/create/' and page.evaluate('groupPosts') == 1
             finally:
                 page.context.add_cookies([cookie])
+            page.evaluate('holdGroupStatus()')
+            submit.click()
+            page.wait_for_function('!!window.releaseStatus')
+            page.evaluate('''() => {
+                window.dispatchEvent(new Event('ichat:session-leaving'));
+                window.dispatchEvent(new Event('ichat:session-kept'));
+                releaseStatus();
+            }''')
+            page.wait_for_function("!document.querySelector('#standalone-create-group button[type=submit]').disabled")
+            assert page.url == url + '/groups/create/' and page.evaluate('groupPosts') == 1
             with page.expect_response(lambda r: r.url == url + '/groups/create/' and
                                       r.request.method == 'POST') as checked:
                 submit.click()
@@ -406,6 +420,30 @@ def run(url, passwords, output, temp, check, **kwargs):
             page.wait_for_url(lambda target: target.startswith(url + '/groups/') and
                               target.rstrip('/').split('/')[-1].isdigit())
             print(mode, 'standalone group status recovery OK', flush=True)
+            page.goto(url + '/groups/create/')
+            page.fill('#group-name', 'Logout race ' + mode)
+            page.evaluate('''() => {
+                const send = window.fetch;
+                window.fetch = async (...args) => {
+                    const reply = await send(...args);
+                    if (!String(args[0]).endsWith('/groups/create/') ||
+                        args[1].body.get('action') !== 'status') return reply;
+                    const read = reply.json.bind(reply);
+                    reply.json = async () => {
+                        const data = await read();
+                        if (data.state !== 'committed') throw Error('expected committed');
+                        window.dispatchEvent(new Event('ichat:session-ended'));
+                        window.endedStatus = true;
+                        return data;
+                    };
+                    return reply;
+                };
+            }''')
+            submit.click()
+            page.wait_for_function('!!window.endedStatus')
+            assert submit.is_disabled() and not page.input_value('#group-name')
+            assert page.url == url + '/groups/create/'
+            print(mode, 'ended session ignored committed response OK', flush=True)
             page.close()
         browser.close()
 

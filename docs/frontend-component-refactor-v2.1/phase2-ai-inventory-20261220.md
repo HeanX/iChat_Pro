@@ -11,7 +11,7 @@
 | AI 视图容器 | `templates/pages/chat.html:114-117` 包含 `components/ai_assistant_window.html` | `openAiAssistant` 隐藏 empty/普通聊天，显示 `#ai-assistant-window`，清空 `activeChatId`，设置 `activeSpecialChatId` | AI 窗口与普通聊天窗口同层互斥，历史写入走 AI 专用存储键 |
 | AI 会话状态 | `static/js/chat.js:11741` 起 | `ichat_ai_assistants` 保存会话目录，`secureKvWrite/getAiHistory` 保存每会话历史，模型设置按会话分键 | 会话、历史、模型配置均按 assistant id 隔离。需保留删除/切换时的缓存清理证据 |
 | 发送与服务 | `chat.js` 的 `sendAiMessage`、`/api/ai/*` | 前端发送 assistant_id、endpoint、model。API key 由服务端 `UserLLMConfig` 解析，前端表单仍可编辑/同步配置 | 发送责任集中在 AI 状态机，不应被普通消息发送器接管。密钥生命周期和错误 UI 是独立审查面 |
-| AI 搜索 | `ai_assistant_window.html:69-85`、`chat.js:12962-13118` | `openAiSearch/closeAiSearch/runAiSearch` 仅读取当前 AI 历史，在消息行添加高亮并滚动，不写普通聊天搜索状态 | 搜索 overlay 属于 AI 窗口。移动返回会优先关闭它（`chat.js:4592-4597`） |
+| AI 搜索 | `ai_assistant_window.html:69-85`、`chat.js:12962-13118` | `openAiSearch/closeAiSearch/runAiSearch` 仅读取当前 AI 历史，在消息行添加高亮并滚动，不写普通聊天搜索状态 | 搜索 overlay 属于 AI 窗口。移动返回会在通用菜单前关闭它（`handleMobileBack` AI-search 分支） |
 | AI 右侧面板 | `right_panel.html:101-150`、`chat.js:12914-12960` | `toggleAiRightPanel` 调用通用 `toggleRightPanel`，打开前 `updateDetailsPanelForAi` 隐藏普通资料、加密、群组和操作卡，并显示 AI 模型摘要与设置 | 面板 DOM 共享，内容责任按 AI/普通聊天切换。必须防止普通聊天残留字段或操作按钮泄露到 AI 面板 |
 | AI 顶部更多菜单 | `ai_assistant_window.html:42-63` | 新建、重命名、清空调用 AI 专用函数。`handleMobileBack` 将 `ai-header-more-dropdown` 作为通用菜单关闭 | 菜单入口隔离清晰，但按钮文案未全部使用 `data-i18n`，是本地化与可访问性风险 |
 
@@ -42,7 +42,7 @@
 | 会话切换与隔离 | ✓ | ✓ | 两个 assistant 的历史、模型设置、标题互不串写，普通聊天历史不变 |
 | AI 搜索 | ✓ | ✓ | 只匹配当前 AI 历史，结果高亮/滚动，关闭清空结果和高亮 |
 | AI 搜索返回 | — | ✓ | 一次返回关闭 overlay 并保持 `#ai-assistant-open`，第二次才处理窗口返回。它在历史搜索之后、普通菜单和聊天搜索之前消费 |
-| 右面板 | ✓ | ✓ | AI 打开只显示模型设置，普通资料/群组/加密卡片隐藏，关闭后可恢复普通聊天内容 |
+| 右面板 | ✓ | ✓ | AI 打开显示模型摘要与设置，普通资料/群组/加密/操作卡隐藏，关闭后可恢复普通聊天内容 |
 | 更多菜单 | ✓ | ✓ | 新建、重命名、清空作用于当前 assistant，返回可关闭菜单 |
 | 错误/竞态 | ✓ | ✓ | status 请求迟到不覆盖新会话，发送失败不写入错误的 assistant 历史 |
 | 原生返回与浏览器后退 | — | ✓ | Android `handled/unhandled` 与浏览器 hash 行为分别记录，不能互相替代 |

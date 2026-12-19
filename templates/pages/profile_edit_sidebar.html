@@ -319,6 +319,8 @@
     for (const target of personalAvatarTargets) {
       try {
         if (!target.root?.isConnected || findPersonalRoot(target) !== target.root) {
+          if (target.slot === 'menu' && target.root?.dataset.avatarComponent === 'v011')
+            window.iChatAccountAvatar?.neutralize?.();
           profileWriteStats.rejected++;
           continue;
         }

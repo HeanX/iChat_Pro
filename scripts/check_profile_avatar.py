@@ -131,6 +131,30 @@ def check_ownership(page):
     }""")
 
 
+def check_v011_ownership(page):
+    """V011 menu ownership checks with adapter-safe neutralization."""
+    page.evaluate("""() => {
+        const menu = document.querySelector('[data-profile-slot=menu]');
+        const drawer = document.querySelector('[data-profile-slot=drawer]');
+        const initial = menu.innerHTML;
+        const sample = {...ownerSample, initials: 'Z', avatar: ''};
+        const clone = menu.cloneNode(true);
+        menu.after(clone);
+        syncProfileUi(sample);
+        if (menu.innerHTML === initial || clone.innerHTML !== initial ||
+            drawer.textContent.trim() !== 'Z') throw Error('V011 duplicate root was not isolated');
+        clone.remove();
+        menu.dataset.profileOwner = 'other';
+        syncProfileUi(sample);
+        if (menu.querySelector('img') || menu.innerHTML === initial)
+            throw Error('V011 owner mismatch was not neutralized');
+        menu.dataset.profileOwner = String(ownerSample.user_id);
+        syncProfileUi(ownerSample);
+        if (menu.querySelectorAll(':scope > [data-profile-content]').length !== 1)
+            throw Error('V011 menu did not recover to one content node');
+    }""")
+
+
 def check_conflicts(page):
     page.evaluate("""() => {
         const form = document.querySelector('#profile-edit-form');
@@ -228,7 +252,10 @@ def check_page(page, image, output, mode, with_avatar):
         print(mode, 'owner image', with_avatar, 'group image', selected, flush=True)
     if with_avatar:
         check_conflicts(page)
-        check_ownership(page)
+        if os.environ.get('ICHAT_V011_ACCOUNT_AVATAR', '').lower() in {'1', 'true', 'yes', 'on'}:
+            check_v011_ownership(page)
+        else:
+            check_ownership(page)
         return
     check_retry(page)
     page.fill('#profile-edit-form [name=bio]', 'Keep this draft')

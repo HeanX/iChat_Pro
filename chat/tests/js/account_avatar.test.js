@@ -42,7 +42,14 @@ function fixture(enabled = true) {
   const context = vm.createContext({
     myUserId: 7,
     Image: class {
-      constructor() { this.src = ''; context.images.push(this); }
+      constructor() { this.src = ''; this.attrs = {}; this.localName = 'img'; this.parentNode = null; context.images.push(this); }
+      setAttribute(name, value) { this.attrs[name] = String(value); }
+      getAttribute(name) { return this.attrs[name] ?? null; }
+      replaceWith(next) {
+        if (!this.parentNode) return;
+        const i = this.parentNode.children.indexOf(this);
+        if (i >= 0) { this.parentNode.children[i] = next; next.parentNode = this.parentNode; }
+      }
     },
     images: [],
     document: { querySelectorAll: () => [root], createElement: tag => makeNode(tag) },

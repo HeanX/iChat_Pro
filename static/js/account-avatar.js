@@ -66,16 +66,16 @@
       ? profile.avatar_revision : 0);
   }
 
-  function commitImage(root, profile, url, token) {
+  function commitImage(root, profile, url, token, imageNode) {
     if (state.destroyed || token !== state.lease || state.root !== root || !currentOwner(root)) return;
     const previous = contents(root)[0];
-    const image = previous?.localName === 'img' ? previous : document.createElement('img');
+    const image = imageNode || (previous?.localName === 'img' ? previous : document.createElement('img'));
     image.setAttribute('data-profile-content', '');
     image.className = 'w-full h-full object-cover';
     image.alt = profile.display_name;
     image.src = url;
     if (previous !== image) previous?.replaceWith(image);
-    if (!previous) root.prepend(image);
+    if (!previous || image.parentNode !== root) root.prepend(image);
     root.style.backgroundColor = 'transparent';
     root.dataset.avatarRevision = String(profile.avatar_revision);
   }
@@ -100,6 +100,9 @@
       if (token === state.lease) clearContent(root, profile);
     };
     image.src = url;
+    // Keep the existing synchronous update contract. The node is already
+    // lease-bound, and onerror still replaces it with the safe fallback.
+    commitImage(root, profile, url, token, image);
     return true;
   }
 

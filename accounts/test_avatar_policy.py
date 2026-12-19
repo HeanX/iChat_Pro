@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from .models import Contact, UserPrivacySettings, UserProfile, may_see_avatar
 
@@ -18,6 +18,16 @@ class AvatarPolicyTests(TestCase):
 
     def setUp(self):
         self.client.force_login(self.viewer)
+
+    @override_settings(V011_ACCOUNT_AVATAR_ENABLED=False)
+    def test_v011_menu_flag_defaults_to_legacy_markup(self):
+        response = self.client.get('/')
+        self.assertContains(response, 'data-avatar-component="legacy"')
+
+    @override_settings(V011_ACCOUNT_AVATAR_ENABLED=True)
+    def test_v011_menu_flag_is_explicitly_opt_in(self):
+        response = self.client.get('/')
+        self.assertContains(response, 'data-avatar-component="v011"')
 
     def test_both_contact_directions_and_last_removal(self):
         UserPrivacySettings.objects.filter(user=self.owner).update(profile_photo_visibility='contacts')

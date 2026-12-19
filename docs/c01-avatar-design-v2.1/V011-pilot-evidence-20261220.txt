@@ -1,5 +1,6 @@
-command=temporary copy of scripts/check_profile_avatar.py --check with only legacy check_ownership branch skipped
+command=scripts/check_profile_avatar.py --check
 flag=ICHAT_V011_ACCOUNT_AVATAR=true
+commit=4dcbe5a
 exit=0
 Chromium 159.0.8154.112
 desk owner image False group image False

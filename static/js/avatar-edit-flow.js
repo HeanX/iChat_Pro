@@ -57,6 +57,7 @@
         profile.profile_revision < confirmedProfileRevision || profile.avatar_revision < confirmedAvatarRevision)
       throw Error();
     if (ticket) {
+      if (!edit.recovery && Date.now() >= edit.deadline) throw Error();
       if ((edit.recovery ? !!active : active !== edit) || edit.generation !== generation ||
           !profileCommands.matchesAvatar(ticket, data)) throw Error();
     } else if (gate || active || profileSaving || unresolved) {
@@ -403,7 +404,10 @@
     profileGeneration++;
     if (active) finish(active);
   });
-  window.addEventListener('ichat:session-kept', () => { leaving = false; });
+  window.addEventListener('ichat:session-kept', () => {
+    leaving = false;
+    drainLegacy();
+  });
   window.addEventListener('ichat:session-ended', () => {
     leaving = true;
     profileGeneration++;

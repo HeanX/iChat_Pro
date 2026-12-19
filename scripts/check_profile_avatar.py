@@ -310,6 +310,16 @@ def check_page(page, image, output, mode, with_avatar):
     returned()
     open_crop()
     page.evaluate('''() => {
+        const now = Date.now;
+        try {
+            Date.now = () => now() + 601000;
+            document.querySelector('#ae-confirm-btn').click();
+            if (document.querySelector('#ae-image')) throw Error('expired image retained');
+        } finally { Date.now = now; }
+    }''')
+    returned()
+    open_crop()
+    page.evaluate('''() => {
         window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}));
         if (document.querySelector('#avatar-restore') || !document.querySelector('#avatar-editor:modal') ||
             location.pathname !== '/profile/avatar/edit/') throw Error('unpaired restore');

@@ -73,6 +73,19 @@
         const button = form.querySelector('button[type=submit]');
         const report = form.querySelector('output');
         const proof = form.elements._group_document.value;
+        const cancel = form.querySelector('a[data-i18n=cancel_btn]');
+        const exit = cancel.href;
+        function lockCancel(locked) {
+          if (locked) cancel.removeAttribute('href');
+          else cancel.href = exit;
+          cancel.setAttribute('aria-disabled', String(locked));
+        }
+        cancel.addEventListener('click', event => {
+          if (busy || uncertain) {
+            event.preventDefault();
+            report.textContent = '建群结果待确认，暂时无法取消';
+          }
+        });
         let uncertain = false;
         let busy = false;
         async function send(action, fields) {
@@ -92,6 +105,8 @@
           event.preventDefault();
           if (busy) return;
           busy = button.disabled = true;
+          lockCancel(true);
+          report.textContent = '正在确认建群结果';
           try {
             if (!uncertain) {
               const fields = new FormData(form);
@@ -111,12 +126,18 @@
               location.assign("{% url 'group_detail' group_id=1 %}".replace('/1/', '/' + result.id + '/'));
               return;
             }
+            if (['failed', 'cancelled', 'expired'].includes(result.state)) {
+              uncertain = false;
+              form.dataset.finished = 'true';
+            }
             report.textContent = result.state === 'processing' ? '处理中，再次点击仅查询状态' : '未创建，请重新打开建群页';
           } catch {
             report.textContent = uncertain ? '结果待确认，再次点击仅查询状态' : '初始化失败，请核对登录状态后重试';
           } finally {
             if (!uncertain) form.elements.namedItem('name').readOnly = form.elements.description.readOnly = false;
-            busy = button.disabled = false;
+            busy = false;
+            button.disabled = form.dataset.finished === 'true';
+            lockCancel(uncertain);
           }
         });
       })();

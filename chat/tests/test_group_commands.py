@@ -96,6 +96,15 @@ class GroupCommands(TransactionTestCase):
         self.assertNotEqual(Conversation.objects.get().avatar, 'other')
         self.assertEqual(self.state(), 'committed')
 
+    def test_standalone_cancellation_and_status_never_create(self):
+        url = '/groups/create/'
+        proof = {'_group_document': standalone_document(self.client)}
+        self.assertEqual(self.client.post(url, {**proof, 'action':'status'}).status_code, 404)
+        for action, expected in [('begin', 'pending'), ('cancel', 'cancelled'), ('status', 'cancelled')]:
+            self.assertEqual(self.client.post(url, {**proof, 'action':action}).json()['state'], expected)
+        self.assertEqual(self.client.post(url, {**proof, 'name':'late'}).status_code, 409)
+        self.empty()
+
     def test_standalone_replay(self):
         payload = {'name':'once', '_group_document':standalone_document(self.client)}
         for _ in range(2):

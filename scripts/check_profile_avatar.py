@@ -350,6 +350,10 @@ def run(url, passwords, output, temp, check, **kwargs):
             submit = page.locator('#standalone-create-group button[type=submit]')
             submit.click()
             page.wait_for_function("window.groupPosts === 1 && document.querySelector('#standalone-create-group output').textContent.length")
+            cancel = page.locator('#standalone-create-group a[data-i18n=cancel_btn]')
+            assert cancel.get_attribute('href') is None
+            cancel.click()
+            assert page.url == url + '/groups/create/' and page.evaluate('groupPosts') == 1
             with page.expect_response(lambda r: r.url == url + '/groups/create/' and
                                       r.request.method == 'POST') as checked:
                 submit.click()

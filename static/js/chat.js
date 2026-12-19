@@ -5811,6 +5811,7 @@ function filterGroupAddMembers(query) {
 }
 
 function toggleGroupMemberSelection(rowEl, userId) {
+  if (groupSubmitInFlight || groupSubmitUnknown) return;
   const cb = rowEl.querySelector(".group-member-checkbox-custom");
   if (cb) {
     cb.checked = !cb.checked;
@@ -5827,6 +5828,7 @@ function toggleGroupMemberSelection(rowEl, userId) {
 }
 
 function updateGroupMemberCount() {
+  if (groupSubmitInFlight || groupSubmitUnknown) return;
   const checkboxes = document.querySelectorAll(".group-member-checkbox-custom");
   checkboxes.forEach(cb => {
     const row = cb.closest(".group-add-member-item");
@@ -6063,6 +6065,12 @@ async function submitCreateGroupForm() {
     resetGroupCreationFlow();
   } catch (err) {
     if (draft !== groupDraftGeneration || groupSubmitSnapshot !== snapshot) return;
+    if (err?.status === 503 && err.code === 'group_avatar_unavailable') {
+      clearGroupAvatar();
+      groupAvatarFailed = true;
+      window.showToast(_t4('Select the group photo again', '群头像保存失败，请重新选择', '群組頭像儲存失敗，請重新選擇', 'グループ画像の保存に失敗しました。選び直してください'));
+      return;
+    }
     if (!err?.status) {
       groupSubmitUnknown = true;
       setGroupDraftEditingLocked(true);

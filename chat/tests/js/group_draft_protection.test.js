@@ -29,4 +29,6 @@ test('R1-E active group drafts are protected when leaving the document', () => {
   assert.ok(chat.includes('hasActiveGroupDraft() && !groupSubmitInFlight'));
   assert.ok(chat.includes('setGroupDraftEditingLocked(true)'));
   assert.ok(chat.includes('groupSubmitUnknown = true'));
+  assert.ok(chat.includes('if (groupSubmitInFlight || groupSubmitUnknown) return;'));
+  assert.ok(chat.includes("err?.status === 503 && err.code === 'group_avatar_unavailable'"));
 });

@@ -135,3 +135,78 @@ class ProfileCommandConcurrency(TransactionTestCase):
             self.assertIn(old.result().status_code, (401, 403))
         self.assertFalse(UserProfileUpdateLog.objects.exists())
         self.assertEqual(ProfileCommand.objects.get().state, 'cancelled')
+
+    def test_admin_logout_cannot_delete_session_between_final_check_and_commit(self):
+        import time
+
+        self.user.is_staff = True
+        self.user.save(update_fields=['is_staff'])
+        ticket = self.start(self.client).json()['ticket']
+        checked, deleting, release = Event(), Event(), Event()
+        save = ProfileCommand.save
+        pids = {}
+
+        def hold(command, *args, **kwargs):
+            if command.state == 'committed':
+                with connection.cursor() as cursor:
+                    cursor.execute('SELECT pg_backend_pid()')
+                    pids['write'] = cursor.fetchone()[0]
+                checked.set()
+                self.assertTrue(release.wait(15))
+            return save(command, *args, **kwargs)
+
+        def observe(execute, sql, params, many, context):
+            if sql.startswith('DELETE') and 'django_session' in sql:
+                with connection.cursor() as cursor:
+                    cursor.execute('SELECT pg_backend_pid()')
+                    pids['logout'] = cursor.fetchone()[0]
+                deleting.set()
+            return execute(sql, params, many, context)
+
+        def logout(client):
+            with connection.execute_wrapper(observe):
+                return client.post('/admin/logout/')
+
+        def submit(client):
+            return client.post(AVATAR, {'cropped_data':picture()}, HTTP_X_PROFILE_COMMAND=ticket)
+
+        with patch.object(ProfileCommand, 'save', hold), ThreadPoolExecutor(2) as pool:
+            writing = pool.submit(self.worker, submit)
+            try:
+                self.assertTrue(checked.wait(10))
+                exiting = pool.submit(self.worker, logout)
+                self.assertTrue(deleting.wait(10))
+                with connection.cursor() as cursor:
+                    for _ in range(100):
+                        cursor.execute('SELECT pg_blocking_pids(%s)', [pids['logout']])
+                        if pids['write'] in cursor.fetchone()[0]:
+                            break
+                        time.sleep(0.02)
+                    else:
+                        self.fail('Admin logout did not wait for the final write')
+            finally:
+                release.set()
+            self.assertEqual(writing.result().status_code, 200)
+            self.assertIn(exiting.result().status_code, (200, 302))
+        self.assertEqual(ProfileCommand.objects.get().state, 'committed')
+        self.assertEqual(UserProfile.objects.get(user=self.user).avatar_revision, 1)
+        self.assertNotEqual(self.client.get(PROFILE).status_code, 200)
+
+    def test_admin_logout_before_final_check_prevents_publication(self):
+        self.user.is_staff = True
+        self.user.save(update_fields=['is_staff'])
+        ticket = self.start(self.client).json()['ticket']
+        stage = profile_commands.stage_image
+
+        def logout_after_stage(*args):
+            stage(*args)
+            with ThreadPoolExecutor(1) as pool:
+                result = pool.submit(self.worker, lambda c: c.post('/admin/logout/')).result(timeout=10)
+                self.assertIn(result.status_code, (200, 302))
+
+        with patch.object(profile_commands, 'stage_image', logout_after_stage):
+            result = self.client.post(AVATAR, {'cropped_data':picture()}, HTTP_X_PROFILE_COMMAND=ticket)
+        self.assertEqual(result.status_code, 403)
+        self.assertEqual(ProfileCommand.objects.get().state, 'failed')
+        self.assertFalse(any(f.is_file() for f in self.root.rglob('*')))
+        self.assertEqual(UserProfile.objects.get(user=self.user).avatar_revision, 0)

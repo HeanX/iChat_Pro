@@ -1,4 +1,4 @@
-"""Session-scoped profile writes. Actor, profile and command always lock in that order."""
+"""Session-scoped profile writes. Actor, session, profile and command always lock in that order."""
 import hashlib
 import json
 import logging
@@ -7,6 +7,7 @@ from datetime import timedelta
 
 from django.contrib.auth import HASH_SESSION_KEY, get_user_model
 from django.utils.crypto import constant_time_compare
+from django.contrib.sessions.models import Session
 from django.core import signing
 from django.db import transaction
 from django.http import JsonResponse
@@ -76,7 +77,14 @@ def unpack(token, salt, *, max_age=86400):
 
 def lock_actor(request):
     try:
-        check_locked_actor(request.user.pk, request_session(request))
+        session = request_session(request)
+        check_locked_actor(request.user.pk, session)
+        # Admin logout deletes the session directly without taking the actor lock.
+        # Hold its row until commit and re-read authorization after any lock wait.
+        live = Session.objects.select_for_update().filter(session_key=session.key).first()
+        if live is None:
+            raise Rejected('inactive_profile_session', 403)
+        session.check_write(request.user.pk)
     except PayloadError:
         raise Rejected('inactive_profile_session', 403)
     profile = UserProfile.objects.select_related('user').select_for_update().filter(
@@ -85,7 +93,9 @@ def lock_actor(request):
     if profile is None:
         raise Rejected('missing_profile')
     # Password reset can invalidate authentication without deleting the session row.
-    if not constant_time_compare(request.session.get(HASH_SESSION_KEY, ''), profile.user.get_session_auth_hash()):
+    expected = profile.user.get_session_auth_hash()
+    if (not constant_time_compare(request.session.get(HASH_SESSION_KEY, ''), expected)
+            or not constant_time_compare(live.get_decoded().get(HASH_SESSION_KEY, ''), expected)):
         raise Rejected('inactive_profile_session', 403)
     return profile
 

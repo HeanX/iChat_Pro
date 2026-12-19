@@ -267,6 +267,38 @@ def check_page(page, image, output, mode, with_avatar):
     print(mode, 'service upload and legacy refresh OK', flush=True)
 
 
+def check_group_publication(page, image, mode):
+    # Commit locally but discard both the POST response and first status read.
+    page.evaluate("backToSidebar(); startGroupCreationFromGroups()")
+    page.locator('.group-add-member-item:visible').last.click()
+    page.locator('#group-add-next-btn').click()
+    page.fill('#group-create-name-input', 'Local test ' + mode)
+    page.set_input_files('#group-avatar-file-input', image)
+    page.wait_for_function('!!selectedGroupAvatarBase64 && !groupAvatarReader')
+    page.evaluate("""async () => {
+        const original = groupRequest;
+        const calls = [];
+        await groupDraftReady;
+        groupRequest = async (snapshot, action) => {
+            calls.push(action || 'submit');
+            const reply = await original(snapshot, action);
+            if (reply.state !== 'committed') throw Error('not committed');
+            if (calls.length <= 2) throw Error('lost reply');
+            return reply;
+        };
+        try {
+            await Promise.all([submitCreateGroupForm(), submitCreateGroupForm()]);
+            if (!groupSubmitUnknown || !document.querySelector('#group-create-name-input').disabled)
+                throw Error('unresolved draft unlocked');
+            await submitCreateGroupForm();
+            if (calls.join() !== 'submit,status,status' || groupSubmitUnknown ||
+                !activeChatId || lastSidebarView !== 'chat' || hasActiveGroupDraft())
+                throw Error('unexpected group result: ' + calls.join());
+        } finally { groupRequest = original; }
+    }""")
+    print(mode, 'local group upload, lost response and status recovery OK', flush=True)
+
+
 def run(url, passwords, output, temp, check, **kwargs):
     image = temp / 'sample.png'
     image.write_bytes(demo_stage.make_png(320, 320, (60, 160, 90), (20, 120, 70)))
@@ -283,6 +315,7 @@ def run(url, passwords, output, temp, check, **kwargs):
             demo_stage.login(page, url, ('demo_wanqing', 'demo_zhiyuan')[i], passwords[i], True)
             for with_avatar in (False, True):
                 check_page(page, image, output, mode, with_avatar)
+            check_group_publication(page, image, mode)
             # Normal standalone form, then confirm the sidebar and initial revision agree.
             page.goto(url + '/profile/edit/')
             page.fill('#profile-edit-form [name=bio]', 'retained biography')

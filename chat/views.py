@@ -1292,6 +1292,9 @@ def update_group_view(request, conversation_id):
     if conversation is None or conversation.status != Conversation.Status.ACTIVE:
         return JsonResponse({"error": "Group not found or not active."}, status=404)
 
+    if any(key in request.headers for key in ('X-Group-Document', 'X-Group-Draft', 'X-Group-Submit',
+                                               'X-Profile-Document', 'X-Profile-Command')):
+        return JsonResponse({'error': 'wrong_group_operation'}, status=409)
     data = _json_body(request)
     if "name" in data:
         conversation.name = data["name"].strip() or conversation.name

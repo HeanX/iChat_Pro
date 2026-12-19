@@ -1,7 +1,11 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.models import User
+from django.db import transaction
+from django.db.models import F
 from django.utils.translation import gettext_lazy as _
+
+from accounts.models import UserProfile
 
 from .models import (
     AdminOperationLog,
@@ -42,6 +46,23 @@ class CustomUserAdmin(BaseUserAdmin):
     list_filter = ["is_active", "is_staff", "is_superuser"]
     search_fields = ["username", "email"]
     actions = ["activate_users", "deactivate_users"]
+
+    @transaction.atomic
+    def save_model(self, request, obj, form, change):
+        if not change:
+            return super().save_model(request, obj, form, change)
+        # Match the command lock order. Do not let an unrelated admin edit
+        # restore identity fields from a stale form.
+        current = User.objects.select_for_update().get(pk=obj.pk)
+        changed = False
+        for name in ('first_name', 'last_name', 'username'):
+            if name not in form.changed_data:
+                setattr(obj, name, getattr(current, name))
+            elif getattr(current, name) != getattr(obj, name):
+                changed = True
+        super().save_model(request, obj, form, change)
+        if changed:
+            UserProfile.objects.filter(user_id=obj.pk).update(profile_revision=F('profile_revision') + 1)
 
     @admin.action(description=_("Activate selected users"))
     def activate_users(self, request, queryset):

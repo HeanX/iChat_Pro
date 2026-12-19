@@ -212,7 +212,7 @@ def finalize(request, ticket, write):
 def fail(ticket):
     # Only the worker that successfully claimed the command may report failure.
     uid, digest, instance, key = signing.loads(ticket, salt=COMMAND_SALT)
-    Command.objects.filter(pk=key, user_id=uid, session_digest=digest, document_id=instance,
+    Command.objects.filter(pk=key, session_digest=digest, document_id=instance,
                            state=State.PROCESSING).update(state=State.FAILED)
     command = Command.objects.filter(pk=key).first()
     if command:
@@ -260,6 +260,10 @@ def cleanup(command_id):
         command = Command.objects.select_for_update().filter(pk=command_id).first()
         if not command:
             return
+        if command.user_id is None and command.state in ACTIVE:
+            command.state = State.CANCELLED
+            command.save(update_fields=['state'])
+            audit(command, 'owner_removed')
         expire(command)
         if command.state in ACTIVE:
             return

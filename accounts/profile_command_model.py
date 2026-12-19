@@ -15,7 +15,8 @@ class ProfileCommand(models.Model):
         EXPIRED = 'expired'
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    # A disappearing account must not erase the only reference to a staged object.
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
     session_digest = models.CharField(max_length=64)
     document_id = models.UUIDField()
     operation = models.CharField(max_length=16)

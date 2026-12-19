@@ -18,6 +18,9 @@ class UserProfileAdmin(admin.ModelAdmin):
     search_fields = ('user__username', 'nickname')
     readonly_fields = ('avatar', 'avatar_revision', 'profile_revision')
 
+    def get_readonly_fields(self, request, obj=None):
+        return self.readonly_fields + (('user',) if obj else ())
+
     def save_model(self, request, obj, form, change):
         if not change:
             return super().save_model(request, obj, form, change)

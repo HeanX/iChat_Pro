@@ -313,3 +313,19 @@ class ProfileWriteTests(TestCase):
         self.assertContains(page, 'data-avatar-revision="7"')
         self.assertContains(page, '>do not erase</textarea>')
         self.assertEqual(self.client.get(PROFILE).json()['profile']['avatar_revision'], 7)
+
+    def test_admin_rename_rejects_old_document_and_claim(self):
+        from django.contrib import admin
+        from types import SimpleNamespace
+
+        ticket = self.begin()
+        model_admin = admin.site._registry[get_user_model()]
+        self.alice.first_name = 'Updated'
+        model_admin.save_model(None, self.alice, SimpleNamespace(changed_data=['first_name']), True)
+        self.assertEqual(self.send(ticket, {'first_name':'old', 'bio':'change'}).status_code, 409)
+        self.assertEqual(self.start().status_code, 409)
+        self.assertEqual(self.state(ticket), 'failed')
+        current = self.client.get(PROFILE).json()['profile']
+        self.assertEqual(current['first_name'], 'Updated')
+        self.assertEqual(current['profile_revision'], 1)
+        self.assertEqual(current['avatar_revision'], 0)

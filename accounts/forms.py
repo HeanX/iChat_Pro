@@ -3,7 +3,8 @@ from urllib.parse import urlsplit
 
 from django import forms
 from django.conf import settings
-from django.contrib.auth.forms import PasswordResetForm, UserCreationForm
+from django.contrib.admin.forms import AdminPasswordChangeForm as StaffPasswordChangeForm
+from django.contrib.auth.forms import AdminPasswordChangeForm, PasswordResetForm, SetPasswordForm, UserCreationForm
 from django.contrib.auth.models import User
 
 from .models import UserProfile
@@ -121,6 +122,28 @@ class RegistrationForm(UserCreationForm, EmailCodeForm):
         profile.user_type = user_type
         profile.save()
         return user
+
+
+class PasswordOnlySaveMixin:
+    """A late password change must not restore stale identity or authorization fields."""
+
+    def save(self, commit=True):
+        user = super().save(commit=False)
+        if commit:
+            user.save(update_fields=['password'])
+        return user
+
+
+class ResetPasswordOnlyForm(PasswordOnlySaveMixin, SetPasswordForm):
+    pass
+
+
+class StaffPasswordOnlyForm(PasswordOnlySaveMixin, StaffPasswordChangeForm):
+    pass
+
+
+class ManagedPasswordOnlyForm(PasswordOnlySaveMixin, AdminPasswordChangeForm):
+    pass
 
 
 class VerifiedPasswordResetForm(PasswordResetForm):

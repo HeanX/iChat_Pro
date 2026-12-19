@@ -403,3 +403,44 @@ class ProfileWriteTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(self.state(ticket), 'failed')
         self.assertEqual(UserProfile.objects.get(user=self.alice).bio, '')
+
+    @override_settings(PASSWORD_HASHERS=['django.contrib.auth.hashers.MD5PasswordHasher'])
+    def test_password_forms_do_not_restore_stale_identity(self):
+        from django.contrib import admin
+        from django.urls import resolve
+
+        reset = resolve('/reset/MQ/set-password/').func.view_initkwargs['form_class']
+        managed = admin.site._registry[get_user_model()].change_password_form
+        for i, factory in enumerate([reset, managed, admin.site.password_change_form]):
+            user = get_user_model().objects.create_user(username=f'person{i}', password='initial')
+            self.client.force_login(user)
+            doc = self.client.get(PROFILE).json()['document']
+            password = 'test-only-Strong-937!'
+            data = {'new_password1': password, 'new_password2': password, 'old_password': 'initial'}
+            if factory is managed:
+                data = {'password1':password, 'password2':password, 'usable_password':'true'}
+            form = factory(user, data)
+            self.assertTrue(form.is_valid(), form.errors)
+            result = self.send(self.begin('profile', doc), {'first_name':'New', 'username':f'updated{i}'})
+            self.assertEqual(result.status_code, 200)
+            form.save()
+            user.refresh_from_db()
+            self.assertEqual((user.first_name, user.username), ('New', f'updated{i}'))
+            self.assertTrue(user.check_password(password))
+            self.assertEqual(UserProfile.objects.get(user=user).profile_revision, 1)
+
+    def test_stale_admin_change_cannot_restore_authentication(self):
+        from django.contrib import admin
+        from types import SimpleNamespace
+
+        stale = get_user_model().objects.get(pk=self.alice.pk)
+        self.alice.set_unusable_password()
+        self.alice.is_active = False
+        self.alice.save(update_fields=['password', 'is_active'])
+        stale.first_name = 'New'
+        admin.site._registry[get_user_model()].save_model(
+            None, stale, SimpleNamespace(changed_data=['first_name']), True)
+        stale.refresh_from_db()
+        self.assertFalse(stale.is_active)
+        self.assertEqual(stale.password, self.alice.password)
+        self.assertEqual(stale.first_name, 'New')

@@ -5,6 +5,7 @@ from django.db import transaction
 from django.db.models import F
 from django.utils.translation import gettext_lazy as _
 
+from accounts.forms import ManagedPasswordOnlyForm, StaffPasswordOnlyForm
 from accounts.models import UserProfile
 
 from .models import (
@@ -30,11 +31,13 @@ admin.site.index_title = _("注意：后台不存储、不展示消息明文 —
 # ---------------------------------------------------------------------------
 # User admin — manage accounts and enable/disable status
 # ---------------------------------------------------------------------------
+admin.site.password_change_form = StaffPasswordOnlyForm
 admin.site.unregister(User)
 
 
 @admin.register(User)
 class CustomUserAdmin(BaseUserAdmin):
+    change_password_form = ManagedPasswordOnlyForm
     list_display = [
         "id",
         "username",
@@ -54,13 +57,15 @@ class CustomUserAdmin(BaseUserAdmin):
         # Match the command lock order. Do not let an unrelated admin edit
         # restore identity fields from a stale form.
         current = User.objects.select_for_update().get(pk=obj.pk)
-        changed = False
-        for name in ('first_name', 'last_name', 'username'):
-            if name not in form.changed_data:
-                setattr(obj, name, getattr(current, name))
-            elif getattr(current, name) != getattr(obj, name):
-                changed = True
-        super().save_model(request, obj, form, change)
+        fields = {
+            field.name for field in obj._meta.concrete_fields
+            if not field.primary_key and field.name != 'password' and field.name in form.changed_data
+        }
+        changed = any(getattr(current, name) != getattr(obj, name)
+                      for name in fields & {'username', 'first_name', 'last_name'})
+        if fields:
+            obj.save(update_fields=fields)
+        obj.refresh_from_db()
         if changed:
             UserProfile.objects.filter(user_id=obj.pk).update(profile_revision=F('profile_revision') + 1)
 

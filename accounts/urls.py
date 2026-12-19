@@ -1,6 +1,7 @@
 from django.contrib.auth import views as auth_views
 from django.urls import path, reverse_lazy
 from . import e2ee_views
+from .forms import ResetPasswordOnlyForm
 
 from . import email_auth, login_step, qr_login, views
 
@@ -32,6 +33,7 @@ urlpatterns = [
     path(
         'reset/<uidb64>/<token>/',
         auth_views.PasswordResetConfirmView.as_view(
+            form_class=ResetPasswordOnlyForm,
             template_name='pages/password_reset.html',
             success_url=reverse_lazy('password_reset_complete'),
             extra_context={'stage': 'confirm'},

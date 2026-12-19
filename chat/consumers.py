@@ -100,11 +100,13 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
 
         await self.channel_layer.group_add(self.user_group_name, self.channel_name)
         await self.accept()
+        from accounts.avatar_events import avatar_checkpoints
         await self.send_event(
             'connection.ready',
             data={
                 **self.revocation_scope,
                 'heartbeat_interval_seconds': self.heartbeat_interval_seconds,
+                **await sync_to_async(avatar_checkpoints)(user.pk),
             },
         )
 
@@ -213,7 +215,10 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             })
             return
         if event == 'connection.ping':
-            await self.send_event('connection.pong', request_id=request_id, data={})
+            from accounts.avatar_events import avatar_checkpoints
+            await self.send_event('connection.pong', request_id=request_id, data={
+                **await sync_to_async(avatar_checkpoints)(self.scope['user'].pk),
+            })
             return
 
         try:

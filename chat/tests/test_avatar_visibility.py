@@ -108,3 +108,68 @@ class AvatarVisibilityTests(TestCase):
         self.sender.refresh_from_db()
         self.assertFalse(self.sender.is_active)
         self.assertEqual(ChatConsumer.avatar_url(self.sender, self.viewer.pk), '')
+
+
+class AdminAvatarInvalidationTests(TestCase):
+    def setUp(self):
+        from django.contrib import admin
+
+        self.groups = admin.site.get_model_admin(Conversation)
+        self.members = admin.site.get_model_admin(ConversationMember)
+        self.users = [get_user_model().objects.create_user(username=f'person{i}') for i in range(4)]
+        self.first, self.second = [Conversation.objects.create(type=Conversation.Type.GROUP) for _ in range(2)]
+        self.member = ConversationMember.objects.create(conversation=self.first, user=self.users[0])
+        ConversationMember.objects.create(conversation=self.first, user=self.users[1])
+        self.other = ConversationMember.objects.create(conversation=self.second, user=self.users[2])
+
+    def assert_notification(self, users, operation, *args):
+        with patch('accounts.avatar_events._send') as send:
+            with self.captureOnCommitCallbacks(execute=True):
+                operation(None, *args)
+                send.assert_not_called()
+            send.assert_called_once_with({user.pk for user in users}, {'invalidate_all_peer_avatars': True})
+
+    def test_change_conversation_and_user(self):
+        self.member.conversation = self.second
+        self.member.user = self.users[3]
+        self.assert_notification(self.users, self.members.save_model, self.member, None, True)
+        self.member.refresh_from_db()
+        self.assertEqual((self.member.conversation, self.member.user), (self.second, self.users[3]))
+
+    def test_member_status_and_group_changes(self):
+        self.first.avatar = 'changed'
+        self.assert_notification(self.users[:2], self.groups.save_model, self.first, None, True)
+        self.first.status = Conversation.Status.DELETED
+        self.assert_notification(self.users[:2], self.groups.save_model, self.first, None, True)
+        self.member.status = ConversationMember.Status.REMOVED
+        self.assert_notification(self.users[:2], self.members.save_model, self.member, None, True)
+
+    def test_single_member_delete(self):
+        self.assert_notification(self.users[:2], self.members.delete_model, self.member)
+        self.assertEqual(self.first.members.count(), 1)
+
+    def test_single_conversation_delete(self):
+        self.assert_notification(self.users[:2], self.groups.delete_model, self.first)
+        self.assertEqual(ConversationMember.objects.count(), 1)
+
+    def test_bulk_member_delete(self):
+        selected = ConversationMember.objects.filter(pk__in=[self.member.pk, self.other.pk])
+        self.assert_notification(self.users[:3], self.members.delete_queryset, selected)
+        self.assertEqual(ConversationMember.objects.get().user, self.users[1])
+
+    def test_bulk_conversation_delete(self):
+        self.assert_notification(self.users[:3], self.groups.delete_queryset, Conversation.objects.all())
+        self.assertFalse(ConversationMember.objects.exists())
+
+    def test_no_notification_on_rollback_or_unrelated_edit(self):
+        from django.db import transaction
+
+        with patch('accounts.avatar_events._send') as send:
+            with self.captureOnCommitCallbacks(execute=True):
+                self.first.name = 'Edited'
+                self.groups.save_model(None, self.first, None, True)
+                with transaction.atomic():
+                    self.members.delete_model(None, self.member)
+                    transaction.set_rollback(True)
+            send.assert_not_called()
+        self.assertEqual(self.first.members.count(), 2)

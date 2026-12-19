@@ -5,6 +5,7 @@ from django.db import transaction
 from django.db.models import F
 from django.utils.translation import gettext_lazy as _
 
+from accounts.avatar_events import invalidate_viewers
 from accounts.forms import ManagedPasswordOnlyForm, StaffPasswordOnlyForm
 from accounts.models import UserProfile
 
@@ -103,8 +104,48 @@ class CustomUserAdmin(BaseUserAdmin):
         self.message_user(request, _(f"{updated} user(s) deactivated."))
 
 
+class _ConversationAvatarAdmin(admin.ModelAdmin):
+    """Capture both sides of an admin change before old relationships disappear."""
+
+    def _audience(self, rows):
+        group_ids = {row.pk if self.model is Conversation else row.conversation_id for row in rows}
+        viewers = set(ConversationMember.objects.filter(
+            conversation_id__in=group_ids, status=ConversationMember.Status.ACTIVE,
+        ).values_list('user_id', flat=True))
+        if self.model is ConversationMember:
+            viewers.update(row.user_id for row in rows)
+        return viewers
+
+    @transaction.atomic
+    def save_model(self, request, obj, form, change):
+        previous = self.model.objects.select_for_update().get(pk=obj.pk) if change else None
+        changed = previous is None or any(
+            getattr(previous, field) != getattr(obj, field) for field in self.avatar_fields
+        )
+        viewers = self._audience([previous]) if changed and previous else set()
+        super().save_model(request, obj, form, change)
+        if changed:
+            invalidate_viewers(viewers | self._audience([obj]))
+
+    @transaction.atomic
+    def delete_model(self, request, obj):
+        current = self.model.objects.select_for_update().get(pk=obj.pk)
+        viewers = self._audience([current])
+        super().delete_model(request, obj)
+        invalidate_viewers(viewers)
+
+    @transaction.atomic
+    def delete_queryset(self, request, queryset):
+        # Freeze the selection so the notification and cascade cover the same rows.
+        selected = list(self.model.objects.select_for_update().filter(pk__in=queryset.values('pk')))
+        viewers = self._audience(selected)
+        super().delete_queryset(request, self.model.objects.filter(pk__in=[row.pk for row in selected]))
+        invalidate_viewers(viewers)
+
+
 @admin.register(Conversation)
-class ConversationAdmin(admin.ModelAdmin):
+class ConversationAdmin(_ConversationAvatarAdmin):
+    avatar_fields = ('type', 'status', 'avatar')
     list_display = [
         "id",
         "name",
@@ -121,7 +162,8 @@ class ConversationAdmin(admin.ModelAdmin):
 
 
 @admin.register(ConversationMember)
-class ConversationMemberAdmin(admin.ModelAdmin):
+class ConversationMemberAdmin(_ConversationAvatarAdmin):
+    avatar_fields = ('conversation_id', 'user_id', 'status')
     list_display = [
         "id",
         "conversation",

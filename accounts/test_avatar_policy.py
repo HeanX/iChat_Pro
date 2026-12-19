@@ -77,3 +77,72 @@ class AvatarPolicyTests(TestCase):
         self.assertFalse(response.json()['avatar_url'])
         self.assertIn('no-store', response['Cache-Control'])
         self.assertNotIn(b'secret.png', self.client.get('/contacts/search/?q=owner').content)
+
+
+class AvatarEpochTests(TestCase):
+    def test_tabs_share_epoch_and_eviction_does_not_restore_it(self):
+        from . import avatar_events as events
+
+        epoch = events.avatar_epoch(801)
+        self.assertRegex(epoch, r'^[0-9a-f]{32}$')
+        self.assertEqual(events.avatar_epoch(801), epoch)
+        self.assertNotEqual(events.avatar_epoch(802), epoch)
+        events.cache.delete(events._key(801))
+        self.assertNotEqual(events.avatar_epoch(801), epoch)
+        with patch.object(events.cache, 'get', side_effect=ConnectionError), self.assertLogs(events.logger):
+            self.assertIsNone(events.avatar_epoch(801))
+
+    def test_epoch_precedes_delivery_even_on_silent_drop(self):
+        from . import avatar_events as events
+
+        before = [events.avatar_epoch(v) for v in (801, 802, 803)]
+        with patch.object(events, '_attempt') as attempt:
+            seen = []
+            def drop(viewers, data):
+                seen.extend(events.avatar_epoch(v) for v in (801, 802, 803))
+                return set()
+            attempt.side_effect = drop
+            events._send([801, 802], {'invalidate_all_peer_avatars': True})
+        self.assertNotEqual(seen[0], before[0])
+        self.assertNotEqual(seen[1], before[1])
+        self.assertNotEqual(seen[0], seen[1])
+        self.assertEqual(seen[2], before[2])
+
+    def test_retry_only_failed_viewer_and_stop_after_two_retries(self):
+        from unittest.mock import AsyncMock
+        from . import avatar_events as events
+
+        sent = []
+        async def drop_one(group, message):
+            sent.append(group)
+            if group == 'user_802':
+                raise ConnectionError
+
+        with (patch.object(events, 'get_channel_layer') as layer,
+              patch.object(events._RETRIES, 'submit') as submit,
+              patch.object(events.time, 'sleep') as sleep):
+            layer.return_value.group_send = AsyncMock(side_effect=drop_one)
+            events._send([801, 802], {'invalidate_all_peer_avatars': True})
+            sleep.assert_not_called()
+            retry, *args = submit.call_args.args
+            epoch = events.avatar_epoch(802)
+            with self.assertLogs(events.logger, level='WARNING'):
+                retry(*args)
+            self.assertEqual(sleep.call_count, 2)
+            self.assertEqual(events.avatar_epoch(802), epoch)
+        self.assertEqual(sent.count('user_801'), 1)
+        self.assertEqual(sent.count('user_802'), 3)
+
+    def test_cache_retry_generates_new_value_without_repeating_successful_send(self):
+        from . import avatar_events as events
+
+        with (patch.object(events, '_attempt', return_value=set()) as attempt,
+              patch.object(events._RETRIES, 'submit') as submit,
+              patch.object(events.time, 'sleep')):
+            with patch.object(events.cache, 'set_many', side_effect=ConnectionError), self.assertLogs(events.logger):
+                events._send([804], {'invalidate_all_peer_avatars': True})
+            epoch = events.avatar_epoch(804)
+            retry, *args = submit.call_args.args
+            retry(*args)
+            self.assertNotEqual(epoch, events.avatar_epoch(804))
+            attempt.assert_called_once()

@@ -11,7 +11,8 @@
   let suspended = false;
   let ended = false;
   let viewer = 0;
-  const available = () => connected && !suspended && !ended &&
+  let checkpoint = null;
+  const available = () => !!checkpoint && connected && !suspended && !ended &&
     viewer === Number(myUserId) && window.profileLoginCurrent?.();
   const subject = node => Number(node.getAttribute('data-peer-avatar'));
 
@@ -148,6 +149,18 @@
     clear();
   }
   window.peerAvatars = {
+    // Push invalidations are the primary path. Heartbeats repair missed
+    // events, including a failed delivery while the socket stayed online.
+    checkpoint(token) {
+      const next = typeof token === 'string' && token ? token : null;
+      const changed = checkpoint !== next;
+      checkpoint = next;
+      if (changed) {
+        clear();
+        drain();
+      }
+
+    },
     ready(id) {
       if (ended || !Number.isSafeInteger(Number(id)) || !Number(id)) return;
       viewer = Number(id);
@@ -174,5 +187,16 @@
   window.addEventListener('ichat:session-leaving', () => { suspended = true; clear(); });
   window.addEventListener('ichat:session-kept', () => { suspended = false; drain(); });
   window.addEventListener('ichat:session-ended', () => { ended = true; disconnect(); });
-  window.addEventListener('focus', () => { if (!available()) clear(); });
+  window.addEventListener('focus', () => {
+    if (!available()) clear();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      suspended = true;
+      clear();
+    } else if (!ended && !document.documentElement.hasAttribute('data-avatar-frozen')) {
+      suspended = false;
+      drain();
+    }
+  });
 })();

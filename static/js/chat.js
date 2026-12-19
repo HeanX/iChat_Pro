@@ -2310,7 +2310,7 @@ function connectWebSocket() {
       if (state === "unsupported") {
         window.iChatKeyVault?.cancelVaultUpdate?.();
         window.peerAvatars?.disconnect();
-      vaultSocket.stop();
+        vaultSocket.stop();
         updateConnectionBadge('unsupported');
         return;
       }
@@ -2497,6 +2497,14 @@ function handleIncomingMessage(data) {
   if (!data) return;
   const event = data.event || data.type;
 
+  if (event === 'connection.pong' || event === 'connection.ready') {
+    window.peerAvatars?.checkpoint(data.data?.avatar_epoch);
+    const groupEpoch = data.data?.group_image_epoch;
+    if (clearGroupImageReferences.epoch && clearGroupImageReferences.epoch !== groupEpoch)
+      clearGroupImageReferences();
+    clearGroupImageReferences.epoch = groupEpoch;
+    if (event === 'connection.pong') return;
+  }
   if (event === 'connection.ready') {
     logToCryptoConsole(`[WebSocket] Ready for user ${data.data?.user_id || myUserId}`);
     updateConnectionBadge('connected');

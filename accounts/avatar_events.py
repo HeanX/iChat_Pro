@@ -1,10 +1,16 @@
 """URL-free avatar invalidations. Re-read permissions after each hint and reconnect."""
+import asyncio
 import logging
+import secrets
+import time
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
+from threading import BoundedSemaphore
 
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from django.conf import settings
+from django.core.cache import cache
 from django.db import transaction
 from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
@@ -14,16 +20,110 @@ from .models import Contact, UserPrivacySettings, shared_avatar_members
 logger = logging.getLogger(__name__)
 
 
-def _send(viewers, data):
+_EPOCH_TTL = 14 * 86400
+_RETRIES = ThreadPoolExecutor(max_workers=2, thread_name_prefix='avatar-hint')
+_RETRY_SLOTS = BoundedSemaphore(32)
+
+
+def _key(viewer_id):
+    return f'avatar:epoch:v1:{viewer_id}'
+
+
+def avatar_epoch(viewer_id):
+    """A missing key must never restore a previously acknowledged generation."""
+    key = _key(viewer_id)
+    try:
+        value = cache.get(key)
+        if value is None:
+            # Racing tabs and an intervening invalidation must agree on the winner.
+            cache.add(key, secrets.token_hex(16), timeout=_EPOCH_TTL)
+            value = cache.get(key)
+        return value if isinstance(value, str) and value else None
+    except Exception:
+        logger.exception('Avatar epoch read failed')
+        return None
+
+
+def avatar_checkpoints(viewer_id):
+    return {
+        'avatar_epoch': avatar_epoch(viewer_id),
+        'group_image_epoch': avatar_epoch(f'group:{viewer_id}'),
+    }
+
+
+def _rotate(viewers, data):
+    try:
+        values = {_key(v): secrets.token_hex(16) for v in viewers}
+        if data.get('invalidate_all_peer_avatars'):
+            values.update({_key(f'group:{v}'): secrets.token_hex(16) for v in viewers})
+        failed = cache.set_many(values, timeout=_EPOCH_TTL)
+        return not failed
+    except Exception:
+        logger.exception('Avatar epoch write failed')
+        return False
+
+
+async def _deliver(viewers, data):
     layer = get_channel_layer()
     if not layer:
+        return viewers
+    pending = set(viewers)
+    limit = asyncio.Semaphore(16)
+
+    async def deliver(viewer):
+        async with limit:
+            await layer.group_send(f'user_{viewer}', {'type': 'profile.updated', 'data': data})
+            pending.discard(viewer)
+
+    # Bound the entire fan-out, including a stalled channel backend.
+    try:
+        await asyncio.wait_for(asyncio.gather(
+            *(deliver(v) for v in viewers), return_exceptions=True,
+        ), timeout=0.75)
+    except asyncio.TimeoutError:
+        pass
+    return pending
+
+
+def _attempt(viewers, data):
+    try:
+        return async_to_sync(_deliver)(viewers, data)
+    except Exception:
+        logger.exception('Avatar channel unavailable')
+        return viewers
+
+
+def _retry(viewers, data, pending, epoch_failed):
+    try:
+        for delay in (0.1, 0.4):
+            time.sleep(delay)
+            if epoch_failed:
+                # Never replay an old epoch over a newer invalidation.
+                epoch_failed = not _rotate(viewers, data)
+            if pending:
+                pending = _attempt(pending, data)
+            if not pending and not epoch_failed:
+                return
+        logger.warning('Avatar invalidation incomplete: pending=%d epoch_failed=%s', len(pending), epoch_failed)
+    finally:
+        _RETRY_SLOTS.release()
+
+
+def _send(viewers, data):
+    viewers = set(viewers)
+    if not viewers:
         return
-    send = async_to_sync(layer.group_send)
-    for viewer in viewers:
+    epoch_failed = not _rotate(viewers, data)
+    pending = _attempt(viewers, data)
+    if pending or epoch_failed:
+        if not _RETRY_SLOTS.acquire(blocking=False):
+            logger.warning('Avatar retry queue full')
+            return
         try:
-            send(f'user_{viewer}', {'type': 'profile.updated', 'data': data})
-        except Exception:
-            logger.exception('Avatar invalidation delivery failed')
+            _RETRIES.submit(_retry, viewers, data, pending, epoch_failed)
+        except RuntimeError:
+            _RETRY_SLOTS.release()
+            logger.warning('Avatar retry worker unavailable')
 
 
 def invalidate_viewers(user_ids):

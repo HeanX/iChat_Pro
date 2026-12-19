@@ -9,6 +9,68 @@ from playwright.sync_api import sync_playwright
 import demo_stage
 
 
+def check_retry(page):
+    """Fail the birthday shortcut, then retry through the normal save button."""
+    page.route('**/api/profile/me/', lambda r: r.fulfill(status=400, json={'error': 'sample'}), times=1)
+    page.evaluate("""async () => {
+        openProfileBirthdayPicker();
+        document.querySelector('#birthday-year').value = '2002';
+        await saveBirthdayFromModal();
+    }""")
+    assert page.locator('#profile-birthday-label').inner_text() == '2001-01-01'
+    assert page.locator('#profile-birthday-input').input_value() == '2002-01-01'
+    page.locator('.profile-edit-save').click()
+    page.wait_for_function("document.querySelector('#profile-birthday-label').textContent === '2002-01-01'")
+
+
+def check_draft(page, image):
+    page.evaluate("navigateSidebar('groups')")
+    page.once('dialog', lambda dialog: dialog.dismiss())
+    page.locator('.groups-sidebar-body [data-ichat-onclick="startGroupCreationFromGroups()"]').click()
+    page.wait_for_selector('#sidebar-view-group-add-members', state='visible')
+    assert page.evaluate('valueBefore === selectedGroupAvatarBase64 && !!valueBefore')
+    page.locator('.group-add-member-item:visible').last.click()
+    page.locator('#group-add-next-btn').click()
+    page.wait_for_selector('#sidebar-view-group-create-final', state='visible')
+    page.evaluate("""() => {
+        window.realReader = window.FileReader;
+        window.reads = [];
+        window.FileReader = class {
+            readAsDataURL() { reads.push(this); }
+            abort() { this.onabort(); }
+        };
+    }""")
+    field = '#group-avatar-file-input'
+    other = image.with_name('other.png')
+    other.write_bytes(demo_stage.make_png(160, 160, (80, 120, 240), (60, 70, 180)))
+    page.set_input_files(field, other)
+    page.locator('#sidebar-view-group-create-final .settings-view-header button').first.click()
+    page.locator('#group-add-next-btn').click()
+    assert page.evaluate("!!document.getElementById('group-avatar-file-input').files.length")
+    page.set_input_files(field, image)
+    page.evaluate("""() => {
+        reads[1].result = valueBefore;
+        reads[1].onload();
+        reads[0].result = 'stale';
+        reads[0].onload();
+        reads[0].onerror();
+    }""")
+    assert page.evaluate("selectedGroupAvatarBase64 === valueBefore")
+    page.set_input_files(field, other)
+    page.evaluate('reads[2].onerror()')
+    assert page.evaluate("""!selectedGroupAvatarBase64 && groupAvatarFailed &&
+        !document.getElementById('group-avatar-file-input').files.length &&
+        !document.getElementById('group-avatar-preview').hasAttribute('src')""")
+    page.set_input_files(field, image)
+    page.evaluate("""() => {
+        resetGroupCreationFlow();
+        reads[3].result = 'late';
+        reads[3].onload();
+        window.FileReader = realReader;
+    }""")
+
+
+
 def check_page(page, image, output, mode):
     page.evaluate("""() => {
         backToSidebar();
@@ -23,7 +85,8 @@ def check_page(page, image, output, mode):
         }
         window.ownerSample = {
             user_id: myUserId, display_name:'Sample', initials:'S', avatar_color:'#007788',
-            username: 'sample_user', avatar:''
+            username: 'sample_user', avatar:'', birthday:'2001-01-01', first_name:'', last_name:'',
+            nickname:'Sample', bio:'', location:'', phone_number:''
         };
     }""")
     page.wait_for_selector('#profile-edit-form', state='visible')
@@ -74,13 +137,14 @@ def check_page(page, image, output, mode):
             fileBefore === document.querySelector('#group-avatar-file-input').files[0] &&
             valueBefore === selectedGroupAvatarBase64 && !profileWriteStats.errors""")
         print(mode, 'protected draft', selected, flush=True)
+    check_retry(page)
     page.set_input_files('#profile-avatar-input', image)
     assert page.evaluate("!document.querySelector('#profile-avatar-input').files.length")
     page.evaluate("navigateSidebar('group-create-final')")
     page.wait_for_function("document.getElementById('group-avatar-preview').naturalWidth > 0")
     output.mkdir(parents=True, exist_ok=True)
     page.locator('#group-avatar-preview').locator('..').screenshot(path=output / f'{mode}-group.png')
-    page.evaluate("resetGroupCreationFlow()")
+    check_draft(page, image)
     assert page.evaluate("""!selectedGroupAvatarBase64 &&
         !document.querySelector('#group-avatar-file-input').files.length""")
     page.evaluate("navigateSidebar('settings-profile')")

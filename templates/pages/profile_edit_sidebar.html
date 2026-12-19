@@ -103,9 +103,11 @@
   // ── Avatar Editor Integration ──────────────────────────────────────────
   function openAvatarEditor(input) {
     if (!input.files || !input.files[0]) return;
-    if (hasActiveGroupDraft()) {
+    if (typeof hasActiveGroupDraft !== 'function' || hasActiveGroupDraft()) {
       input.value = '';
-      profileToast('请先完成或放弃建群草稿');
+      profileToast(_t4('Finish or discard your draft under New Group first',
+        '请先从新建群组入口继续或放弃草稿', '請先從新增群組入口繼續或放棄草稿',
+        'グループ作成画面で下書きを完了または破棄してください'));
       return;
     }
     var file = input.files[0];
@@ -235,10 +237,9 @@
     var dateString = y + '-' + pad(m) + '-' + pad(d);
     
     var input = document.getElementById('profile-birthday-input');
-    var label = document.getElementById('profile-birthday-label');
+    if (profileSaving) return;
+    // Keep the confirmed label until the save succeeds. Retain the draft for retry.
     if (input) input.value = dateString;
-    const previousLabel = label?.cloneNode(true);
-    if (label) label.textContent = dateString;
     
     window.closeBirthdayModal();
     
@@ -251,7 +252,6 @@
         await postProfileForm(form);
         profileToast(currentLanguage === 'zh' ? '生日已更新' : 'Birthday updated');
       } catch (error) {
-        if (label && label.textContent === dateString) label.replaceChildren(...previousLabel.childNodes);
         profileToast(error.message || '更新失败');
       } finally {
         if (button) button.disabled = false;
@@ -269,6 +269,7 @@
   const profileOwner = '{{ request.user.pk|escapejs }}';
   const profileWriteStats = { rejected: 0, errors: 0 };
   let profileGeneration = 0;
+  let profileSaving = false;
 
   function isProfileOwnerCurrent() {
     return !!profileOwner && document.getElementById('ichat-key-manager-script')?.dataset.currentUserId === profileOwner
@@ -317,7 +318,8 @@
   }
 
   function syncProfileUi(profile, generation = profileGeneration, submittedUsername) {
-    const fields = ['avatar', 'display_name', 'username', 'initials', 'avatar_color'];
+    const fields = ['avatar', 'display_name', 'username', 'initials', 'avatar_color',
+      'first_name', 'last_name', 'nickname', 'bio', 'birthday', 'phone_number', 'location'];
     if (!isProfileOwnerCurrent() || generation !== profileGeneration
         || String(profile?.user_id) !== profileOwner
         || !fields.every(key => typeof profile[key] === 'string')
@@ -333,9 +335,20 @@
         }
         renderPersonalAvatar(target, profile);
         if (target.slot === 'editor') {
-          const input = target.root.closest('form').querySelector('#profile-username-input');
+          const form = target.root.closest('form');
+          const input = form.querySelector('#profile-username-input');
           if (input && input.value === (submittedUsername ?? input.defaultValue)) {
             input.defaultValue = input.value = profile.username;
+          } else if (input && input.defaultValue !== profile.username && input.value !== profile.username) {
+            profileToast('用户名已变化，已保留草稿，请重新加载确认');
+          }
+          const birthday = form.querySelector('#profile-birthday-input');
+          const label = form.querySelector('#profile-birthday-label');
+          if (birthday && label) {
+            if (birthday.value === birthday.defaultValue) birthday.value = profile.birthday;
+            birthday.defaultValue = profile.birthday;
+            if (profile.birthday) label.textContent = profile.birthday;
+            else if (!label.querySelector('[data-i18n]')) label.textContent = 'Add Birthday';
           }
         }
       } catch (error) {
@@ -347,6 +360,16 @@
   }
 
   async function postProfileForm(form) {
+    if (profileSaving) throw new Error('正在保存资料');
+    profileSaving = true;
+    try {
+      await saveCurrentProfile(form);
+    } finally {
+      profileSaving = false;
+    }
+  }
+
+  async function saveCurrentProfile(form) {
     if (!isProfileOwnerCurrent()) throw new Error('账号已变更，请重新加载');
     const generation = ++profileGeneration;
     const fields = new FormData(form);
@@ -372,6 +395,7 @@
 
   async function submitProfileEditForm(event) {
     event.preventDefault();
+    if (profileSaving) return;
     var form = event.target;
     var button = form.querySelector('.profile-edit-save');
     if (button) button.disabled = true;
@@ -394,12 +418,4 @@
     }
   }
 
-  (function initProfileBirthdayInput() {
-    var input = document.getElementById('profile-birthday-input');
-    var label = document.getElementById('profile-birthday-label');
-    if (!input || !label) return;
-    input.addEventListener('change', function() {
-      label.textContent = input.value || 'Add Birthday';
-    });
-  })();
 </script>

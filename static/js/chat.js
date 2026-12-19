@@ -1344,7 +1344,12 @@ function renderGroupsSidebar(query) {
 }
 
 function startGroupCreationFromGroups() {
-  resetGroupCreationFlow();
+  if (!hasActiveGroupDraft() || window.confirm(_t4(
+    'Discard the current draft and start a new group? Cancel to continue editing.',
+    '放弃现有建群草稿并新建？取消可继续编辑原草稿。',
+    '放棄現有群組草稿並新建？取消可繼續編輯原草稿。',
+    '下書きを破棄して新しいグループを作成しますか？キャンセルで編集を続けます。'
+  ))) resetGroupCreationFlow();
   navigateSidebar("group-add-members");
 }
 
@@ -5653,6 +5658,8 @@ let selectedMemberIds = new Set();
 function resetGroupCreationFlow() {
   groupDraftGeneration++;
   clearGroupAvatar();
+  const submit = document.getElementById('group-create-submit-btn');
+  if (submit) submit.disabled = false;
   selectedMemberIds.clear();
   
   const searchInput = document.getElementById("group-add-search-input");
@@ -5856,6 +5863,20 @@ let groupDraftGeneration = 0;
 let groupAvatarReader = null;
 let groupAvatarFailed = false;
 
+// A sidebar transition (including Back to member selection) keeps this draft.
+// A document leaving the page must not let an old reader publish after restore.
+window.addEventListener('pagehide', () => {
+  groupDraftGeneration++;
+  const reader = groupAvatarReader;
+  groupAvatarReader = null;
+  if (reader) reader.abort();
+});
+window.addEventListener('pageshow', event => {
+  if (!event.persisted || !isProfileOwnerCurrent()) return;
+  const input = document.getElementById('group-avatar-file-input');
+  if (input?.files.length && !selectedGroupAvatarBase64 && !groupAvatarReader) previewGroupAvatar(input);
+});
+
 function hasActiveGroupDraft() {
   return !!(selectedMemberIds.size || groupAvatarReader || selectedGroupAvatarBase64 ||
     document.getElementById('group-avatar-file-input')?.files?.length ||
@@ -5931,6 +5952,7 @@ async function submitCreateGroupForm() {
     window.showToast(_t4('Wait for the group photo or select it again', '请等待群头像读取完成或重新选择', '請等待群組頭像讀取完成或重新選擇', '画像の読み込みを待つか選び直してください'));
     return;
   }
+  if (!isProfileOwnerCurrent()) return;
   const draft = groupDraftGeneration;
   const nameInput = document.getElementById("group-create-name-input");
   const name = nameInput ? nameInput.value.trim() : "";
@@ -5961,10 +5983,11 @@ async function submitCreateGroupForm() {
     window.showToast(_t4("Group created", "群组已创建", "群組已建立", "グループが作成されました"));
     resetGroupCreationFlow();
   } catch (err) {
+    if (draft !== groupDraftGeneration) return;
     console.error("Create group failed:", err);
     window.showToast(_t4("Failed to create group, please try again", "创建群组失败，请重试", "建立群組失敗，請重試", "グループの作成に失敗しました。もう一度お試しください"));
   } finally {
-    if (submitBtn) submitBtn.disabled = false;
+    if (submitBtn && draft === groupDraftGeneration) submitBtn.disabled = false;
   }
 }
 
@@ -8684,8 +8707,7 @@ function setupEventListeners() {
       const dropdown = document.getElementById("main-menu-dropdown");
       if (dropdown) dropdown.classList.add("hidden");
       
-      resetGroupCreationFlow();
-      navigateSidebar('group-add-members');
+      startGroupCreationFromGroups();
     });
   });
 
@@ -8891,10 +8913,6 @@ function toggleDrawer() {
 let lastSidebarView = 'chat';
 
 function navigateSidebar(viewName) {
-  if (lastSidebarView === 'group-create-final' && viewName !== lastSidebarView && groupAvatarReader) {
-    clearGroupAvatar();
-    groupAvatarFailed = true;
-  }
   lastSidebarView = viewName;
   var views = [
     'chat',
@@ -9113,8 +9131,6 @@ function switchToAccount(username) {
   if (!window.confirm(msg)) return;
   // T11: logout then redirect to login to switch accounts
   const url = '/logout/?mode=switch&next=' + encodeURIComponent('/login/?next=/');
-  groupDraftGeneration++;
-  clearGroupAvatar();
   if (window.iChatKeyVault?.switchAccount) {
     window.iChatKeyVault.switchAccount(url).catch(error => window.showToast(error.message));
   } else {
@@ -9125,8 +9141,6 @@ function switchToAccount(username) {
 function addNewAccount() {
   // T11: logout first so login_view won't redirect authenticated users away
   const url = '/logout/?mode=switch&next=' + encodeURIComponent('/login/?next=' + encodeURIComponent('/?add_account=1'));
-  groupDraftGeneration++;
-  clearGroupAvatar();
   if (window.iChatKeyVault?.switchAccount) {
     window.iChatKeyVault.switchAccount(url).catch(error => window.showToast(error.message));
   } else {
@@ -9168,8 +9182,7 @@ function fabNewPrivateChat(event) {
 function fabNewGroup(event) {
   event.stopPropagation();
   closeContactsFab();
-  resetGroupCreationFlow();
-  navigateSidebar('group-add-members');
+  startGroupCreationFromGroups();
 }
 
 function fabNewChannel(event) {

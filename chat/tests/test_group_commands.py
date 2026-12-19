@@ -76,6 +76,13 @@ class GroupCommands(TransactionTestCase):
     def test_replay_and_permission_loss(self):
         group = self.send()
         self.assertEqual(group.status_code, 201)
+        url = group.json()['avatar_url']
+        self.assertTrue(url.startswith('/groups/image/'))
+        image = self.client.get(url)
+        self.assertEqual(image.status_code, 200)
+        self.assertTrue(image['Content-Type'].startswith('image/'))
+        self.assertIn('no-store', image['Cache-Control'])
+        image.close()
         self.assertEqual(self.state('cancel'), 'committed')
         self.assertEqual(self.send().json(), group.json())
         for change in (dict(name='new'), dict(selection=2), dict(avatar=''), dict(initial_member_ids=[])):
@@ -85,6 +92,7 @@ class GroupCommands(TransactionTestCase):
         self.assertEqual(ConversationMember.objects.get(user=self.a).role, 'owner')
         self.assertEqual(sum(f.is_file() for f in self.root.rglob('*')), 1)
         ConversationMember.objects.filter(user=self.a).update(status='removed')
+        self.assertEqual(self.client.get(url).status_code, 404)
         self.assertEqual(self.send().status_code, 403)
         self.assertEqual(self.client.post(CONTROL, {'action':'status'}, **self.headers).status_code, 403)
 

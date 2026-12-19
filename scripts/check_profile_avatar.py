@@ -299,6 +299,12 @@ def check_group_publication(page, image, mode):
                 throw Error('unexpected group result: ' + calls.join());
         } finally { groupRequest = original; }
     }""")
+    assert page.evaluate('''async () => {
+        const url = conversationsById[activeChatId].avatar_url;
+        if (!url || !url.startsWith('/groups/image/')) return false;
+        const response = await fetch(url);
+        return response.ok && response.headers.get('Content-Type').startsWith('image/');
+    }''')
     print(mode, 'local group upload, lost response and status recovery OK', flush=True)
 
 

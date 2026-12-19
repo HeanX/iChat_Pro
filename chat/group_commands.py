@@ -9,6 +9,7 @@ from django.core import signing
 from django.core.files.storage import default_storage
 from django.db import transaction
 from django.http import JsonResponse
+from django.urls import reverse
 from django.utils import timezone
 
 from accounts.e2ee_access import request_session
@@ -119,12 +120,17 @@ class Draft:
         row = self.processing(members)
         if bool(row.staged_name) != has_image:
             raise Rejected('group_avatar_mismatch')
-        avatar = default_storage.url(row.staged_name) if has_image else ''
-        if has_image and (not avatar or len(avatar) > 255 or not default_storage.exists(row.staged_name)):
+        if has_image and not default_storage.exists(row.staged_name):
             raise Rejected('group_avatar_unavailable', 503)
         owner = self.request.user
         group = Conversation.objects.create(type=Conversation.Type.GROUP, name=name,
-                                            avatar=avatar, created_by=owner)
+                                            created_by=owner)
+        if has_image:
+            # The proxy deliberately denies direct reads of group_avatars.
+            filename = row.staged_name.split('/')[-1]
+            token = signing.Signer(salt='group-image').sign(f'{group.pk}:{filename}')
+            group.avatar = reverse('group_image', args=[group.pk, token])
+            group.save(update_fields=['avatar'])
         ConversationMember.objects.create(conversation=group, user=owner, role=ConversationMember.Role.OWNER)
         targets = get_user_model().objects.filter(pk__in=members, is_active=True)
         ConversationMember.objects.bulk_create([
@@ -186,7 +192,8 @@ def describe(row, status=200):
         if not group or not active.filter(user_id=row.owner_id).exists():
             raise Rejected('group_result_unavailable', 403)
         from .views import _avatar_color, _initials
-        result.update(initials=_initials(group.name), avatar_color=_avatar_color(group.name),
+        result.update(avatar_url=group.avatar if group.avatar.startswith('/groups/image/') else '',
+                      initials=_initials(group.name), avatar_color=_avatar_color(group.name),
                       membership_version=group.membership_version, is_secure=True,
                       id=group.pk, name=group.name, type=group.type,
                       created_at=group.created_at.isoformat(), member_count=active.count())

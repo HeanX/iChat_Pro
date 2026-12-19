@@ -585,6 +585,7 @@ def conversations_list_view(request, *, preview=False):
                 'name': name,
                 'initials': _initials(name),
                 'avatar_color': _avatar_color(name),
+                'avatar_url': conversation.avatar if conversation.avatar.startswith('/groups/image/') else '',
                 'member_count': ConversationMember.objects.filter(
                     conversation=conversation,
                     status=ConversationMember.Status.ACTIVE,
@@ -1256,6 +1257,31 @@ def _group_write(view):
         except PayloadError as error:
             return _chat_mutation_error(error)
     return dispatch
+
+
+@login_required(login_url='login')
+@require_GET
+def group_image(request, group_id, token):
+    from django.core import signing
+    from django.core.files.storage import default_storage
+    from django.http import Http404
+
+    try:
+        owner, filename = signing.Signer(salt='group-image').unsign(token).split(':', 1)
+    except (signing.BadSignature, ValueError):
+        raise Http404
+    if owner != str(group_id) or not ConversationMember.objects.filter(
+        conversation_id=group_id, user_id=request.user.pk, status=ConversationMember.Status.ACTIVE,
+        conversation__type=Conversation.Type.GROUP, conversation__status=Conversation.Status.ACTIVE,
+        conversation__avatar=request.path,
+    ).exists():
+        raise Http404
+    try:
+        response = FileResponse(default_storage.open('group_avatars/' + filename, 'rb'), filename=filename)
+    except FileNotFoundError:
+        raise Http404
+    response['Cache-Control'] = 'private, no-store'
+    return response
 
 
 @login_required(login_url='login')

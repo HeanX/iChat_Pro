@@ -166,6 +166,7 @@
     active = edit;
     profileSaving = true;
     edit.ready = profileCommands.begin('avatar');
+    edit.timer = setTimeout(() => finish(edit, '编辑已超时，请重新选择图片'), 600000);
     try {
       document.body.append(dialog);
       dialog.addEventListener('cancel', event => {
@@ -177,16 +178,15 @@
       };
       dialog.showModal();
       lucide.createIcons();
-      returnUrl = location.href;
-      returnState = history.state;
-      history.pushState({avatarEdit:true}, '', editorPath);
       const ticket = await edit.ready;
       if (edit.closed) return;
       const status = await profileCommands.inspect(ticket);
       if (status.state !== 'pending') return finish(edit, '本次编辑已过期');
       if (!owned(edit) || vaultOpen()) return finish(edit, '请重新确认登录状态');
+      returnUrl = location.href;
+      returnState = history.state;
+      history.pushState({avatarEdit:true}, '', editorPath);
       edit.source = URL.createObjectURL(file);
-      edit.timer = setTimeout(() => finish(edit, '编辑已超时，请重新选择图片'), 600000);
       mountAvatarCropper(dialog, edit.source, edit.listeners.signal,
         message => finish(edit, message), (image, circle) => save(edit, image, circle));
     } catch {
@@ -195,7 +195,7 @@
   };
 
   window.closeActiveAvatarEditor = () => {
-    if (!active || active.closed) return false;
+    if (!active || active.closed) return !!history.state?.avatarEdit;
     if (!vaultOpen()) finish(active);
     return true;
   };

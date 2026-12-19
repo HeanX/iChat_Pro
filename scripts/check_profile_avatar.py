@@ -292,6 +292,14 @@ def check_page(page, image, output, mode, with_avatar):
     page.keyboard.press('Escape')
     returned()
     open_crop()
+    page.evaluate('''() => {
+        window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted:true}));
+        if (document.querySelector('#ae-image')) throw Error('restorable temporary image');
+        window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}));
+    }''')
+    page.wait_for_function("!profileSaving && location.pathname === '/'")
+    assert not page.locator('#ae-image').count()
+    open_crop()
     page.route('**/api/profile/avatar/crop/', lambda r: r.fulfill(status=400, json={'error':'sample'}), times=1)
     page.click('#ae-confirm-btn')
     returned()
@@ -338,7 +346,14 @@ def check_page(page, image, output, mode, with_avatar):
         };
     }''')
     with page.expect_response('**/api/profile/avatar/crop/') as saved:
-        page.click('#ae-confirm-btn')
+        page.evaluate('''() => {
+            const button = document.querySelector('#ae-confirm-btn');
+            button.click();
+            button.click();
+            document.querySelector('#avatar-editor').dispatchEvent(
+                new KeyboardEvent('keydown', {key:'Enter', bubbles:true}));
+            if (!button.disabled) throw Error('confirmation not locked');
+        }''')
     assert saved.value.status == 200
     assert ('is_circle=' + ('0' if mode == 'desk' else '1')) in saved.value.request.post_data
     returned()
@@ -469,6 +484,13 @@ def run(url, passwords, output, temp, check, **kwargs):
             assert page.locator('#profile-edit-form [name=bio]').input_value() == 'retained biography'
             assert page.locator('[data-profile-slot=menu]').get_attribute('data-avatar-revision') == '2'
             print(mode, 'standalone and first paint OK', flush=True)
+            page.evaluate("navigateSidebar('settings-profile')")
+            page.set_input_files('#profile-avatar-input', image)
+            page.wait_for_selector('#ae-confirm-btn:enabled')
+            page.reload()
+            page.wait_for_url(url + '/profile/edit/')
+            assert not page.locator('#ae-image').count()
+            print(mode, 'reload discarded editor OK', flush=True)
             page.goto(url + '/groups/create/')
             page.fill('#group-name', 'Standalone ' + mode)
             page.fill('#group-desc', 'Local sample')

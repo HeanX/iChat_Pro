@@ -708,6 +708,8 @@ class DevicePairingSession(models.Model):
 
 
 def may_see_avatar(viewer_id, target):
+    if not viewer_id or not target.pk or not target.is_active:
+        return False
     if viewer_id == target.pk:
         return True
     visibility = UserPrivacySettings.objects.filter(user=target).values_list(
@@ -719,3 +721,30 @@ def may_see_avatar(viewer_id, target):
             models.Q(user=target, contact_id=viewer_id)
         ).exists()
     return visibility == 'everyone'
+
+
+def shared_avatar_members(viewer_id):
+    from chat.models import Conversation, ConversationMember
+
+    active = ConversationMember.objects.filter(
+        status=ConversationMember.Status.ACTIVE, conversation__status=Conversation.Status.ACTIVE,
+    )
+    return active.filter(conversation_id__in=active.filter(user_id=viewer_id).values('conversation_id'))
+
+
+def is_avatar_peer(viewer_id, target_id):
+    """Only these viewers receive revocations and can revalidate through peer GET."""
+    return bool(viewer_id and target_id) and (
+        viewer_id == target_id or Contact.objects.filter(
+            models.Q(user_id=viewer_id, contact_id=target_id) |
+            models.Q(user_id=target_id, contact_id=viewer_id)
+        ).exists() or shared_avatar_members(viewer_id).filter(user_id=target_id).exists()
+    )
+
+
+def authorized_avatar_url(viewer_id, target):
+    profile = getattr(target, 'profile', None)
+    if (profile and profile.avatar and is_avatar_peer(viewer_id, target.pk)
+            and may_see_avatar(viewer_id, target)):
+        return f'{profile.avatar.url}?t={profile.avatar_revision}'
+    return ''

@@ -1,0 +1,79 @@
+"""R1-C1: server-side scope, withdrawal, and authenticated refresh."""
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from django.db import transaction
+from django.test import TestCase
+
+from .models import Contact, UserPrivacySettings, UserProfile, may_see_avatar
+
+
+class AvatarPolicyTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.owner = get_user_model().objects.create_user(username='owner')
+        cls.viewer = get_user_model().objects.create_user(username='viewer')
+        cls.path = f'/api/profile/peers/{cls.owner.pk}/avatar/'
+        UserProfile.objects.filter(user=cls.owner).update(avatar='avatars/secret.png', avatar_revision=5)
+
+    def setUp(self):
+        self.client.force_login(self.viewer)
+
+    def test_both_contact_directions_and_last_removal(self):
+        UserPrivacySettings.objects.filter(user=self.owner).update(profile_photo_visibility='contacts')
+        self.assertFalse(may_see_avatar(self.viewer.pk, self.owner))
+        forward = Contact.objects.create(user=self.viewer, contact=self.owner)
+        self.assertIn('secret.png?t=5', self.client.get(self.path).json()['avatar_url'])
+        reverse = Contact.objects.create(user=self.owner, contact=self.viewer)
+        self.assertTrue(self.client.get(self.path).json()['avatar_url'])
+        forward.delete()
+        self.assertTrue(self.client.get(self.path).json()['avatar_url'])
+        with patch('accounts.avatar_events._send') as send, self.captureOnCommitCallbacks(execute=True):
+            reverse.delete()
+            send.assert_not_called()
+        self.assertEqual(send.call_count, 2)
+        for viewer, subject in ((self.viewer, self.owner), (self.owner, self.viewer)):
+            send.assert_any_call([viewer.pk], {'user_id': subject.pk, 'invalidate_avatar': True})
+        self.assertEqual(self.client.get(self.path).status_code, 404)
+        self.assertNotIn(b'secret.png', self.client.get('/contacts/search/?q=owner').content)
+
+    def test_missing_settings_do_not_publish_through_qr(self):
+        Contact.objects.create(user=self.viewer, contact=self.owner)
+        UserPrivacySettings.objects.filter(user=self.owner).delete()
+        self.assertFalse(self.client.get(self.path).json()['avatar_url'])
+        self.client.force_login(self.owner)
+        self.assertFalse(self.client.get('/api/qr-card/').json()['avatar'])
+        self.assertTrue(self.client.get(self.path).json()['avatar_url'])
+        self.assertFalse(UserPrivacySettings.objects.filter(user=self.owner).exists())
+
+    def test_session_bound_refresh(self):
+        Contact.objects.create(user=self.viewer, contact=self.owner)
+        proof = self.client.get('/api/profile/me/').json()['document']
+        headers = {'HTTP_X_AVATAR_REFRESH': proof}
+        self.assertTrue(self.client.get(self.path, **headers).json()['avatar_url'])
+        self.client.logout()
+        for actor in (self.viewer, self.owner):
+            self.client.force_login(actor)
+            response = self.client.get(self.path, **headers)
+            self.assertEqual(response.status_code, 403)
+            self.assertNotIn(b'secret.png', response.content)
+
+    def test_privacy_save_notifies_after_commit_only(self):
+        Contact.objects.create(user=self.viewer, contact=self.owner)
+        self.assertTrue(self.client.get(self.path).json()['avatar_url'])
+        self.client.force_login(self.owner)
+        with patch('accounts.avatar_events._send') as send, self.captureOnCommitCallbacks(execute=True):
+            with transaction.atomic():
+                Contact.objects.all().delete()
+                transaction.set_rollback(True)
+            response = self.client.post('/api/privacy/settings/', {'profile_photo_visibility': 'nobody'},
+                                        content_type='application/json')
+            self.assertEqual(response.status_code, 200)
+            send.assert_not_called()
+        send.assert_called_once_with({self.viewer.pk, self.owner.pk},
+                                     {'user_id': self.owner.pk, 'invalidate_avatar': True})
+        self.client.force_login(self.viewer)
+        response = self.client.get(self.path)
+        self.assertFalse(response.json()['avatar_url'])
+        self.assertIn('no-store', response['Cache-Control'])
+        self.assertNotIn(b'secret.png', self.client.get('/contacts/search/?q=owner').content)

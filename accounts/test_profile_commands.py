@@ -337,9 +337,11 @@ class ProfileWriteTests(TestCase):
         conv.status = Conversation.Status.DELETED
         conv.save(update_fields=['status'])
         self.assertEqual(self.client.get(path).status_code, 404)
-        with patch('accounts.views.get_channel_layer') as layer:
+        with patch('accounts.avatar_events._send') as send:
             _notify_avatar(self.alice.pk, 0)
-            layer.return_value.group_send.assert_not_called()
+            send.assert_called_once_with({self.alice.pk}, {
+                'user_id': self.alice.pk, 'avatar_revision': 0, 'invalidate_avatar': True,
+            })
 
     def test_expiring_document_does_not_strand_issued_command(self):
         import time

@@ -45,7 +45,7 @@ from .models import (
     KeyTrust,
     UserChatFolderSettings,
     UserGeneralSettings,
-    UserPrivacySettings, may_see_avatar,
+    UserPrivacySettings, authorized_avatar_url, is_avatar_peer, may_see_avatar,
     UserProfile,
     UserPublicKey,
     UserKeyVault,
@@ -488,6 +488,7 @@ def _sidebar_conversations_context(request):
 
 
 @login_required(login_url='login')
+@never_cache
 def contact_list_view(request):
     """Show the user's contacts and pending incoming friend requests."""
 
@@ -516,22 +517,12 @@ def contact_list_view(request):
 
 
 def _avatar_url(request, user):
-    if not may_see_avatar(request.user.pk, user):
-        return ""
-    try:
-        if user.profile and user.profile.avatar:
-            timestamp = int(user.profile.updated_at.timestamp())
-            return request.build_absolute_uri(f"{user.profile.avatar.url}?t={timestamp}")
-    except Exception:
-        try:
-            if user.profile and user.profile.avatar:
-                return request.build_absolute_uri(user.profile.avatar.url)
-        except Exception:
-            pass
-    return ''
+    url = authorized_avatar_url(request.user.pk, user)
+    return request.build_absolute_uri(url) if url else ''
 
 
 @login_required(login_url='login')
+@never_cache
 def search_users(request):
     """Search for users by username, nickname, or user ID (JSON endpoint)."""
     query = request.GET.get('q', '').strip()
@@ -870,43 +861,49 @@ def _decode_avatar(cropped_data):
 
 
 def _notify_avatar(user_id, version):
-    # The channel carries no historical URL. The receiver reauthorizes before display.
-    layer = get_channel_layer()
-    if not layer or not UserProfile.objects.filter(user_id=user_id, avatar_revision=version).exists():
-        return
-    peers = set(Contact.objects.filter(user_id=user_id).values_list('contact_id', flat=True))
-    peers.update(Contact.objects.filter(contact_id=user_id).values_list('user_id', flat=True))
-    active = ChatMember.objects.filter(status=ChatMember.Status.ACTIVE, conversation__status=Conversation.Status.ACTIVE)
-    conversations = active.filter(user_id=user_id).values('conversation_id')
-    peers.update(active.filter(conversation_id__in=conversations).values_list('user_id', flat=True))
-    for peer in peers - {user_id}:
-        async_to_sync(layer.group_send)(f'user_{peer}', {
-            'type': 'profile.updated', 'data': {
-                'user_id': user_id, 'avatar_revision': version, 'invalidate_avatar': True,
-            },
-        })
+    from .avatar_events import notify_subject
+
+    if UserProfile.objects.filter(user_id=user_id, avatar_revision=version).exists():
+        notify_subject(user_id, version)
+
+
+def _locked_refresh(request):
+    uid, digest, instance, profile_id, _, _ = writes.unpack(
+        request.headers['X-Avatar-Refresh'], writes.DOCUMENT_SALT)
+    if uid != request.user.pk or digest != writes.scope(request):
+        raise writes.Rejected('profile_session_changed', 403)
+    profile = writes.lock_actor(request)
+    if profile.pk != profile_id:
+        raise writes.Rejected('stale_profile')
+    return profile, instance
 
 
 @login_required(login_url='login')
 @require_GET
 @never_cache
 def peer_avatar_view(request, user_id):
-    viewer = request.user.pk
-    contact = Contact.objects.filter(
-        models.Q(user_id=user_id, contact_id=viewer) | models.Q(contact_id=user_id, user_id=viewer),
-    ).exists()
-    if not contact:
-        active = ChatMember.objects.filter(status=ChatMember.Status.ACTIVE, conversation__status=Conversation.Status.ACTIVE)
-        shared = active.filter(user_id=viewer).values('conversation_id')
-        if not active.filter(user_id=user_id, conversation_id__in=shared).exists():
-            raise Http404
+    if 'X-Avatar-Refresh' in request.headers:
+        try:
+            with transaction.atomic():
+                _locked_refresh(request)
+                return _peer_avatar(request.user.pk, user_id)
+        except (writes.Rejected, OperationalError) as exc:
+            return _command_error(exc)
+    return _peer_avatar(request.user.pk, user_id)
+
+
+def _peer_avatar(viewer, user_id):
+    if not is_avatar_peer(viewer, user_id):
+        raise Http404
     profile = get_object_or_404(UserProfile.objects.select_related('user'), user_id=user_id, user__is_active=True)
     user = profile.user
-    url = ''
-    if profile.avatar and may_see_avatar(viewer, user):
-        url = f'{profile.avatar.url}?t={profile.avatar_revision}'
-    return JsonResponse({'viewer_id': viewer, 'user_id': user_id, 'avatar_revision': profile.avatar_revision,
-                         'avatar_url': url, 'display_name': profile.nickname or user.get_full_name() or user.username})
+    visible = may_see_avatar(viewer, user)
+    return JsonResponse({
+        'viewer_id': viewer, 'user_id': user_id,
+        'avatar_revision': profile.avatar_revision if visible else 0,
+        'avatar_url': f'{profile.avatar.url}?t={profile.avatar_revision}' if visible and profile.avatar else '',
+        'display_name': profile.nickname or user.get_full_name() or user.username,
+    })
 
 
 @login_required(login_url='login')
@@ -1087,14 +1084,8 @@ def profile_me_api_view(request):
             # A legacy return is only a hint. Keep its read in the original
             # document and login, including logout followed by same-user login.
             try:
-                uid, digest, instance, profile_id, _, _ = writes.unpack(
-                    request.headers['X-Avatar-Refresh'], writes.DOCUMENT_SALT)
-                if uid != request.user.pk or digest != writes.scope(request):
-                    raise writes.Rejected('profile_session_changed', 403)
                 with transaction.atomic():
-                    profile = writes.lock_actor(request)
-                    if profile.pk != profile_id:
-                        raise writes.Rejected('stale_profile')
+                    profile, instance = _locked_refresh(request)
                     return JsonResponse({
                         'profile': _profile_payload(request, profile, profile.user),
                         'document': writes.document(request, profile, instance),
@@ -1117,6 +1108,7 @@ def profile_me_api_view(request):
 
 
 @login_required(login_url='login')
+@never_cache
 def group_list_view(request):
     """Show all groups the user is a member of."""
     memberships = ChatMember.objects.filter(
@@ -1133,6 +1125,7 @@ def group_list_view(request):
 
 
 @login_required(login_url='login')
+@never_cache
 def group_create_view(request):
     """Create a new group."""
     from chat.group_commands import document as group_document
@@ -1171,12 +1164,13 @@ def group_create_view(request):
 
 
 @login_required(login_url='login')
+@never_cache
 def group_detail_view(request, group_id):
     """Show group details and member list."""
     conversation = get_object_or_404(
         Conversation, id=group_id, type=Conversation.Type.GROUP,
     )
-    members = conversation.members.select_related('user')
+    members = conversation.members.filter(status=ChatMember.Status.ACTIVE).select_related('user')
     current = members.filter(user=request.user).first()
 
     if not current or current.status != ChatMember.Status.ACTIVE:
@@ -2101,6 +2095,7 @@ def notification_settings_update_view(request):
 
 @login_required
 @require_GET
+@never_cache
 def qr_card_view(request):
     """Return the current user's public card data for QR code sharing.
 
@@ -2110,22 +2105,16 @@ def qr_card_view(request):
     which honour 'contacts' too).  Unimplemented toggles are not consulted.
     """
     profile, _ = UserProfile.objects.get_or_create(user=request.user)
-    privacy, _ = UserPrivacySettings.objects.get_or_create(user=request.user)
-    avatar_url = ''
-    if profile.avatar and privacy.profile_photo_visibility == 'everyone':
-        try:
-            timestamp = int(profile.updated_at.timestamp())
-            avatar_url = request.build_absolute_uri(f"{profile.avatar.url}?t={timestamp}")
-        except Exception:
-            avatar_url = request.build_absolute_uri(profile.avatar.url)
+    privacy = UserPrivacySettings.objects.filter(user=request.user).first()
+    avatar_url = _avatar_url(request, request.user) if privacy and privacy.profile_photo_visibility == 'everyone' else ''
 
     return JsonResponse({
         'user_id': request.user.id,
         'username': request.user.username,
         'nickname': profile.nickname or request.user.username,
         'avatar': avatar_url,
-        'bio': profile.bio if privacy.bio_visibility == 'everyone' else '',
-        'phone_number': profile.phone_number if privacy.phone_number_visibility == 'everyone' else '',
+        'bio': profile.bio if privacy and privacy.bio_visibility == 'everyone' else '',
+        'phone_number': profile.phone_number if privacy and privacy.phone_number_visibility == 'everyone' else '',
     })
 
 

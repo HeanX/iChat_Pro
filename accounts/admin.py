@@ -66,6 +66,10 @@ class ContactAdmin(admin.ModelAdmin):
     list_display = ('user', 'contact', 'created_at')
     search_fields = ('user__username', 'contact__username')
 
+    def get_readonly_fields(self, request, obj=None):
+        # Changing principals in place would bypass withdrawal for the old pair.
+        return ('user', 'contact') if obj else ()
+
 
 @admin.register(UserPrivacySettings)
 class UserPrivacySettingsAdmin(admin.ModelAdmin):
@@ -79,6 +83,10 @@ class UserPrivacySettingsAdmin(admin.ModelAdmin):
         'passcode_lock_enabled',
     )
     search_fields = ('user__username',)
+
+    def get_readonly_fields(self, request, obj=None):
+        # Changing principals in place would bypass withdrawal for the old pair.
+        return ('user',) if obj else ()
 
 
 @admin.register(BlockedUser)

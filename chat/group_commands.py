@@ -219,4 +219,10 @@ def cleanup(key):
         row.staged_name = ''
         row.save(update_fields=['staged_name'])
     if row.expires_at < timezone.now() - timedelta(days=2):
-        row.delete()
+        # Burn the command ID. Dropping the primary key would allow a newer
+        # document to register a previously committed command as a fresh draft.
+        row.owner_id = row.group_id = None
+        row.session_digest = row.body_digest = ''
+        row.document_id = uuid.UUID(int=0)
+        row.state = 'retired'
+        row.save(update_fields=['owner', 'group_id', 'session_digest', 'body_digest', 'document_id', 'state'])

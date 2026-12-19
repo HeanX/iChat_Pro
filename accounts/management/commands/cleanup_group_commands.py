@@ -13,7 +13,7 @@ class Command(BaseCommand):
 
     def handle(self, **options):
         now = timezone.now()
-        ids = GroupCommand.objects.filter(
+        ids = GroupCommand.objects.exclude(state='retired').filter(
             Q(owner_id__isnull=True, state__in=ACTIVE) |
             Q(expires_at__lte=now, state__in=ACTIVE) |
             Q(expires_at__lt=now - timedelta(days=2)) |

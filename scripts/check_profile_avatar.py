@@ -293,6 +293,14 @@ def check_group_publication(page, image, mode):
             await Promise.all([submitCreateGroupForm(), submitCreateGroupForm()]);
             if (!groupSubmitUnknown || !document.querySelector('#group-create-name-input').disabled)
                 throw Error('unresolved draft unlocked');
+            const vault = window.iChatKeyVault, pending = groupSubmitSnapshot;
+            try {
+                window.iChatKeyVault = {switchAccount: async () => { throw Error('offline'); }};
+                switchGroupSession('/logout/');
+                await Promise.resolve();
+                if (!groupSubmitUnknown || groupSubmitSnapshot !== pending || groupSwitchPending)
+                    throw Error('lost command during failed switch');
+            } finally { window.iChatKeyVault = vault; }
             await submitCreateGroupForm();
             if (fetchConversations.latest === previous || calls.join() !== 'begin,submit,status,status' || groupSubmitUnknown ||
                 !activeChatId || lastSidebarView !== 'chat' || hasActiveGroupDraft())
@@ -360,6 +368,26 @@ def run(url, passwords, output, temp, check, **kwargs):
             assert cancel.get_attribute('href') is None
             cancel.click()
             assert page.url == url + '/groups/create/' and page.evaluate('groupPosts') == 1
+            # Simulate Django login cookie rotation after the server answered status.
+            page.evaluate('''() => {
+                const send = window.fetch;
+                window.fetch = async (...args) => {
+                    const reply = await send(...args);
+                    window.fetch = send;
+                    await new Promise(resolve => { window.releaseStatus = resolve; });
+                    return reply;
+                };
+            }''')
+            submit.click()
+            page.wait_for_function('!!window.releaseStatus')
+            cookie = next(item for item in page.context.cookies(url) if item['name'] == 'csrftoken')
+            try:
+                page.context.add_cookies([dict(cookie, value='x' * 32)])
+                page.evaluate('releaseStatus()')
+                page.wait_for_function("!document.querySelector('#standalone-create-group button[type=submit]').disabled")
+                assert page.url == url + '/groups/create/' and page.evaluate('groupPosts') == 1
+            finally:
+                page.context.add_cookies([cookie])
             with page.expect_response(lambda r: r.url == url + '/groups/create/' and
                                       r.request.method == 'POST') as checked:
                 submit.click()

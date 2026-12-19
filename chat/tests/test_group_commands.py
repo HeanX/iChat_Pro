@@ -113,6 +113,21 @@ class GroupCommands(TransactionTestCase):
         self.assertEqual(self.client.post(url, {**proof, 'name':'late'}).status_code, 409)
         self.empty()
 
+    def test_retired_id_cannot_be_reissued_by_fresh_page(self):
+        self.assertEqual(self.send().status_code, 201)
+        GroupCommand.objects.update(expires_at=timezone.now()-timedelta(days=3))
+        call_command('cleanup_group_commands')
+        receipt = GroupCommand.objects.get()
+        self.assertEqual(receipt.state, 'retired')
+        self.assertIsNone(receipt.owner_id)
+        self.assertIsNone(receipt.group_id)
+        self.assertFalse(receipt.session_digest or receipt.body_digest)
+        for proof in (self.headers['HTTP_X_GROUP_DOCUMENT'], self.client.get('/').context['group_document']):
+            headers = {**self.headers, 'HTTP_X_GROUP_DOCUMENT':proof}
+            self.assertEqual(self.client.post(CONTROL, {'action':'begin'}, **headers).status_code, 403)
+            self.assertEqual(self.send(headers=headers).status_code, 403)
+        self.assertEqual(Conversation.objects.count(), 1)
+
     def test_standalone_replay(self):
         payload = {'name':'once', '_group_document':standalone_document(self.client)}
         for _ in range(2):

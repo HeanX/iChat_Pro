@@ -6027,6 +6027,15 @@ function previewGroupAvatar(input) {
 
 // A document proof is issued at page render. Never refresh it from another login.
 let groupPageEpoch = 0;
+let groupSwitchPending = false;
+const groupLoginCookie = getCookie('csrftoken');
+
+function groupLoginCurrent() {
+  // Login rotates CSRF even if the replacement account has the same user ID.
+  // This is a late-response guard only. The server checks the actual session.
+  return !groupSwitchPending && !!groupLoginCookie && groupLoginCookie === getCookie('csrftoken') &&
+    isProfileOwnerCurrent();
+}
 let groupDraftReady = null;
 
 async function groupRequest(snapshot, action) {
@@ -6058,11 +6067,11 @@ function bindGroupDraft() {
 
 function groupSnapshotCurrent(snapshot) {
   return snapshot === groupSubmitSnapshot && groupDraftId === snapshot.draftId &&
-    snapshot.generation === groupDraftGeneration && isProfileOwnerCurrent();
+    snapshot.generation === groupDraftGeneration && groupLoginCurrent();
 }
 
 async function submitCreateGroupForm() {
-  if (groupSubmitInFlight || !isProfileOwnerCurrent() || lastSidebarView !== 'group-create-final') return;
+  if (groupSubmitInFlight || !groupLoginCurrent() || lastSidebarView !== 'group-create-final') return;
   const checking = groupSubmitUnknown;
   if (!checking) {
     const input = document.getElementById('group-avatar-file-input');
@@ -6155,7 +6164,8 @@ async function submitCreateGroupForm() {
   } catch {
     // Keep the same ID. The next click checks status; it never repeats a POST to create.
   } finally {
-    if (groupSnapshotCurrent(snapshot)) {
+    if (groupSubmitSnapshot === snapshot && groupDraftId === snapshot.draftId &&
+        isProfileOwnerCurrent() && groupLoginCookie === getCookie('csrftoken')) {
       groupSubmitInFlight = false;
       button.disabled = false;
       setGroupDraftEditingLocked(groupSubmitUnknown);
@@ -9300,30 +9310,34 @@ function renderAccountsSwitcher() {
   if (window.lucide) window.lucide.createIcons();
 }
 
+function switchGroupSession(url) {
+  if (groupSwitchPending) return;
+  groupPageEpoch++;
+  if (!window.iChatKeyVault?.switchAccount) {
+    window.location.href = url;
+    return;
+  }
+  groupSwitchPending = true;
+  window.iChatKeyVault.switchAccount(url).catch(error => {
+    groupSwitchPending = false;
+    window.showToast(error.message);
+  });
+}
+
 function switchToAccount(username) {
   var msg = currentLanguage === 'zh'
     ? '切换到账号 "' + username + '" ？当前会话将退出。'
     : 'Switch to "' + username + '"? You will be logged out of the current account.';
   if (!window.confirm(msg)) return;
-  resetGroupCreationFlow();
   // T11: logout then redirect to login to switch accounts
   const url = '/logout/?mode=switch&next=' + encodeURIComponent('/login/?next=/');
-  if (window.iChatKeyVault?.switchAccount) {
-    window.iChatKeyVault.switchAccount(url).catch(error => window.showToast(error.message));
-  } else {
-    window.location.href = url;
-  }
+  switchGroupSession(url);
 }
 
 function addNewAccount() {
-  resetGroupCreationFlow();
   // T11: logout first so login_view won't redirect authenticated users away
   const url = '/logout/?mode=switch&next=' + encodeURIComponent('/login/?next=' + encodeURIComponent('/?add_account=1'));
-  if (window.iChatKeyVault?.switchAccount) {
-    window.iChatKeyVault.switchAccount(url).catch(error => window.showToast(error.message));
-  } else {
-    window.location.href = url;
-  }
+  switchGroupSession(url);
 }
 
 // ============================================================================

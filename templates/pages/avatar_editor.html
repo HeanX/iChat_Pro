@@ -1,4 +1,8 @@
   <style>
+    html[data-avatar-frozen] body > :not(#avatar-restore) { display: none !important; }
+    #avatar-restore::backdrop { background: var(--color-bg, #222); }
+    #avatar-restore { margin: auto; padding: 20px; border-radius: 16px; border: 0; }
+    #avatar-restore button { margin: 12px 8px 0 0; }
     /* =====================================================================
        Avatar Editor — Modal Styles
        ===================================================================== */

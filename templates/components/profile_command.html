@@ -16,6 +16,7 @@
     }
     return {
       proof: () => proof,
+      restore: () => control('restore', '', null),
       async begin(operation) {
         if (ticket) {
           const prior = await control('status', operation);

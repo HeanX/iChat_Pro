@@ -80,6 +80,21 @@ class ProfileWriteTests(TestCase):
         self.client.force_login(self.bob)
         self.assertEqual(self.client.get(PROFILE, **headers).status_code, 403)
 
+    def test_restore_requires_live_session_current_base_and_no_pending_command(self):
+        def restore():
+            return self.client.post(CONTROL, {'action': 'restore', 'document': self.document})
+        self.assertTrue(restore().json()['restored'])
+        ticket = self.begin('avatar')
+        self.assertEqual(restore().status_code, 409)
+        self.state(ticket, 'cancel')
+        self.assertTrue(restore().json()['restored'])
+        second = self.begin('avatar')
+        self.assertEqual(self.send(second, {'cropped_data': picture()}, AVATAR).status_code, 200)
+        self.assertEqual(restore().status_code, 409)
+        self.client.logout()
+        self.client.force_login(self.alice)
+        self.assertEqual(restore().status_code, 403)
+
     def test_no_unbound_writes(self):
         for path, body in [(PROFILE, {'bio': 'bad'}), (STANDALONE, {'username': 'other'}),
                            (AVATAR, {'cropped_data': picture()})]:

@@ -292,12 +292,21 @@ def check_page(page, image, output, mode, with_avatar):
     page.keyboard.press('Escape')
     returned()
     open_crop()
+    page.route('**/api/profile/commands/', lambda r: r.fulfill(status=403, json={'error':'sample'})
+               if 'action=restore' in r.request.post_data else r.fallback())
     page.evaluate('''() => {
         window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted:true}));
         if (document.querySelector('#ae-image')) throw Error('restorable temporary image');
         window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}));
+        if (!document.querySelector('#avatar-restore:modal') ||
+            document.querySelector('#profile-edit-form').getClientRects().length)
+            throw Error('restored before authentication');
     }''')
-    page.wait_for_function("!profileSaving && location.pathname === '/'")
+    page.wait_for_selector('#avatar-restore button:visible')
+    assert not page.locator('#profile-edit-form').is_visible()
+    page.unroute('**/api/profile/commands/')
+    page.locator('#avatar-restore button').first.click()
+    page.wait_for_function("!profileSaving && !document.querySelector('#avatar-restore') && location.pathname === '/'")
     assert not page.locator('#ae-image').count()
     open_crop()
     page.route('**/api/profile/avatar/crop/', lambda r: r.fulfill(status=400, json={'error':'sample'}), times=1)

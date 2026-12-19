@@ -147,7 +147,7 @@ def control(request):
                 transaction.on_commit(lambda: cleanup(command.pk), robust=True)
             audit(command, action)
             return JsonResponse(describe(command))
-    if action not in ('begin', 'pending'):
+    if action not in ('begin', 'pending', 'restore'):
         raise Rejected('invalid_action', 400)
     uid, digest, instance, profile_id, profile_version, avatar_version = unpack(
         request.POST.get('document', ''), DOCUMENT_SALT)
@@ -165,6 +165,12 @@ def control(request):
             return JsonResponse({'pending': bool(active and active.state in ACTIVE)})
         if active and active.state in ACTIVE:
             raise Rejected('profile_command_pending')
+        if action == 'restore':
+            # Reopen a suspended page only if its exact session and snapshot
+            # are still current. This check never creates or rebinds a ticket.
+            if (profile_version, avatar_version) != (profile.profile_revision, profile.avatar_revision):
+                raise Rejected('stale_profile')
+            return JsonResponse({'restored': True})
         operation = request.POST.get('operation')
         if operation not in OPERATIONS:
             raise Rejected('invalid_operation', 400)

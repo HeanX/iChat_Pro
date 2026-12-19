@@ -4600,6 +4600,7 @@ function handleMobileNavigation() {
 }
 
 function handleMobileBack() {
+  if (document.documentElement?.hasAttribute?.('data-avatar-frozen')) return 'handled';
   // 1. E2EE Key Vault dialog guard: defer strictly to key-vault-ui.js close button visibility
   //    (never bypass locked/mandatory views via raw dialog.close(), and allow closing unlocked manage modal).
   const vault = document.getElementById('key-vault-dialog');
@@ -5955,8 +5956,8 @@ window.addEventListener('pagehide', () => {
   groupAvatarReader = null;
   if (reader) reader.abort();
 });
-window.addEventListener('pageshow', event => {
-  if (!event.persisted || !isProfileOwnerCurrent()) return;
+window.addEventListener('ichat:profile-restored', () => {
+  if (!isProfileOwnerCurrent()) return;
   const input = document.getElementById('group-avatar-file-input');
   if (input?.files.length && !selectedGroupAvatarBase64 && !groupAvatarReader) previewGroupAvatar(input);
   if (!input?.files.length && selectedGroupAvatarBase64) {

@@ -77,7 +77,7 @@
     if (edit.done) return release(edit);
     // Closing during begin must also retire the late ticket. Never cancel a
     // later edit through the shared profile command holder.
-    edit.ready.then(async ticket => {
+    edit.settled = edit.ready.then(async ticket => {
       unresolved = ticket;
       if (edit.read) {
         await edit.read;
@@ -144,7 +144,7 @@
   window.openAvatarEditor = async input => {
     const file = input.files?.[0];
     input.value = '';
-    if (!file || active || profileSaving || leaving || vaultOpen() || !isProfileOwnerCurrent()) return;
+    if (!file || gate || active || profileSaving || leaving || vaultOpen() || !isProfileOwnerCurrent()) return;
     if (unresolved) {
       profileSaving = true;
       try {
@@ -224,11 +224,59 @@
   window.addEventListener('focus', () => {
     if (active && !owned(active)) finish(active, '登录状态已变化，请重新登录');
   });
-  window.addEventListener('pagehide', () => {
-    if (active) finish(active, '', true, true);
+  let gate, suspended, epoch = 0;
+  function freeze() {
+    if (gate) return;
+    document.documentElement.setAttribute('data-avatar-frozen', '');
+    gate = document.createElement('dialog');
+    gate.id = 'avatar-restore';
+    gate.innerHTML = '<p role="status">正在核对登录状态</p><button hidden>重试</button><button hidden>重新加载</button>';
+    gate.addEventListener('cancel', event => event.preventDefault());
+    const [retry, reload] = gate.querySelectorAll('button');
+    retry.onclick = restore;
+    reload.onclick = () => location.reload();
+    document.body.append(gate);
+    gate.showModal();
+  }
+
+  async function restore() {
+    const attempt = ++epoch;
+    const [retry, reload] = gate.querySelectorAll('button');
+    retry.hidden = reload.hidden = true;
+    try {
+      await suspended;
+      if (attempt !== epoch) return;
+      if (profileSaving || leaving || !isProfileOwnerCurrent()) throw Error();
+      await window.recoverAvatarReceipt();
+      const result = await profileCommands.restore();
+      if (attempt !== epoch) return;
+      if (!result.restored || leaving || !isProfileOwnerCurrent() ||
+          !document.cookie.split(';').some(s => s.trim() === login)) throw Error();
+      document.documentElement.removeAttribute('data-avatar-frozen');
+      gate.close();
+      gate.remove();
+      gate = null;
+      window.dispatchEvent(new Event('ichat:profile-restored'));
+    } catch {
+      if (attempt !== epoch) return;
+      gate.querySelector('p').textContent = '登录状态或资料待确认。重新加载会丢失未保存的输入。';
+      retry.hidden = reload.hidden = false;
+      retry.focus();
+    }
+  }
+
+  window.addEventListener('pagehide', event => {
+    epoch++;
+    if (event.persisted) freeze();
+    const edit = active;
+    if (edit) finish(edit, '', true, true);
+    suspended = edit?.settled;
   });
   window.addEventListener('pageshow', event => {
-    if (event.persisted && history.state?.avatarEdit) history.replaceState(returnState, '', returnUrl);
+    if (!event.persisted) return;
+    freeze();
+    if (history.state?.avatarEdit) history.replaceState(returnState, '', returnUrl);
+    restore();
   });
   window.addEventListener('ichat:session-leaving', () => {
     leaving = true;

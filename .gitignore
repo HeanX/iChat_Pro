@@ -62,6 +62,8 @@ mobile/android/local.properties
 # Local review outputs
 /.review-existing-tests.txt
 /.tmp-test/
+/demo_screenshots/
+/docs/testing/frontend-baseline-v2.1-20261218/
 
 # Private handoff and original course reports containing student IDs
 /deploy/mail-system-handoff.md

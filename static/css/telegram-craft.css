@@ -1555,18 +1555,18 @@
 }
 
 
-/* ── Authentic 2026 Floating Telegram Web K (tweb) Default Wallpaper & Compose FAB ── */
-/* Layer 1: crisp repeating SVG doodle pattern (120px tile); Layers 2-5: smooth 4-corner warm olive-sage gradient (100% no-repeat) */
+/* ── Authentic 2026 Floating Telegram Web K (morethanwords/tweb) Default Wallpaper ── */
+/* Exact tweb 4-corner gradient (#dbddbb, #6ba587, #d5d88d, #88b884) + repeating botanical SVG pattern */
 html:not([data-theme="dark"])[data-wallpaper="default"] .chat-layout,
 html:not([data-theme="dark"])[data-wallpaper="green"] .chat-layout,
 html:not([data-theme="dark"]):not([data-wallpaper]) .chat-layout {
-  background-color: #8eb98d !important;
+  background-color: #88b884 !important;
   background-image:
     url('../images/chat-bg-green-light.svg?v=20260614'),
-    radial-gradient(ellipse 65% 65% at 8% 12%, rgba(217, 221, 152, 0.92) 0%, transparent 72%),
-    radial-gradient(ellipse 68% 64% at 92% 16%, rgba(206, 216, 154, 0.85) 0%, transparent 70%),
-    radial-gradient(ellipse 70% 65% at 18% 88%, rgba(114, 173, 137, 0.88) 0%, transparent 74%),
-    radial-gradient(ellipse 68% 64% at 88% 88%, rgba(192, 211, 148, 0.86) 0%, transparent 72%) !important;
+    radial-gradient(ellipse 72% 72% at 6% 8%, #dbddbb 0%, transparent 72%),
+    radial-gradient(ellipse 70% 68% at 94% 12%, #6ba587 0%, transparent 72%),
+    radial-gradient(ellipse 72% 70% at 10% 92%, #d5d88d 0%, transparent 72%),
+    radial-gradient(ellipse 72% 72% at 92% 90%, #88b884 0%, transparent 74%) !important;
   background-size: 120px 120px, 100% 100%, 100% 100%, 100% 100%, 100% 100% !important;
   background-repeat: repeat, no-repeat, no-repeat, no-repeat, no-repeat !important;
 }

@@ -1,3 +1,6 @@
+/* Auto-built from static/css/src/*.css — edit files in static/css/src/ and run `npm run build:chat-css` */
+
+/* >>> src/01-base-timeline.css */
 /* ==========================================================================
    iChat Pro CSS - chat.css
    ========================================================================== */
@@ -4138,6 +4141,7 @@ input:checked + .slider:before {
   transition: color 0.15s ease, fill 0.15s ease;
 }
 
+/* >>> src/02-overlays-menus.css */
 /* ==========================================================================
    Premium Glassmorphism & Custom Dropdown Styles (Telegram style)
    ========================================================================== */
@@ -5449,6 +5453,7 @@ input:checked + .slider:before {
   color: #9aa7b8 !important;
 }
 
+/* >>> src/03-settings-groups.css */
 /* ==========================================================================
    P2 T09: Contacts FAB (Floating Action Button)
    ========================================================================== */
@@ -6750,6 +6755,7 @@ input:checked + .slider:before {
    File Transfer — upload progress, file bubbles, download button
    ═══════════════════════════════════════════════════════════════════════════ */
 
+/* >>> src/04-file-transfer.css */
 /* ── Upload progress bar ─────────────────────────────────────────────── */
 
 .file-upload-progress-layer {
@@ -7380,6 +7386,7 @@ input:checked + .slider:before {
   border: 1px solid var(--color-border);
 }
 
+/* >>> src/05-layout-webk.css */
 /* ==========================================================================
    Landscape & Desktop 3-Column Multi-Resolution Architecture (>= 768px)
    Strictly scoped to >= 768px so portrait mobile (<= 767px) stays isolated.
@@ -8494,6 +8501,7 @@ input:checked + .slider:before {
   color: #ff3b30;
 }
 
+/* >>> src/06-portrait-ios.css */
 /* ==========================================================================
    Portrait Mobile (< 768px) — Material 3 + Liquid Glass System
    Strictly isolated to <= 767px; preserves existing monochrome light/dark
@@ -10697,6 +10705,7 @@ input:checked + .slider:before {
   }
 }
 
+/* >>> src/07-touch-fallbacks.css */
 /* ── Touch / No-Hover Interaction Fallbacks ───────────────────────────── */
 @media (hover: none), (pointer: coarse) {
   .profile-edit-avatar-icon,

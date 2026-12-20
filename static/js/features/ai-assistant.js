@@ -1030,6 +1030,12 @@ function renderMarkdownText(text) {
   return renderMessageMarkdown(text);
 }
 
+window.renderAiMessages = function () {
+  if (typeof activeSpecialChatId !== "undefined" && activeSpecialChatId && typeof getAiHistory === "function") {
+    renderAiHistory(getAiHistory(activeSpecialChatId));
+  }
+};
+
 function renderAiHistory(history) {
   const container = document.getElementById("ai-history-container");
   if (!container) return;

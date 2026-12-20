@@ -120,22 +120,20 @@
       const wallpaper = settings.wallpaper || 'default';
       document.documentElement.setAttribute('data-wallpaper', wallpaper);
       
-      let color = WALLPAPER_COLORS[wallpaper] || '';
       const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-      
-      if (isDark && color) {
-        const darkWallpapers = {
-          '#deecf9': '#0f1218', // Default
-          '#d7ebff': '#1c2536', // Blue
-          '#d4e6c9': '#1b2a1c', // Green
-          '#fce7f3': '#2d1c25', // Pink
-          '#ebdcf9': '#231c2d', // Purple
-          '#ffedd5': '#2d221c', // Orange
-          '#e0f7fa': '#1c2d2f', // Cyan
-          '#fef9c3': '#2a281c'  // Yellow
-        };
-        color = darkWallpapers[color] || color;
-      }
+      const DARK_WALLPAPER_COLORS = {
+        default: '#0f0f0f',
+        blue: '#16263a',
+        green: '#1b2a1c',
+        pink: '#2d1c25',
+        purple: '#231c2d',
+        orange: '#2d221c',
+        cyan: '#1c2d2f',
+        yellow: '#2a281c'
+      };
+      let color = isDark
+        ? (DARK_WALLPAPER_COLORS[wallpaper] || '#0f0f0f')
+        : (WALLPAPER_COLORS[wallpaper] || '');
 
       const layout = document.querySelector('.chat-layout');
       if (layout) layout.style.backgroundColor = color;

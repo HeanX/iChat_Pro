@@ -1655,15 +1655,17 @@ input[type="range"] {
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.42) !important;
 }
 
-/* ── 14. ALL Workspace Modals & Dialogs (Official tweb _popup.scss) ───────── */
+/* ── 14. ALL Workspace Modals & Dialogs (Official tweb _popup.scss: crisp dim, zero blur) */
 .modal-backdrop {
-  background: rgba(0, 0, 0, 0.34) !important;
-  backdrop-filter: blur(2px) !important;
-  -webkit-backdrop-filter: blur(2px) !important;
+  background: rgba(0, 0, 0, 0.30) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 [data-theme="dark"] .modal-backdrop {
-  background: rgba(0, 0, 0, 0.56) !important;
+  background: rgba(0, 0, 0, 0.50) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 .workspace-modal-card,
@@ -1788,4 +1790,595 @@ dialog.report-dialog textarea:focus {
 [data-theme="dark"] #ai-model-save-settings:hover,
 [data-theme="dark"] .profile-edit-save-btn:hover {
   background: #766ac8 !important;
+}
+
+/* ============================================================================
+ * 15. 1:1 Authentic 2026 Telegram Web K Fidelity Layer
+ * Eliminates every remaining non-TG visual cue so Desktop (>= 768px) matches
+ * morethanwords/tweb pixel-for-pixel while preserving Mobile iOS (< 768px).
+ * ============================================================================ */
+
+/* 15A. Sunlit Luminous Pistachio-Sage Wallpaper + Crisp Olive-Sage Doodles */
+/* Desktop paints on .chat-layout (+ ::before) while #chat-window-container stays transparent! */
+html:not([data-theme="dark"])[data-wallpaper="default"] .chat-layout,
+html:not([data-theme="dark"])[data-wallpaper="green"] .chat-layout,
+html:not([data-theme="dark"]):not([data-wallpaper]) .chat-layout {
+  background-color: #b7cf9c !important;
+  background-image:
+    radial-gradient(ellipse 78% 78% at 6% 8%, #e4e7c0 0%, transparent 72%),
+    radial-gradient(ellipse 74% 72% at 94% 10%, #74b08d 0%, transparent 72%),
+    radial-gradient(ellipse 76% 74% at 10% 92%, #dce090 0%, transparent 72%),
+    radial-gradient(ellipse 78% 78% at 92% 90%, #8ec087 0%, transparent 74%) !important;
+  background-size: 100% 100% !important;
+  background-repeat: no-repeat !important;
+}
+
+html:not([data-theme="dark"])[data-wallpaper="default"] .chat-layout::before,
+html:not([data-theme="dark"])[data-wallpaper="green"] .chat-layout::before,
+html:not([data-theme="dark"]):not([data-wallpaper]) .chat-layout::before {
+  background: #427646 !important;
+  opacity: 0.30 !important;
+  mix-blend-mode: multiply !important;
+  -webkit-mask-size: 460px auto !important;
+  mask-size: 460px auto !important;
+}
+
+@media (max-width: 767px) {
+  html:not([data-theme="dark"])[data-wallpaper="default"] #chat-window-container,
+  html:not([data-theme="dark"])[data-wallpaper="green"] #chat-window-container,
+  html:not([data-theme="dark"]):not([data-wallpaper]) #chat-window-container {
+    background-color: #b7cf9c !important;
+    background-image:
+      radial-gradient(ellipse 78% 78% at 6% 8%, #e4e7c0 0%, transparent 72%),
+      radial-gradient(ellipse 74% 72% at 94% 10%, #74b08d 0%, transparent 72%),
+      radial-gradient(ellipse 76% 74% at 10% 92%, #dce090 0%, transparent 72%),
+      radial-gradient(ellipse 78% 78% at 92% 90%, #8ec087 0%, transparent 74%) !important;
+    background-size: 100% 100% !important;
+    background-repeat: no-repeat !important;
+  }
+
+  html:not([data-theme="dark"])[data-wallpaper="default"] #chat-window-container::before,
+  html:not([data-theme="dark"])[data-wallpaper="green"] #chat-window-container::before,
+  html:not([data-theme="dark"]):not([data-wallpaper]) #chat-window-container::before {
+    background: #427646 !important;
+    opacity: 0.30 !important;
+    mix-blend-mode: multiply !important;
+    -webkit-mask-size: 360px auto !important;
+    mask-size: 360px auto !important;
+  }
+}
+
+/* 15B. Authentic Telegram Luminous Olive-Sage Date & System Capsules (.system-capsule) */
+html:not([data-theme="dark"])[data-wallpaper="default"] .system-capsule,
+html:not([data-theme="dark"])[data-wallpaper="green"] .system-capsule,
+html:not([data-theme="dark"]):not([data-wallpaper]) .system-capsule,
+html:not([data-theme="dark"])[data-wallpaper="default"] .system-message,
+html:not([data-theme="dark"])[data-wallpaper="green"] .system-message,
+html:not([data-theme="dark"]):not([data-wallpaper]) .system-message,
+html:not([data-theme="dark"])[data-wallpaper="default"] .date-divider-pill,
+html:not([data-theme="dark"])[data-wallpaper="green"] .date-divider-pill,
+html:not([data-theme="dark"]):not([data-wallpaper]) .date-divider-pill {
+  background: rgba(78, 122, 64, 0.44) !important;
+  color: #ffffff !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  padding: 4px 12px !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  box-shadow: none !important;
+  backdrop-filter: blur(4px) !important;
+  -webkit-backdrop-filter: blur(4px) !important;
+}
+
+html[data-theme="dark"] .system-capsule,
+html[data-theme="dark"] .system-message,
+html[data-theme="dark"] .date-divider-pill {
+  background: rgba(0, 0, 0, 0.42) !important;
+  color: rgba(255, 255, 255, 0.92) !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  padding: 4px 12px !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+}
+
+/* 15C. Remove Non-Telegram SaaS Clutter (Connected Badge, Loud Mint E2EE Pill, Heavy Locks) */
+@media (min-width: 768px) {
+  .connection-badge.connected {
+    opacity: 0 !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+  }
+}
+
+.chat-header-e2ee-pill {
+  background: transparent !important;
+  border: 0 !important;
+  padding: 0 2px !important;
+  border-radius: 6px !important;
+  color: #5ca853 !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+  gap: 3px !important;
+}
+
+.chat-header-e2ee-pill:hover {
+  background: rgba(92, 168, 83, 0.10) !important;
+}
+
+[data-theme="dark"] .chat-header-e2ee-pill {
+  background: transparent !important;
+  color: #61d36b !important;
+}
+
+[data-theme="dark"] .chat-header-e2ee-pill:hover {
+  background: rgba(97, 211, 107, 0.14) !important;
+}
+
+.telegram-chat-item:not(.active) .telegram-chat-title svg,
+.telegram-chat-item:not(.active) .telegram-chat-title .lucide {
+  width: 13px !important;
+  height: 13px !important;
+  color: #8e959c !important;
+  opacity: 0.72 !important;
+}
+
+.telegram-chat-item .user-role-badge.badge-agent {
+  font-size: 10.5px !important;
+  font-weight: 600 !important;
+  padding: 1px 6px !important;
+  border-radius: 6px !important;
+  border: 0 !important;
+  background: rgba(51, 144, 236, 0.12) !important;
+  color: #3390ec !important;
+}
+
+[data-theme="dark"] .telegram-chat-item:not(.active) .user-role-badge.badge-agent {
+  background: rgba(135, 116, 225, 0.20) !important;
+  color: #b5a7f6 !important;
+}
+
+/* 15D. Desktop (>= 768px) True Floating Scroll-Under Topbar & Composer + Exact TG Proportions */
+@media (min-width: 768px) {
+  .chat-layout {
+    --chat-column-max: 700px;
+    --chat-header-max: 700px;
+  }
+
+  #active-chat-window,
+  #ai-chat-window {
+    position: relative !important;
+    overflow: hidden !important;
+  }
+
+  /* Float topbar over the full-height scrollable timeline (exact _chatTopbar.scss) */
+  #active-chat-window > #chat-header-normal,
+  #ai-chat-window > #ai-header-normal {
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    z-index: 22 !important;
+    pointer-events: none !important;
+    background: transparent !important;
+    padding: 16px 16px 0 !important;
+  }
+
+  #active-chat-window > #chat-header-normal .chat-header-bubble,
+  #ai-chat-window > #ai-header-normal .chat-header-bubble {
+    pointer-events: auto !important;
+    border-radius: 28px !important;
+    height: 56px !important;
+    min-height: 56px !important;
+    padding: 6px 10px 6px 10px !important;
+    box-shadow: 0 1px 5px -1px rgba(0, 0, 0, 0.21) !important;
+  }
+
+  [data-theme="dark"] #active-chat-window > #chat-header-normal .chat-header-bubble,
+  [data-theme="dark"] #ai-chat-window > #ai-header-normal .chat-header-bubble {
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.48) !important;
+  }
+
+  /* Float composer pill over the full-height scrollable timeline (exact _chat.scss) */
+  #active-chat-window > footer.chat-footer,
+  #ai-chat-window > footer.chat-footer {
+    position: absolute !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    z-index: 22 !important;
+    pointer-events: none !important;
+    background: transparent !important;
+    padding: 0 16px 16px !important;
+  }
+
+  #active-chat-window > footer.chat-footer > *,
+  #ai-chat-window > footer.chat-footer > * {
+    pointer-events: auto !important;
+  }
+
+  .chat-input-capsule,
+  .telegram-composer {
+    border-radius: 27px !important;
+    min-height: 52px !important;
+    padding: 6px 6px 6px 10px !important;
+    box-shadow: 0 1px 8px 1px rgba(0, 0, 0, 0.12) !important;
+  }
+
+  .chat-input-capsule textarea::placeholder {
+    color: #a2acb4 !important;
+  }
+
+  [data-theme="dark"] .chat-input-capsule textarea::placeholder {
+    color: #7d858c !important;
+  }
+
+  /* Full-height timeline with top/bottom scroll cushion + subtle TG edge fade mask */
+  #message-history-container,
+  #ai-message-history-container {
+    height: 100% !important;
+    padding-top: 84px !important;
+    padding-bottom: 92px !important;
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      rgba(0, 0, 0, 0.12) 0px,
+      rgba(0, 0, 0, 0.65) 56px,
+      #000000 84px,
+      #000000 calc(100% - 84px),
+      rgba(0, 0, 0, 0.65) calc(100% - 56px),
+      rgba(0, 0, 0, 0.12) 100%
+    );
+    mask-image: linear-gradient(
+      to bottom,
+      rgba(0, 0, 0, 0.12) 0px,
+      rgba(0, 0, 0, 0.65) 56px,
+      #000000 84px,
+      #000000 calc(100% - 84px),
+      rgba(0, 0, 0, 0.65) calc(100% - 56px),
+      rgba(0, 0, 0, 0.12) 100%
+    );
+  }
+
+  /* Sleek 340px default Telegram Web K sidebar width on 1280px–1599px */
+  #sidebar-chat-list .telegram-chat-item {
+    border-radius: 14px !important;
+    padding: 7px 10px !important;
+    min-height: 68px !important;
+  }
+
+  #sidebar-chat-list .telegram-chat-avatar {
+    width: 52px !important;
+    height: 52px !important;
+    min-width: 52px !important;
+  }
+
+  /* 15E. Exact 2026 Telegram Web K Settings & Right Panel Layout (matches user reference)
+   * Seamless #f4f4f5 (#181818 dark) canvas + borderless 56px header + hero on canvas
+   * + 20px-rounded floating white (#212121 dark) inset cards + 30px colorful circular badges
+   * + ZERO iOS right chevrons + ZERO row dividers + muted gray right values. */
+  .settings-template-chevron,
+  .privacy-chevron,
+  .general-chevron,
+  .stickers-chevron,
+  #sidebar-container [data-lucide="chevron-right"]:not(#menu-more-btn [data-lucide="chevron-right"]) {
+    display: none !important;
+  }
+
+  /* Seamless #f4f4f5 / #181818 outer canvas & borderless header across all Settings subviews */
+  #sidebar-container .settings-home-header,
+  #sidebar-container .settings-view-header,
+  #sidebar-container .settings-template-header,
+  #sidebar-container .mobile-contacts-header,
+  #sidebar-container .mobile-groups-header,
+  #sidebar-container #sidebar-view-accounts-switcher > div:first-child,
+  #right-panel .chat-details-header {
+    background: #f4f4f5 !important;
+    border-bottom: 0 !important;
+    box-shadow: none !important;
+  }
+
+  [data-theme="dark"] #sidebar-container .settings-home-header,
+  [data-theme="dark"] #sidebar-container .settings-view-header,
+  [data-theme="dark"] #sidebar-container .settings-template-header,
+  [data-theme="dark"] #sidebar-container .mobile-contacts-header,
+  [data-theme="dark"] #sidebar-container .mobile-groups-header,
+  [data-theme="dark"] #sidebar-container #sidebar-view-accounts-switcher > div:first-child,
+  [data-theme="dark"] #right-panel .chat-details-header {
+    background: #181818 !important;
+    border-bottom: 0 !important;
+  }
+
+  #sidebar-container .telegram-general,
+  #sidebar-container .notification-settings-view,
+  #sidebar-container .telegram-data-storage,
+  #sidebar-container .telegram-privacy,
+  #sidebar-container .telegram-folders,
+  #sidebar-container .stickers-settings-view,
+  #sidebar-container .lang-settings-view,
+  #sidebar-container .sessions-settings-view,
+  #sidebar-container .profile-edit-view,
+  #sidebar-container .contacts-sidebar-shell,
+  #sidebar-container .settings-template-body {
+    background: #f4f4f5 !important;
+    padding: 0 0 20px !important;
+    gap: 0 !important;
+  }
+
+  [data-theme="dark"] #sidebar-container .telegram-general,
+  [data-theme="dark"] #sidebar-container .notification-settings-view,
+  [data-theme="dark"] #sidebar-container .telegram-data-storage,
+  [data-theme="dark"] #sidebar-container .telegram-privacy,
+  [data-theme="dark"] #sidebar-container .telegram-folders,
+  [data-theme="dark"] #sidebar-container .stickers-settings-view,
+  [data-theme="dark"] #sidebar-container .lang-settings-view,
+  [data-theme="dark"] #sidebar-container .sessions-settings-view,
+  [data-theme="dark"] #sidebar-container .profile-edit-view,
+  [data-theme="dark"] #sidebar-container .contacts-sidebar-shell,
+  [data-theme="dark"] #sidebar-container .settings-template-body {
+    background: #181818 !important;
+  }
+
+  /* Profile Hero sits directly on #f4f4f5 / #181818 canvas (just like 2026 Web K!) */
+  #sidebar-container .settings-template-profile,
+  #sidebar-container .profile-edit-hero,
+  #right-panel .chat-details-hero {
+    background: transparent !important;
+    box-shadow: none !important;
+    border: 0 !important;
+    padding: 8px 16px 18px !important;
+    margin: 0 !important;
+  }
+
+  #sidebar-container .settings-template-avatar-wrap {
+    width: 104px !important;
+    height: 104px !important;
+    margin-bottom: 12px !important;
+  }
+
+  #sidebar-container .settings-template-name {
+    font-size: 20px !important;
+    font-weight: 600 !important;
+    color: #000000 !important;
+  }
+
+  [data-theme="dark"] #sidebar-container .settings-template-name {
+    color: #ffffff !important;
+  }
+
+  #sidebar-container .settings-template-status,
+  #sidebar-container .settings-template-status.is-online {
+    font-size: 13.5px !important;
+    color: #707579 !important;
+    margin-top: 2px !important;
+  }
+
+  [data-theme="dark"] #sidebar-container .settings-template-status,
+  [data-theme="dark"] #sidebar-container .settings-template-status.is-online {
+    color: #aaaaaa !important;
+  }
+
+  /* 20px-rounded pure white (#212121 dark) floating inset section cards */
+  #sidebar-container .settings-template-card,
+  #sidebar-container .general-card,
+  #sidebar-container .notification-card,
+  #sidebar-container .privacy-card,
+  #sidebar-container .storage-card,
+  #sidebar-container .folders-card,
+  #sidebar-container .sessions-card,
+  #sidebar-container .stickers-card,
+  #sidebar-container .lang-card,
+  #sidebar-container .crypto-card,
+  #sidebar-container .contacts-card,
+  #sidebar-container .profile-edit-card,
+  #sidebar-container .birthday-settings-card,
+  #sidebar-container .sidebar-search-results-card,
+  #right-panel .chat-details-card,
+  #right-panel .chat-details-actions,
+  #right-panel .chat-details-tabs {
+    background: #ffffff !important;
+    border-radius: 20px !important;
+    margin: 0 12px 12px !important;
+    padding: 6px !important;
+    border: 0 !important;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) !important;
+  }
+
+  [data-theme="dark"] #sidebar-container .settings-template-card,
+  [data-theme="dark"] #sidebar-container .general-card,
+  [data-theme="dark"] #sidebar-container .notification-card,
+  [data-theme="dark"] #sidebar-container .privacy-card,
+  [data-theme="dark"] #sidebar-container .storage-card,
+  [data-theme="dark"] #sidebar-container .folders-card,
+  [data-theme="dark"] #sidebar-container .sessions-card,
+  [data-theme="dark"] #sidebar-container .stickers-card,
+  [data-theme="dark"] #sidebar-container .lang-card,
+  [data-theme="dark"] #sidebar-container .crypto-card,
+  [data-theme="dark"] #sidebar-container .contacts-card,
+  [data-theme="dark"] #sidebar-container .profile-edit-card,
+  [data-theme="dark"] #sidebar-container .birthday-settings-card,
+  [data-theme="dark"] #sidebar-container .sidebar-search-results-card,
+  [data-theme="dark"] #right-panel .chat-details-card,
+  [data-theme="dark"] #right-panel .chat-details-actions,
+  [data-theme="dark"] #right-panel .chat-details-tabs {
+    background: #212121 !important;
+    border: 1px solid rgba(255, 255, 255, 0.05) !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28) !important;
+  }
+
+  /* Keep generous internal horizontal padding for form/slider/key cards */
+  #sidebar-container .general-card,
+  #sidebar-container .sessions-card,
+  #sidebar-container .notification-card,
+  #sidebar-container .crypto-card,
+  #sidebar-container .profile-edit-card,
+  #sidebar-container .contacts-add-card,
+  #right-panel .chat-details-encryption {
+    padding: 14px 16px !important;
+  }
+
+  #sidebar-container .contacts-section-header {
+    padding: 8px 18px 6px !important;
+    color: #3390ec !important;
+    font-weight: 600 !important;
+    font-size: 14px !important;
+  }
+
+  [data-theme="dark"] #sidebar-container .contacts-section-header {
+    color: #8774e1 !important;
+  }
+
+  /* 2026 Telegram Web K Settings Rows: 12px hover pill, NO hairlines, muted gray values */
+  #sidebar-container .settings-template-row {
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 8px 10px !important;
+    min-height: 46px !important;
+    gap: 14px !important;
+    border-radius: 12px !important;
+    border: 0 !important;
+  }
+
+  #sidebar-container .settings-template-row::after,
+  #sidebar-container .settings-template-row::before {
+    display: none !important;
+  }
+
+  #sidebar-container .settings-template-row:not(.is-static):hover {
+    background: #f4f4f5 !important;
+  }
+
+  [data-theme="dark"] #sidebar-container .settings-template-row:not(.is-static):hover {
+    background: rgba(255, 255, 255, 0.06) !important;
+  }
+
+  #sidebar-container .settings-template-row-title {
+    font-size: 15px !important;
+    font-weight: 400 !important;
+    color: #000000 !important;
+  }
+
+  [data-theme="dark"] #sidebar-container .settings-template-row-title {
+    color: #ffffff !important;
+  }
+
+  #sidebar-container .settings-template-row-subtitle,
+  #sidebar-container .settings-template-row-value {
+    font-size: 13.5px !important;
+    font-weight: 400 !important;
+    color: #707579 !important;
+  }
+
+  [data-theme="dark"] #sidebar-container .settings-template-row-subtitle,
+  [data-theme="dark"] #sidebar-container .settings-template-row-value {
+    color: #aaaaaa !important;
+  }
+
+  /* Signature 2026 Telegram Web K 30x30 Colorful Circular Icon Badges in Settings Home */
+  #sidebar-view-settings-home .settings-template-row-icon {
+    width: 30px !important;
+    height: 30px !important;
+    min-width: 30px !important;
+    border-radius: 50% !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    color: #ffffff !important;
+    background: linear-gradient(180deg, #9ea8b3 0%, #7c8792 100%) !important;
+  }
+
+  #sidebar-view-settings-home .settings-template-row-icon svg {
+    width: 16px !important;
+    height: 16px !important;
+    stroke: #ffffff !important;
+    stroke-width: 2.1 !important;
+  }
+
+  /* 1. Phone (Green) */
+  #sidebar-view-settings-home .settings-template-account .settings-template-row-icon {
+    background: linear-gradient(180deg, #5fd86b 0%, #3ec14e 100%) !important;
+  }
+
+  /* 2. Notifications (Red) */
+  #sidebar-view-settings-home .settings-template-menu .settings-template-row:nth-child(1) .settings-template-row-icon {
+    background: linear-gradient(180deg, #ff6b6b 0%, #ee4546 100%) !important;
+  }
+
+  /* 3. Data and Storage (Green) */
+  #sidebar-view-settings-home .settings-template-menu .settings-template-row:nth-child(2) .settings-template-row-icon {
+    background: linear-gradient(180deg, #5fd86b 0%, #3ec14e 100%) !important;
+  }
+
+  /* 4. Privacy and Security (Slate Gray) */
+  #sidebar-view-settings-home .settings-template-menu .settings-template-row:nth-child(3) .settings-template-row-icon {
+    background: linear-gradient(180deg, #9ea8b3 0%, #7c8792 100%) !important;
+  }
+
+  /* 5. General Settings (Slate Gray) */
+  #sidebar-view-settings-home .settings-template-menu .settings-template-row:nth-child(4) .settings-template-row-icon {
+    background: linear-gradient(180deg, #9ea8b3 0%, #7c8792 100%) !important;
+  }
+
+  /* 6. Chat Folders (Telegram Blue) */
+  #sidebar-view-settings-home .settings-template-menu .settings-template-row:nth-child(5) .settings-template-row-icon {
+    background: linear-gradient(180deg, #4fa4f7 0%, #2b83db 100%) !important;
+  }
+
+  /* 7. Stickers and Emoji (Hot Pink) */
+  #sidebar-view-settings-home .settings-template-menu .settings-template-row:nth-child(6) .settings-template-row-icon {
+    background: linear-gradient(180deg, #ff6292 0%, #e53a6c 100%) !important;
+  }
+
+  /* 8. Speakers and Camera (Green) */
+  #sidebar-view-settings-home .settings-template-menu .settings-template-row:nth-child(7) .settings-template-row-icon {
+    background: linear-gradient(180deg, #5fd86b 0%, #3ec14e 100%) !important;
+  }
+
+  /* 9. Devices (Sky Blue) */
+  #sidebar-view-settings-home .settings-template-menu .settings-template-row:nth-child(8) .settings-template-row-icon {
+    background: linear-gradient(180deg, #4fa4f7 0%, #2b83db 100%) !important;
+  }
+
+  /* 10. Language (Purple) */
+  #sidebar-view-settings-home .settings-template-menu .settings-template-row:nth-child(9) .settings-template-row-icon {
+    background: linear-gradient(180deg, #a085f5 0%, #7658d8 100%) !important;
+  }
+
+  /* 11. Keyboard Shortcuts (Amber / Orange) */
+  #sidebar-view-settings-home .settings-template-menu .settings-template-row:nth-child(10) .settings-template-row-icon {
+    background: linear-gradient(180deg, #ffb443 0%, #eb8c15 100%) !important;
+  }
+
+  #right-panel-main-view {
+    padding: 0 0 20px !important;
+    gap: 0 !important;
+    background: #f4f4f5 !important;
+  }
+
+  [data-theme="dark"] #right-panel-main-view {
+    background: #181818 !important;
+  }
+
+  #right-panel .chat-details-info-row {
+    border-radius: 12px !important;
+    margin: 0 !important;
+    padding: 8px 10px !important;
+    border: 0 !important;
+  }
+
+  #right-panel .chat-details-info-row:hover {
+    background: #f4f4f5 !important;
+  }
+
+  [data-theme="dark"] #right-panel .chat-details-info-row:hover {
+    background: rgba(255, 255, 255, 0.06) !important;
+  }
+}
+
+@media (min-width: 1280px) and (max-width: 1599px) {
+  .sidebar,
+  #sidebar-container {
+    width: clamp(300px, var(--sidebar-user-width, 340px), 420px) !important;
+    min-width: clamp(300px, var(--sidebar-user-width, 340px), 420px) !important;
+    max-width: clamp(300px, var(--sidebar-user-width, 340px), 420px) !important;
+  }
 }

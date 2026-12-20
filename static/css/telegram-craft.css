@@ -1115,3 +1115,427 @@
   font-weight: 600 !important;
   white-space: nowrap !important;
 }
+
+
+/* ── Telegram Web K Folder Filter Tabs, Menu Night Toggle, Shared Browser & Saved Notes ── */
+.sidebar-folder-tabs {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+.sidebar-folder-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+[data-theme="dark"] .sidebar-folder-tabs {
+  border-bottom-color: rgba(255, 255, 255, 0.07);
+}
+
+.sidebar-folder-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #707579;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.sidebar-folder-tab:hover {
+  background: rgba(15, 23, 42, 0.05);
+  color: var(--color-text-main, #0f172a);
+}
+
+.sidebar-folder-tab.is-active {
+  background: rgba(51, 144, 236, 0.13);
+  color: #3390ec;
+  font-weight: 600;
+}
+
+[data-theme="dark"] .sidebar-folder-tab {
+  color: #94a3b8;
+}
+
+[data-theme="dark"] .sidebar-folder-tab:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #f1f5f9;
+}
+
+[data-theme="dark"] .sidebar-folder-tab.is-active {
+  background: rgba(51, 144, 236, 0.22);
+  color: #60a5fa;
+}
+
+.sidebar-folder-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #3390ec;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.sidebar-folder-empty {
+  padding: 36px 16px;
+  text-align: center;
+  font-size: 13.5px;
+  color: #707579;
+}
+
+/* Main Menu Night Mode inline pill switch */
+.main-menu-toggle-track {
+  position: relative;
+  display: inline-block;
+  width: 34px;
+  height: 19px;
+  border-radius: 999px;
+  background: #cbd5e1;
+  transition: background-color 0.18s ease;
+  flex-shrink: 0;
+}
+
+.main-menu-toggle-track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.22);
+  transition: transform 0.18s ease;
+}
+
+.main-menu-toggle-track.is-on {
+  background: #3390ec;
+}
+
+.main-menu-toggle-track.is-on::after {
+  transform: translateX(15px);
+}
+
+/* Right Details Panel Shared Media / Files / Links Browser */
+.shared-browser-card {
+  padding: 0 !important;
+  overflow: hidden;
+}
+
+.shared-browser-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 10px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+[data-theme="dark"] .shared-browser-tabs {
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+.shared-browser-tab {
+  border: 0;
+  background: transparent;
+  color: #707579;
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 5px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.shared-browser-tab.is-active {
+  background: rgba(51, 144, 236, 0.14);
+  color: #3390ec;
+  font-weight: 600;
+}
+
+.shared-browser-close {
+  margin-left: auto;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #707579;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.shared-browser-close:hover {
+  background: rgba(15, 23, 42, 0.06);
+}
+
+.shared-empty {
+  padding: 20px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: #707579;
+}
+
+.shared-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+
+.shared-item-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 14px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  text-decoration: none;
+  color: inherit;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.shared-item-row:hover {
+  background: rgba(51, 144, 236, 0.07);
+}
+
+.shared-item-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: rgba(51, 144, 236, 0.12);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  flex-shrink: 0;
+}
+
+.shared-item-copy {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.shared-item-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text-main, #0f172a);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shared-item-meta {
+  font-size: 11.5px;
+  color: #707579;
+}
+
+/* Saved Messages / Personal Notes Modal */
+.saved-notes-card {
+  width: 100%;
+  max-width: 440px;
+  background: var(--color-sidebar-bg, #ffffff);
+  color: var(--color-text-main, #0f172a);
+  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.08));
+}
+
+[data-theme="dark"] .saved-notes-card {
+  background: #1c2530;
+  color: #f1f5f9;
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.saved-notes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+}
+
+[data-theme="dark"] .saved-notes-head {
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+.saved-notes-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: rgba(51, 144, 236, 0.14);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+}
+
+.saved-notes-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.saved-notes-sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #707579;
+}
+
+.saved-notes-close {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #707579;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.saved-notes-close:hover {
+  background: rgba(15, 23, 42, 0.06);
+}
+
+.saved-notes-list {
+  max-height: 320px;
+  min-height: 140px;
+  overflow-y: auto;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.saved-notes-empty {
+  padding: 32px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: #707579;
+  line-height: 1.5;
+}
+
+.saved-note-item {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--color-bg-secondary, #f2f3f5);
+}
+
+[data-theme="dark"] .saved-note-item {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.saved-note-body {
+  font-size: 14px;
+  line-height: 1.45;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+.saved-note-foot {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: #707579;
+}
+
+.saved-note-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.saved-note-actions button {
+  border: 0;
+  background: transparent;
+  color: #3390ec;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+}
+
+.saved-note-actions button.danger {
+  color: #ef4444;
+}
+
+.saved-notes-form {
+  display: flex;
+  gap: 8px;
+  padding: 10px 14px 14px;
+  border-top: 1px solid rgba(15, 23, 42, 0.07);
+}
+
+[data-theme="dark"] .saved-notes-form {
+  border-top-color: rgba(255, 255, 255, 0.08);
+}
+
+.saved-notes-form input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: var(--color-bg-secondary, #f2f3f5);
+  color: inherit;
+  font-size: 14px;
+  outline: none;
+}
+
+[data-theme="dark"] .saved-notes-form input {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: #141c24;
+}
+
+.saved-notes-form button {
+  height: 38px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: #3390ec;
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Dark Mode contrast polish across unified Settings, Stickers, Language, and Folders */
+[data-theme="dark"] .stickers-row,
+[data-theme="dark"] .lang-toggle-row,
+[data-theme="dark"] .lang-radio-row,
+[data-theme="dark"] .telegram-folders .folder-item,
+[data-theme="dark"] .telegram-folders .folder-option,
+[data-theme="dark"] .settings-template-row {
+  color: #f1f5f9 !important;
+}
+
+[data-theme="dark"] .stickers-pack-icon {
+  background: rgba(255, 255, 255, 0.07) !important;
+}
+
+[data-theme="dark"] .stickers-divider,
+[data-theme="dark"] .lang-inner-divider {
+  background: rgba(255, 255, 255, 0.07) !important;
+}

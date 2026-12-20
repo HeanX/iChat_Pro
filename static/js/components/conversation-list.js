@@ -4,16 +4,88 @@
 // 2. Render Sidebar Chat List
 // ============================================================================
 
+var activeChatFolderFilter = 'all';
+
+function getSavedCustomChatFolders() {
+  try {
+    const raw = JSON.parse(localStorage.getItem('ichat_folders') || '{}');
+    return Array.isArray(raw.folders) ? raw.folders : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function setActiveChatFolder(folderId) {
+  activeChatFolderFilter = folderId || 'all';
+  renderChatList();
+}
+if (typeof window !== 'undefined') {
+  window.setActiveChatFolder = setActiveChatFolder;
+}
+
+function renderSidebarFolderTabs() {
+  const bar = document.getElementById('sidebar-folder-tabs');
+  if (!bar) return;
+  const unreadCount = (conversations || []).reduce(function(acc, c) {
+    return acc + (c && Number(c.unread) > 0 ? 1 : 0);
+  }, 0);
+  const tabs = [
+    { id: 'all', label: _t4('All', '全部', '全部', 'すべて') },
+    { id: 'private', label: _t4('Private', '私聊', '私聊', '個人') },
+    { id: 'groups', label: _t4('Groups', '群组', '群組', 'グループ') },
+    { id: 'unread', label: _t4('Unread', '未读', '未讀', '未読'), badge: unreadCount }
+  ];
+  getSavedCustomChatFolders().forEach(function(folder) {
+    if (folder && folder.name) {
+      tabs.push({ id: 'custom:' + String(folder.id), label: String(folder.name) });
+    }
+  });
+  bar.innerHTML = tabs.map(function(tab) {
+    const active = activeChatFolderFilter === tab.id ? ' is-active' : '';
+    const badgeHtml = tab.badge > 0
+      ? '<span class="sidebar-folder-badge">' + (tab.badge > 99 ? '99+' : tab.badge) + '</span>'
+      : '';
+    return '<button type="button" role="tab" aria-selected="' + (active ? 'true' : 'false')
+      + '" class="sidebar-folder-tab' + active + '" data-folder-id="' + escapeHtml(tab.id)
+      + '" data-ichat-onclick="setActiveChatFolder(\'' + escapeHtml(tab.id).replace(/'/g, "\\'") + '\')">'
+      + '<span>' + escapeHtml(tab.label) + '</span>' + badgeHtml + '</button>';
+  }).join('');
+}
+
+function matchesActiveChatFolder(conv) {
+  if (!conv) return false;
+  if (activeChatFolderFilter === 'all') return true;
+  if (activeChatFolderFilter === 'private') return conv.type !== 'group';
+  if (activeChatFolderFilter === 'groups') return conv.type === 'group';
+  if (activeChatFolderFilter === 'unread') return Number(conv.unread) > 0;
+  return true;
+}
+
 function renderChatList() {
   const chatListContainer = document.getElementById("sidebar-chat-list");
   if (!chatListContainer) return;
+  renderSidebarFolderTabs();
   chatListContainer.innerHTML = "";
-  getAiAssistantSessions().forEach(function(session) {
-    appendChatItemToSidebar(getAiConversationListItem(session.id));
-  });
+  let renderedCount = 0;
+  if (activeChatFolderFilter === 'all') {
+    getAiAssistantSessions().forEach(function(session) {
+      appendChatItemToSidebar(getAiConversationListItem(session.id));
+      renderedCount += 1;
+    });
+  }
   conversations.forEach(conv => {
+    if (!matchesActiveChatFolder(conv)) return;
     appendChatItemToSidebar(conv);
+    renderedCount += 1;
   });
+  if (renderedCount === 0 && activeChatFolderFilter !== 'all') {
+    const empty = document.createElement('div');
+    empty.className = 'sidebar-folder-empty';
+    empty.textContent = activeChatFolderFilter === 'unread'
+      ? _t4('No unread chats', '暂无未读会话', '暫無未讀會話', '未読チャットはありません')
+      : _t4('No chats in this folder', '当前分组暂无会话', '目前分組暫無會話', 'このフォルダにチャットはありません');
+    chatListContainer.appendChild(empty);
+  }
   renderGroupsSidebar();
   if (typeof syncMobileDockUnread === 'function') syncMobileDockUnread();
 }

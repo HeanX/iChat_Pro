@@ -393,6 +393,7 @@
         created_at: new Date().toISOString()
       });
       saveFolderSettings({ folders: settings.folders });
+      if (typeof window.renderChatList === 'function') window.renderChatList();
       toast('文件夹已创建');
     }
 
@@ -401,6 +402,7 @@
       saveFolderSettings({
         folders: settings.folders.filter(function(folder) { return String(folder.id) !== String(folderId); })
       });
+      if (typeof window.renderChatList === 'function') window.renderChatList();
       toast('文件夹已删除');
     }
 

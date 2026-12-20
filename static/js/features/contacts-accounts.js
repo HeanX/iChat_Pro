@@ -250,17 +250,17 @@ function switchSearchTab(tab) {
   if (scopeBar) {
     scopeBar.style.display = (tab === 'chats') ? '' : 'none';
   }
-  // Show placeholder for non-chats tabs
-  if (tab !== 'chats') {
-    showSearchPlaceholder(tab);
+  const scopeSelect = document.getElementById('search-scope-select');
+  if (scopeSelect) {
+    if (tab === 'private') scopeSelect.value = 'private_chats';
+    else if (tab === 'groups') scopeSelect.value = 'group_chats';
+    else scopeSelect.value = 'all';
+  }
+  const input = document.getElementById('search-sidebar-input');
+  if (input && input.value.trim()) {
+    performSearch();
   } else {
-    // Re-run search if input has text
-    const input = document.getElementById('search-sidebar-input');
-    if (input && input.value.trim()) {
-      performSearch();
-    } else {
-      showSearchEmpty();
-    }
+    showSearchEmpty();
   }
 }
 
@@ -296,11 +296,6 @@ function performSearch() {
     return;
   }
 
-  if (currentSearchTab !== 'chats') {
-    showSearchPlaceholder(currentSearchTab);
-    return;
-  }
-
   // Show loading
   var emptyState = document.getElementById('search-empty-state');
   var resultsCard = document.getElementById('search-results-card');
@@ -313,6 +308,9 @@ function performSearch() {
 
   var scope = document.getElementById('search-scope-select');
   var scopeValue = scope ? scope.value : 'all';
+  if (currentSearchTab === 'private') scopeValue = 'private_chats';
+  else if (currentSearchTab === 'groups') scopeValue = 'group_chats';
+  else if (currentSearchTab === 'contacts') scopeValue = 'all';
 
   var url = '/api/search/?q=' + encodeURIComponent(query) + '&scope=' + encodeURIComponent(scopeValue);
 
@@ -325,6 +323,15 @@ function performSearch() {
       var currentInput = document.getElementById('search-sidebar-input');
       var currentQuery = currentInput ? currentInput.value.trim() : '';
       if (currentQuery !== sentQuery) return; // stale response, discard
+      if (data && data.results) {
+        if (currentSearchTab === 'contacts') {
+          data = Object.assign({}, data, { results: { contacts: data.results.contacts || [], groups: [], messages: [] } });
+        } else if (currentSearchTab === 'groups') {
+          data = Object.assign({}, data, { results: { contacts: [], groups: data.results.groups || [], messages: data.results.messages || [] } });
+        } else if (currentSearchTab === 'private') {
+          data = Object.assign({}, data, { results: { contacts: data.results.contacts || [], groups: [], messages: data.results.messages || [] } });
+        }
+      }
       renderSearchResults(data, currentQuery);
     })
     .catch(function(err) {

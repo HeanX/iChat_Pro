@@ -38,7 +38,7 @@
             </button>
 
             <!-- Saved Messages -->
-            <button data-ichat-onclick="showToast(currentLanguage === 'zh' ? '暂无收藏消息' : 'No saved messages'); toggleMainMenu(event);" class="main-menu-item-custom">
+            <button data-ichat-onclick="openSavedMessagesNotes(event); toggleMainMenu(event);" class="main-menu-item-custom">
               <i data-lucide="bookmark"></i>
               <span data-i18n="menu_saved_messages">Saved Messages</span>
             </button>
@@ -52,10 +52,21 @@
               <i data-lucide="users-round"></i>
               <span data-i18n="groups">Groups</span>
             </a>
+            <!-- New Group (Telegram Web K top-level action) -->
+            <button id="menu-new-group-btn" data-ichat-onclick="toggleMainMenu(event);" class="main-menu-item-custom">
+              <i data-lucide="user-plus"></i>
+              <span data-i18n="menu_new_group">New Group</span>
+            </button>
             <!-- AI Assistant -->
             <button data-ichat-onclick="openAiAssistant(); toggleMainMenu(event);" class="main-menu-item-custom">
-              <i data-lucide="sparkles" class="text-brand-light dark:text-brand-dark animate-pulse"></i>
+              <i data-lucide="sparkles" class="text-brand-light dark:text-brand-dark"></i>
               <span data-i18n="menu_ai_assistant">AI Assistant</span>
+            </button>
+            <!-- Night Mode quick switch (Telegram Web K signature control) -->
+            <button type="button" id="main-menu-night-mode-btn" data-ichat-onclick="toggleNightModeQuick(event)" class="main-menu-item-custom">
+              <i data-lucide="moon"></i>
+              <span data-i18n="dark_mode">夜间模式</span>
+              <span id="main-menu-night-switch" class="main-menu-toggle-track ml-auto" aria-hidden="true"></span>
             </button>
             <!-- Settings -->
             <button id="menu-settings-btn" data-ichat-onclick="navigateSidebar('settings-home'); toggleMainMenu(event);" class="main-menu-item-custom">
@@ -76,11 +87,6 @@
               
               <!-- Submenu overlay -->
               <div id="main-menu-more-submenu" class="main-menu-more-submenu hidden absolute left-full top-0 ml-1.5 w-[190px] bg-bgSidebar border border-borderColor/60 rounded-[18px] shadow-xl z-50 py-1.5 animate-fadeIn">
-                <!-- New Group -->
-                <button id="menu-new-group-btn" data-ichat-onclick="toggleMainMenu(event);" class="menu-item-custom">
-                  <i data-lucide="users"></i>
-                  <span data-i18n="menu_new_group">New Group</span>
-                </button>
                 <!-- About iChat Pro -->
                 <button data-ichat-onclick="showAboutInfo(event)" class="menu-item-custom">
                   <i data-lucide="info"></i>
@@ -137,6 +143,9 @@
       </div>
     </div>
     
+    <!-- Telegram Web K Folder Filter Tabs -->
+    <div id="sidebar-folder-tabs" class="sidebar-folder-tabs flex items-center gap-1 px-3 pb-2 flex-shrink-0 overflow-x-auto" role="tablist" aria-label="Chat folders"></div>
+
     {% include 'components/key_sync_notice.html' %}
     <!-- Scrollable Conversations List -->
     <div class="flex-1 overflow-y-auto custom-scrollbar divide-y divide-borderColor/30" id="sidebar-chat-list">
@@ -340,13 +349,13 @@
     <button type="button" id="history-global-btn" class="flex items-center gap-2 px-5 py-3 text-primary">
       <i data-lucide="history" class="w-5 h-5"></i>搜索全部聊天记录
     </button>
-    <!-- Floating Segmented Pill Tabs: Chats | Channels | Apps | Posts -->
+    <!-- Floating Segmented Pill Tabs: All | Private | Groups | Contacts -->
     <div class="sidebar-search-tabs-wrap flex-shrink-0">
       <div class="sidebar-search-tabs search-type-tabs flex items-center overflow-x-auto">
-        <button class="search-type-tab active" data-tab="chats" data-ichat-onclick="switchSearchTab('chats')">Chats</button>
-        <button class="search-type-tab" data-tab="channels" data-ichat-onclick="switchSearchTab('channels')">Channels</button>
-        <button class="search-type-tab" data-tab="apps" data-ichat-onclick="switchSearchTab('apps')">Apps</button>
-        <button class="search-type-tab" data-tab="posts" data-ichat-onclick="switchSearchTab('posts')">Posts</button>
+        <button class="search-type-tab active" data-tab="chats" data-ichat-onclick="switchSearchTab('chats')">全部</button>
+        <button class="search-type-tab" data-tab="private" data-ichat-onclick="switchSearchTab('private')">私聊</button>
+        <button class="search-type-tab" data-tab="groups" data-ichat-onclick="switchSearchTab('groups')">群组</button>
+        <button class="search-type-tab" data-tab="contacts" data-ichat-onclick="switchSearchTab('contacts')">联系人</button>
       </div>
     </div>
 
@@ -357,10 +366,9 @@
           <span id="search-results-header-label" class="sidebar-search-card-title">聊天</span>
           <div class="sidebar-search-scope-select-wrap">
             <select id="search-scope-select" data-ichat-onchange="onSearchScopeChange()">
-              <option value="all">All Chats</option>
-              <option value="private_chats">Private Chats</option>
-              <option value="group_chats">Group Chats</option>
-              <option value="channels">Channels</option>
+              <option value="all">全部聊天</option>
+              <option value="private_chats">私聊</option>
+              <option value="group_chats">群组</option>
             </select>
           </div>
         </div>

@@ -72,12 +72,13 @@
 
   function callNamedFunction(statement, event, target) {
     let text = statement.trim();
+    if (text === 'return false') return false;
     let shouldPreventDefault = false;
     if (text.startsWith('return ')) {
       shouldPreventDefault = true;
       text = text.slice(7).trim();
+      if (text === 'false') return false;
     }
-    if (text === 'return false') return false;
     if (text === 'event.stopPropagation()') {
       event.stopPropagation();
       return true;

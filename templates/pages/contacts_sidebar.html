@@ -121,7 +121,7 @@
             </div>
             <div class="contacts-row-copy">
               <p class="contacts-row-name">{{ peer.username }}</p>
-              <p class="contacts-row-sub"><span data-i18n="contact_since">Contact since</span> {{ entry.created_at|date:"M d, Y" }}</p>
+              <p class="contacts-row-sub"><span data-i18n="contact_since">Contact since</span> {{ entry.created_at|date:"Y-m-d" }}</p>
             </div>
           </div>
             {% endwith %}
@@ -133,7 +133,7 @@
             </div>
             <div class="contacts-row-copy">
               <p class="contacts-row-name">{{ peer.username }}</p>
-              <p class="contacts-row-sub"><span data-i18n="contact_since">Contact since</span> {{ entry.created_at|date:"M d, Y" }}</p>
+              <p class="contacts-row-sub"><span data-i18n="contact_since">Contact since</span> {{ entry.created_at|date:"Y-m-d" }}</p>
             </div>
           </div>
             {% endwith %}

@@ -194,20 +194,26 @@
   background: rgba(52, 211, 153, 0.16);
 }
 
-/* ── #18 Bottom-Aligned Composer Controls (Exact 22px Optical Centerline) ─── */
+/* ── #18 Bottom-Aligned Concentric Composer Controls (0px Vertical Delta) ─── */
 .chat-input-capsule,
 .telegram-composer {
   align-items: flex-end !important;
-  padding: 5px 6px !important;
+  padding: 5px 5px 5px 8px !important;
+  border-radius: 26px !important;
+  gap: 4px !important;
 }
 
 .telegram-composer-field {
-  min-height: 44px !important;
+  min-height: 40px !important;
   align-items: flex-end !important;
-  padding: 4px 6px 4px 12px !important;
+  padding: 2px 4px 2px 8px !important;
 }
 
 .chat-input-capsule textarea {
+  min-height: 24px !important;
+  line-height: 24px !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
   margin-top: 6px !important;
   margin-bottom: 6px !important;
 }
@@ -219,21 +225,81 @@
 }
 
 .telegram-composer-action {
-  margin-bottom: 4px !important;
+  width: 36px !important;
+  height: 36px !important;
+  min-width: 36px !important;
+  margin-bottom: 2px !important;
 }
 
 .telegram-composer-emoji {
+  width: 36px !important;
+  height: 36px !important;
+  min-width: 36px !important;
   margin-bottom: 0 !important;
 }
 
+/* Concentric 40px circle inside 50px inner pill (5px top, 5px right, 5px bottom) */
 .telegram-composer-send {
+  width: 40px !important;
+  height: 40px !important;
+  min-width: 40px !important;
   margin-bottom: 0 !important;
 }
 
-@media (min-width: 768px) {
-  /* Desktop composer send button is 38px tall inside a 44px inner row -> +3px matches exact 22px centerline */
-  .telegram-composer-send {
-    margin-bottom: 3px !important;
+.telegram-composer-send svg,
+.telegram-composer-send i {
+  width: 19px !important;
+  height: 19px !important;
+  padding: 0 !important;
+  transform: translate(-0.5px, 0.5px);
+}
+
+/* Align AI composer leading sparkles icon with the exact same 20px centerline */
+#ai-input-wrapper .chat-input-capsule > div:first-child {
+  width: 36px;
+  height: 36px;
+  padding: 0 !important;
+  margin-bottom: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (max-width: 767px) {
+  .chat-input-capsule.telegram-composer {
+    min-height: 46px !important;
+    padding: 4px 4px 4px 6px !important;
+    border-radius: 23px !important;
+  }
+
+  .chat-input-capsule .telegram-composer-field {
+    min-height: 38px !important;
+    padding: 0 4px 0 8px !important;
+  }
+
+  .chat-input-capsule #chat-input-textarea,
+  .chat-input-capsule #ai-input-textarea {
+    min-height: 24px !important;
+    line-height: 24px !important;
+    padding: 0 2px !important;
+    margin-top: 7px !important;
+    margin-bottom: 7px !important;
+  }
+
+  .chat-input-capsule .telegram-composer-action,
+  .chat-input-capsule .telegram-composer-emoji,
+  .chat-input-capsule .telegram-composer-send {
+    width: 38px !important;
+    height: 38px !important;
+    min-width: 38px !important;
+    min-height: 38px !important;
+    margin-bottom: 0 !important;
+  }
+
+  #ai-input-wrapper .chat-input-capsule > div:first-child {
+    width: 38px;
+    height: 38px;
+    margin-bottom: 0;
   }
 }
 
@@ -628,9 +694,11 @@
 .notification-settings-view,
 .sessions-settings-view,
 .general-settings-view,
-.language-settings-view {
+.language-settings-view,
+.settings-template-body {
   padding: 10px 12px 24px !important;
   background: var(--color-bg-secondary, #f2f3f5) !important;
+  min-height: 100%;
 }
 
 [data-theme="dark"] .telegram-data-storage,
@@ -638,8 +706,34 @@
 [data-theme="dark"] .notification-settings-view,
 [data-theme="dark"] .sessions-settings-view,
 [data-theme="dark"] .general-settings-view,
-[data-theme="dark"] .language-settings-view {
+[data-theme="dark"] .language-settings-view,
+[data-theme="dark"] .settings-template-body {
   background: #141c24 !important;
+}
+
+/* Settings home hero sits cleanly above inset white cards */
+.settings-template-profile {
+  padding: 18px 8px 20px !important;
+}
+
+/* Telegram iOS / Web K 54px inset hairline dividers between settings menu rows */
+.settings-template-card .settings-template-row + .settings-template-row {
+  position: relative;
+}
+
+.settings-template-card .settings-template-row + .settings-template-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 54px;
+  right: 16px;
+  height: 1px;
+  background: rgba(15, 23, 42, 0.06);
+  pointer-events: none;
+}
+
+[data-theme="dark"] .settings-template-card .settings-template-row + .settings-template-row::before {
+  background: rgba(255, 255, 255, 0.07);
 }
 
 .telegram-data-storage .storage-card,

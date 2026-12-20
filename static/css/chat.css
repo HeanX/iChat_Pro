@@ -4157,6 +4157,27 @@ input:checked + .slider:before {
   animation: menuFadeIn 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
 }
 
+/* Raise chat/AI header stacking context above footer while More menu is open (#05) */
+#chat-header-normal:has(#chat-header-more-dropdown:not(.hidden)),
+#ai-header-normal:has(#ai-header-more-dropdown:not(.hidden)) {
+  z-index: 40;
+}
+
+/* Constrain header More dropdowns to viewport height on short landscape screens (#04) */
+#chat-header-more-dropdown,
+#ai-header-more-dropdown {
+  max-height: calc(100dvh - 76px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Position emoji picker above dynamic multiline composer on all viewports (#07) */
+#emoji-picker {
+  bottom: calc(var(--chat-composer-height, 72px) + 8px);
+  max-height: calc(100dvh - var(--chat-composer-height, 72px) - 80px);
+  overflow-y: auto;
+}
+
 /* Glassmorphism containers with backdrop-filter */
 #chat-header-more-dropdown,
 #ai-header-more-dropdown,
@@ -4242,6 +4263,11 @@ input:checked + .slider:before {
   cursor: pointer;
   transition: background-color 0.15s ease;
   text-align: left;
+}
+
+.menu-item-custom.hidden,
+.main-menu-item-custom.hidden {
+  display: none !important;
 }
 
 .menu-item-custom:hover {
@@ -10657,7 +10683,12 @@ input:checked + .slider:before {
   }
 
   #emoji-picker {
-    bottom: calc(68px + env(safe-area-inset-bottom, 0px)) !important;
+    bottom: max(
+      calc(68px + env(safe-area-inset-bottom, 0px)),
+      calc(var(--chat-composer-height, 0px) + 8px)
+    ) !important;
+    max-height: calc(100dvh - var(--chat-composer-height, 72px) - 88px);
+    overflow-y: auto;
     right: 10px !important;
     left: auto !important;
     z-index: 30;

@@ -4,7 +4,7 @@
 {% block title %}Workspace - iChat Pro{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261218-t19-sidebar1-r1d1-g1-f1-c1">
+<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261220-t19-refactor1">
 <link rel="stylesheet" href="{% static 'css/e2ee-details.css' %}?v=20261214-e2ee1">
 {% endblock %}
 
@@ -364,8 +364,8 @@
 <script src="{% static 'js/e2ee-details.js' %}?v=20261214-e2ee1"></script>
 <script src="{% static 'js/liquid-glass.js' %}?v=20261208-portrait-lg10"></script>
 <script nonce="{{ request.csp_nonce }}">const groupDocument = '{{ group_document|escapejs }}';</script>
-<script src="{% static 'js/chat.js' %}?v=20261220-ai1"></script>
-<script src="{% static 'js/features/ai-assistant.js' %}?v=20261220-ai1"></script>
+<script src="{% static 'js/chat.js' %}?v=20261220-t19-refactor1"></script>
+<script src="{% static 'js/features/ai-assistant.js' %}?v=20261220-t19-refactor1"></script>
 <script nonce="{{ request.csp_nonce }}">
   function exportLocalKeyBackup() {
     try {

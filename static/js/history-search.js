@@ -989,7 +989,11 @@
     overlay.addEventListener('click', function (event) {
       if (event.target === overlay) close();
     });
+    var hsImeComposing = false;
+    refs.input.addEventListener('compositionstart', function () { hsImeComposing = true; });
+    refs.input.addEventListener('compositionend', function () { hsImeComposing = false; });
     refs.input.addEventListener('keydown', function (event) {
+      if (hsImeComposing || event.isComposing || event.keyCode === 229) return;
       if (event.key === 'Enter') {
         event.preventDefault();
         runFromUi();

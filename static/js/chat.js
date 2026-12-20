@@ -2788,6 +2788,8 @@ async function handlePrivateMessageReceived(data, meta) {
     // T33 review: a resumed sync walk can deliver older messages after
     // newer realtime ones - insert by timeline position instead of
     // appending, and move the rendered node to the right spot.
+    const shouldFollowBottom = newMsg.isSelf
+      || (typeof isTimelineFollowingBottom === 'function' ? isTimelineFollowingBottom() : true);
     const insertIdx = ChatConnection.timelineInsertIndex(messages, newMsg);
     messages.splice(insertIdx, 0, newMsg);
     appendMessageElement(newMsg);
@@ -2797,7 +2799,7 @@ async function handlePrivateMessageReceived(data, meta) {
       ChatConnection.repositionMessageRow(newMsg.id, following.id);
     }
     patchMessageRowInPlace(newMsg);
-    scrollToBottom();
+    if (shouldFollowBottom) scrollToBottom();
     if (wsClient && !document.hidden && isVisibleChatSelection(convId, chatSelectionVersion)) {
       sendReadReceipts(conv, [newMsg]);
     } else if (!decryptError && !newMsg.isSelf && wsClient) {
@@ -2940,6 +2942,8 @@ async function handleGroupMessageReceived(data, meta) {
   }
 
   if (isActive) {
+    const shouldFollowBottom = newMsg.isSelf
+      || (typeof isTimelineFollowingBottom === 'function' ? isTimelineFollowingBottom() : true);
     const insertIdx = ChatConnection.timelineInsertIndex(messages, newMsg);
     messages.splice(insertIdx, 0, newMsg);
     appendMessageElement(newMsg);
@@ -2949,7 +2953,7 @@ async function handleGroupMessageReceived(data, meta) {
       ChatConnection.repositionMessageRow(newMsg.id, following.id);
     }
     patchMessageRowInPlace(newMsg);
-    scrollToBottom();
+    if (shouldFollowBottom) scrollToBottom();
     if (!decryptError && !newMsg.isSelf) sendReadReceipts(conv, [newMsg]);
   } else if (conv) {
     if (!decryptError) {
@@ -3692,10 +3696,18 @@ async function selectChat(chatId) {
     headerNameEl.innerHTML += `<span class="user-role-badge badge-bot">${_t4('Bot', '机器人', '機器人', 'ボット')}</span>`;
   }
 
-  // Update delete/leave text
+  // Update delete/leave & group/contact menu visibility
+  const isGroup = conv.type === 'group';
+  const groupInfoBtn = document.getElementById("menu-group-info-btn");
+  if (groupInfoBtn) {
+    groupInfoBtn.classList.toggle("hidden", !isGroup);
+    const groupInfoLabel = groupInfoBtn.querySelector("[data-i18n='menu_group_info']");
+    if (groupInfoLabel) {
+      groupInfoLabel.textContent = _t4("Group Info", "群聊信息", "群組資訊", "グループ情報");
+    }
+  }
   const leaveTextEl = document.getElementById("menu-delete-chat-text");
   if (leaveTextEl) {
-    const isGroup = conv.type === 'group';
     leaveTextEl.setAttribute("data-i18n", isGroup ? "menu_leave_group" : "menu_delete_chat");
     leaveTextEl.textContent = isGroup
       ? _t4("Leave Group", "退出群聊", "離開群組", "退会する")
@@ -4731,6 +4743,7 @@ function followAndroidTimeline(timeline, currentSelection = () => 0) {
       if (composer) {
         const composerHeight = Math.ceil(composer.getBoundingClientRect().height);
         timeline.style.setProperty('--chat-composer-height', composerHeight + 'px');
+        timeline.parentElement?.style?.setProperty?.('--chat-composer-height', composerHeight + 'px');
       }
       height = timeline.clientHeight;
       width = timeline.clientWidth;
@@ -4754,9 +4767,10 @@ function followAndroidTimeline(timeline, currentSelection = () => 0) {
 function setupMobileViewportHandler() {
   if (window._ichatMobileViewportBound) return;
   window._ichatMobileViewportBound = true;
-  const followEnd = window.iChatAndroid
-    ? followAndroidTimeline(document.getElementById('message-history-container'), () => chatSelectionVersion)
-    : scrollToBottom;
+  const followEnd = followAndroidTimeline(
+    document.getElementById('message-history-container'),
+    () => chatSelectionVersion
+  ) || scrollToBottom;
 
   let baselineHeight = window.innerHeight;
   const updateViewportMetrics = function() {
@@ -8528,8 +8542,10 @@ function setupEventListeners() {
     });
   }
   if (chatSearchInput) {
+    bindImeCompositionTracking(chatSearchInput);
     chatSearchInput.addEventListener("input", () => runChatSearch(false));
     chatSearchInput.addEventListener("keydown", (e) => {
+      if (isImeComposingEvent(e, chatSearchInput)) return;
       if (e.key === "Escape") {
         e.preventDefault();
         closeChatSearch();
@@ -8574,6 +8590,7 @@ function setupEventListeners() {
   // Enter to send message
   const chatInput = document.getElementById("chat-input-textarea");
   if (chatInput) {
+    bindImeCompositionTracking(chatInput);
     setupFormatToolbar();
     setupComposerFileDropAndPaste(chatInput);
     chatInput.addEventListener("input", () => {
@@ -8583,6 +8600,7 @@ function setupEventListeners() {
       refreshConversationDraftPreview(activeChatId);
     });
     chatInput.addEventListener("keydown", (e) => {
+      if (isImeComposingEvent(e, chatInput)) return;
       var key = e.key.toLowerCase();
       var handledFormat = null;
       if (e.ctrlKey && !e.shiftKey && key === "b") handledFormat = "bold";
@@ -9030,6 +9048,30 @@ function setupEventListeners() {
 }
 
 // 14. Additional Interface Utilities
+function isImeComposingEvent(e, el) {
+  return Boolean(
+    e && (e.isComposing || e.keyCode === 229)
+    || (el && el.dataset && el.dataset.imeComposing === "1")
+  );
+}
+
+function bindImeCompositionTracking(el) {
+  if (!el || !el.dataset || el.dataset.imeBound === "1") return;
+  el.dataset.imeBound = "1";
+  el.addEventListener("compositionstart", () => {
+    el.dataset.imeComposing = "1";
+  });
+  el.addEventListener("compositionend", () => {
+    el.dataset.imeComposing = "0";
+  });
+}
+
+function isTimelineFollowingBottom(container = document.getElementById("message-history-container"), threshold = 64) {
+  if (!container || !container.clientHeight) return true;
+  const distanceFromBottom = container.scrollHeight - container.clientHeight - container.scrollTop;
+  return distanceFromBottom <= threshold;
+}
+
 function scrollToBottom() {
   const container = document.getElementById("message-history-container");
   if (container) {
@@ -10247,9 +10289,20 @@ function adjustTextareaHeight(textarea) {
 
 function toggleEmojiDropdown() {
   const picker = document.getElementById("emoji-picker");
-  if (picker) {
-    picker.classList.toggle("hidden");
+  if (!picker) return;
+  const opening = picker.classList.contains("hidden");
+  if (opening) {
+    const activeWindow = document.getElementById("active-chat-window");
+    const footer = activeWindow ? activeWindow.querySelector("footer.chat-footer") : null;
+    if (footer && typeof footer.getBoundingClientRect === "function") {
+      const footerHeight = Math.ceil(footer.getBoundingClientRect().height);
+      if (footerHeight > 0) {
+        activeWindow.style.setProperty("--chat-composer-height", footerHeight + "px");
+        picker.style.bottom = (footerHeight + 8) + "px";
+      }
+    }
   }
+  picker.classList.toggle("hidden");
 }
 
 // Ensure toggleTheme is also exposed for direct HTML calls
@@ -10730,13 +10783,19 @@ window.toggleMoreMenu = function(e) {
   const isHidden = dropdown.classList.contains("hidden");
   if (isHidden) {
     dropdown.classList.remove("hidden");
-    btn.classList.add("active");
+    if (btn) btn.classList.add("active");
+    if (btn && typeof btn.getBoundingClientRect === "function") {
+      const rect = btn.getBoundingClientRect();
+      const availableHeight = Math.max(120, Math.floor((window.innerHeight || 600) - rect.bottom - 16));
+      dropdown.style.maxHeight = availableHeight + "px";
+    }
     if (window.lucide && window.lucide.createIcons) {
       window.lucide.createIcons({ nodes: dropdown.querySelectorAll('[data-lucide]') });
     }
   } else {
     dropdown.classList.add("hidden");
-    btn.classList.remove("active");
+    dropdown.style.maxHeight = "";
+    if (btn) btn.classList.remove("active");
   }
 };
 

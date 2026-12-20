@@ -13,7 +13,7 @@
       </span>
     </button>
     <h3 class="settings-template-name">{{ settings_display_name }}</h3>
-    <p class="settings-template-status {% if settings_is_online %}is-online{% endif %}">{{ settings_presence_label }}</p>
+    <p class="settings-template-status {% if settings_is_online %}is-online{% endif %}"{% if settings_presence_label == "Online" %} data-i18n="status_online"{% endif %}>{% if settings_presence_label == "Online" %}在线{% else %}{{ settings_presence_label }}{% endif %}</p>
   </section>
 
   <section class="settings-template-card settings-template-account" aria-label="Account details">
@@ -22,7 +22,7 @@
         <i data-lucide="phone"></i>
       </span>
       <span class="settings-template-row-main">
-        <span class="settings-template-row-title">{{ settings_phone_display }}</span>
+        <span class="settings-template-row-title"{% if settings_phone_display == "Not set" %} data-i18n="not_set"{% endif %}>{% if settings_phone_display == "Not set" %}未设置{% else %}{{ settings_phone_display }}{% endif %}</span>
         <span class="settings-template-row-subtitle" data-i18n="phone_number">Phone Number</span>
       </span>
     </div>

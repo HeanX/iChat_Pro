@@ -1756,6 +1756,7 @@ function peerAvatarAttr(value) {
 }
 
 function bindConversationAvatar(node, conv) {
+  if (!node || !conv) return;
   node.removeAttribute('data-peer-avatar');
   if (conv.type === 'single' && !conv.is_ai_assistant && Number(conv.peer_id) > 0)
     node.setAttribute('data-peer-avatar', String(Number(conv.peer_id)));

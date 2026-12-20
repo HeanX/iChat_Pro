@@ -194,15 +194,22 @@
   background: rgba(52, 211, 153, 0.16);
 }
 
-/* ── #18 Bottom-Aligned Composer Controls (Steady from 1 to 8 Lines) ─────── */
+/* ── #18 Bottom-Aligned Composer Controls (Exact 22px Optical Centerline) ─── */
 .chat-input-capsule,
 .telegram-composer {
   align-items: flex-end !important;
+  padding: 5px 6px !important;
 }
 
 .telegram-composer-field {
+  min-height: 44px !important;
   align-items: flex-end !important;
-  padding: 6px 9px 6px 16px !important;
+  padding: 4px 6px 4px 12px !important;
+}
+
+.chat-input-capsule textarea {
+  margin-top: 6px !important;
+  margin-bottom: 6px !important;
 }
 
 .telegram-composer-action,
@@ -212,11 +219,22 @@
 }
 
 .telegram-composer-action {
-  margin-bottom: 4px;
+  margin-bottom: 4px !important;
 }
 
 .telegram-composer-emoji {
-  margin-bottom: -1px;
+  margin-bottom: 0 !important;
+}
+
+.telegram-composer-send {
+  margin-bottom: 0 !important;
+}
+
+@media (min-width: 768px) {
+  /* Desktop composer send button is 38px tall inside a 44px inner row -> +3px matches exact 22px centerline */
+  .telegram-composer-send {
+    margin-bottom: 3px !important;
+  }
 }
 
 /* ── Telegram Circular Scroll-to-Bottom Button + Unread Badge (#01) ──────── */
@@ -599,4 +617,243 @@
   .sidebar-slide-pop {
     animation: none !important;
   }
+}
+
+/* ── Unified Telegram Web K / iOS Settings Component System ──────────────── */
+/* Replaces inconsistent oversized 24px cards, cramped 46px two-line rows,
+ * giant 17px body text, and 16px helper notes across all settings subpages. */
+
+.telegram-data-storage,
+.telegram-privacy,
+.notification-settings-view,
+.sessions-settings-view,
+.general-settings-view,
+.language-settings-view {
+  padding: 10px 12px 24px !important;
+  background: var(--color-bg-secondary, #f2f3f5) !important;
+}
+
+[data-theme="dark"] .telegram-data-storage,
+[data-theme="dark"] .telegram-privacy,
+[data-theme="dark"] .notification-settings-view,
+[data-theme="dark"] .sessions-settings-view,
+[data-theme="dark"] .general-settings-view,
+[data-theme="dark"] .language-settings-view {
+  background: #141c24 !important;
+}
+
+.telegram-data-storage .storage-card,
+.telegram-privacy .privacy-card,
+.notification-card,
+.notification-card.compact,
+.sessions-card,
+.general-card,
+.language-card,
+.settings-template-card {
+  width: 100% !important;
+  margin: 0 0 10px !important;
+  padding: 4px 0 !important;
+  border-radius: 16px !important;
+  background: var(--color-sidebar-bg, #ffffff) !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 0 0 1px rgba(15, 23, 42, 0.04) !important;
+  overflow: hidden;
+}
+
+[data-theme="dark"] .telegram-data-storage .storage-card,
+[data-theme="dark"] .telegram-privacy .privacy-card,
+[data-theme="dark"] .notification-card,
+[data-theme="dark"] .sessions-card,
+[data-theme="dark"] .general-card,
+[data-theme="dark"] .language-card,
+[data-theme="dark"] .settings-template-card {
+  background: #1c2530 !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(255, 255, 255, 0.06) !important;
+}
+
+/* Crisp Telegram section titles inside settings cards */
+.telegram-data-storage .storage-section-title,
+.telegram-privacy .privacy-section-title,
+.notification-card h3,
+.sessions-card h3,
+.general-card h3,
+.language-card h3 {
+  margin: 0 !important;
+  padding: 12px 16px 6px !important;
+  font-size: 13.5px !important;
+  font-weight: 600 !important;
+  line-height: 1.3 !important;
+  color: #3390ec !important;
+  letter-spacing: 0.01em !important;
+}
+
+/* Unified generous row rhythm across all settings pages */
+.telegram-data-storage .storage-row,
+.telegram-privacy .privacy-row,
+.notification-row,
+.notification-link-row,
+.sessions-row,
+.shortcut-row,
+.settings-template-row {
+  min-height: 50px !important;
+  padding: 10px 16px !important;
+  gap: 14px !important;
+  font-size: 14.5px !important;
+  line-height: 1.35 !important;
+  box-sizing: border-box !important;
+  transition: background-color 0.14s ease !important;
+}
+
+.telegram-data-storage button.storage-row:hover:not(.storage-disabled),
+.telegram-privacy .privacy-row:hover,
+.notification-row:hover,
+.notification-link-row:hover,
+.settings-template-row:not(.is-static):hover {
+  background: rgba(15, 23, 42, 0.035) !important;
+}
+
+[data-theme="dark"] .telegram-data-storage button.storage-row:hover:not(.storage-disabled),
+[data-theme="dark"] .telegram-privacy .privacy-row:hover,
+[data-theme="dark"] .notification-row:hover,
+[data-theme="dark"] .notification-link-row:hover,
+[data-theme="dark"] .settings-template-row:not(.is-static):hover {
+  background: rgba(255, 255, 255, 0.05) !important;
+}
+
+.telegram-data-storage .storage-row {
+  grid-template-columns: 28px minmax(0, 1fr) auto !important;
+}
+
+/* Right-aligned full-width toggle row in Data & Storage (must override .storage-row above) */
+.telegram-data-storage button.storage-row.storage-toggle-row {
+  grid-template-columns: minmax(0, 1fr) auto !important;
+}
+
+.telegram-data-storage .storage-icon,
+.telegram-privacy .privacy-icon {
+  width: 24px !important;
+  height: 24px !important;
+}
+
+.telegram-data-storage .storage-icon svg,
+.telegram-privacy .privacy-icon svg {
+  width: 20px !important;
+  height: 20px !important;
+  stroke-width: 1.9 !important;
+}
+
+.telegram-data-storage .storage-label,
+.telegram-privacy .privacy-title,
+.settings-template-row-title {
+  font-size: 14.5px !important;
+  font-weight: 400 !important;
+  line-height: 1.35 !important;
+}
+
+.telegram-data-storage .storage-subtitle,
+.telegram-data-storage .storage-value,
+.telegram-privacy .privacy-subtitle,
+.settings-template-row-subtitle {
+  margin-top: 2px !important;
+  font-size: 12.5px !important;
+  line-height: 1.35 !important;
+  color: #707579 !important;
+}
+
+.telegram-data-storage .storage-total {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  padding: 10px 16px !important;
+  font-size: 14.5px !important;
+}
+
+.telegram-data-storage .storage-action {
+  font-size: 13.5px !important;
+  font-weight: 600 !important;
+  padding: 5px 10px !important;
+  border-radius: 8px !important;
+}
+
+.telegram-data-storage .storage-action:hover {
+  background: rgba(51, 144, 236, 0.1) !important;
+}
+
+.telegram-data-storage .storage-range-row,
+.notification-volume-row {
+  padding: 12px 16px !important;
+  font-size: 14px !important;
+}
+
+.telegram-data-storage .storage-disabled {
+  opacity: 0.65 !important;
+}
+
+.telegram-data-storage .storage-disabled .storage-label,
+.telegram-data-storage .storage-disabled .storage-icon {
+  color: #94a3b8 !important;
+}
+
+/* Crisp muted helper captions between cards */
+.telegram-data-storage .storage-note,
+.telegram-privacy .privacy-note,
+.notification-hint,
+.sessions-hint {
+  margin: 4px 16px 14px !important;
+  padding: 0 !important;
+  font-size: 12.5px !important;
+  line-height: 1.5 !important;
+  color: #707579 !important;
+}
+
+/* Prevent Active Sessions "Current" badge & Terminate button from wrapping vertically */
+.sessions-settings-view .current-badge {
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  padding: 2px 8px !important;
+  font-size: 11px !important;
+  line-height: 1.25 !important;
+  border-radius: 999px !important;
+}
+
+.sessions-settings-view .session-btn-terminate {
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+  font-size: 13px !important;
+}
+
+.sessions-settings-view .terminate-all-btn {
+  width: calc(100% - 32px) !important;
+  margin: 10px 16px 12px !important;
+  font-size: 14px !important;
+  border-radius: 12px !important;
+}
+
+.sessions-settings-view .shortcut-category-title {
+  padding: 10px 16px 4px !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  color: #707579 !important;
+}
+
+/* Consistent crisp Telegram switch proportions across Data & Storage + Privacy + Notifications */
+.telegram-data-storage .storage-check,
+.telegram-privacy .privacy-switch,
+.telegram-switch {
+  width: 40px !important;
+  height: 22px !important;
+}
+
+.telegram-data-storage .storage-check::before,
+.telegram-privacy .privacy-switch::after {
+  width: 18px !important;
+  height: 18px !important;
+  top: 2px !important;
+  left: 2px !important;
+}
+
+.telegram-data-storage .storage-check[aria-checked="true"]::before,
+.telegram-privacy .privacy-switch.is-on::after {
+  transform: translateX(18px) !important;
 }

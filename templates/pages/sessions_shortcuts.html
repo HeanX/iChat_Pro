@@ -12,10 +12,10 @@
             <i data-lucide="{% if session.is_current %}monitor{% else %}smartphone{% endif %}" style="width: 20px; height: 20px;"></i>
           </div>
           <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1;">
-            <div style="font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 6px; color: inherit;">
-              <span>Session {{ session.short_key }}</span>
+            <div style="font-size: 14.5px; font-weight: 600; display: flex; align-items: center; gap: 6px; color: inherit; min-width: 0;">
+              <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">设备会话 {{ session.short_key }}</span>
               {% if session.is_current %}
-              <span class="current-badge" data-i18n="current_session">Current</span>
+              <span class="current-badge" data-i18n="current_session">当前</span>
               {% endif %}
             </div>
             <div style="font-size: 13px; color: #707579; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">过期时间 {{ session.expires_at|date:"Y-m-d H:i" }}</div>
@@ -34,14 +34,14 @@
         </div>
       </div>
       {% empty %}
-      <div class="sessions-row" style="color: #707579; font-size: 16px; justify-content: center; width: 100%;">
-        No active sessions
+      <div class="sessions-row" style="color: #707579; font-size: 14px; justify-content: center; width: 100%;">
+        暂无活跃会话
       </div>
       {% endfor %}
     </div>
 
-    <button type="button" data-ichat-onclick="terminateOtherSessions()" class="terminate-all-btn">
-      Terminate All Other Sessions
+    <button type="button" data-ichat-onclick="terminateOtherSessions()" class="terminate-all-btn" data-i18n="terminate_other_sessions">
+      终止其他所有会话
     </button>
   </section>
 

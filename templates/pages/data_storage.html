@@ -236,9 +236,9 @@
 
   <section class="storage-card">
     <h3 class="storage-section-title" data-i18n="auto_download_media">Auto-Download Media</h3>
-    <button id="storage-auto-toggle" type="button" class="storage-row" aria-checked="true">
+    <button id="storage-auto-toggle" type="button" class="storage-row storage-toggle-row" aria-checked="true">
+      <span class="storage-main"><span class="storage-label" data-i18n="auto_download_media">自动下载媒体文件</span></span>
       <span class="storage-check" aria-hidden="true"><i data-lucide="check"></i></span>
-      <span class="storage-main"><span class="storage-label" data-i18n="auto_download_media">Auto-Download Media</span></span>
     </button>
     <div class="storage-row">
       <span class="storage-icon"><i data-lucide="image"></i></span>
@@ -250,8 +250,8 @@
     <div class="storage-row">
       <span class="storage-icon"><i data-lucide="play"></i></span>
       <span class="storage-main">
-        <span class="storage-label">Videos</span>
-        <span id="storage-video-status" class="storage-subtitle">On for all chats</span>
+        <span class="storage-label" data-i18n="videos_label">视频</span>
+        <span id="storage-video-status" class="storage-subtitle">在所有对话中开启</span>
       </span>
     </div>
     <div class="storage-row">
@@ -263,80 +263,80 @@
     </div>
     <button id="storage-reset-auto" type="button" class="storage-row storage-disabled">
       <span class="storage-icon"><i data-lucide="trash-2"></i></span>
-      <span class="storage-main"><span class="storage-label" style="color: #8ec7fb;" data-i18n="reset_auto_download_settings">Reset Auto-Download Settings</span></span>
+      <span class="storage-main"><span class="storage-label" data-i18n="reset_auto_download_settings">重置自动下载设置</span></span>
     </button>
   </section>
 
   <p class="storage-note">由于语音消息占用很小，所以它们始终会被自动下载。</p>
 
   <section class="storage-card">
-    <h3 class="storage-section-title">Estimated storage quota</h3>
+    <h3 class="storage-section-title" data-i18n="storage_quota_title">存储空间估算</h3>
 
     <div class="storage-total">
       <div>
-        <strong>Cached files</strong>
+        <strong data-i18n="cached_files">缓存文件</strong>
         <div id="storage-total-size" class="storage-value">0 KB</div>
       </div>
-      <button type="button" class="storage-action" data-clear="cached_files">Clear</button>
+      <button type="button" class="storage-action" data-clear="cached_files" data-i18n="clear_action">清除</button>
     </div>
 
     <div class="storage-row">
       <span class="storage-icon"><i data-lucide="image"></i></span>
       <span class="storage-main">
-        <span class="storage-label">Images</span>
+        <span class="storage-label" data-i18n="photos">图片</span>
         <span id="storage-images-size" class="storage-subtitle">0 KB</span>
       </span>
     </div>
     <div class="storage-row">
       <span class="storage-icon"><i data-lucide="play"></i></span>
       <span class="storage-main">
-        <span class="storage-label">Video files</span>
+        <span class="storage-label" data-i18n="video_files">视频文件</span>
         <span id="storage-videos-size" class="storage-subtitle">0 KB</span>
       </span>
     </div>
     <div class="storage-row">
       <span class="storage-icon"><i data-lucide="sticker"></i></span>
       <span class="storage-main">
-        <span class="storage-label">Stickers and emojis</span>
+        <span class="storage-label" data-i18n="stickers_and_emojis">贴纸与表情</span>
         <span id="storage-stickers-size" class="storage-subtitle">0 KB</span>
       </span>
     </div>
     <div class="storage-row">
       <span class="storage-icon"><i data-lucide="file"></i></span>
       <span class="storage-main">
-        <span class="storage-label">Other</span>
+        <span class="storage-label" data-i18n="other_files">其他</span>
         <span id="storage-other-size" class="storage-subtitle">0 KB</span>
       </span>
     </div>
 
-    <div class="storage-total" style="margin-top: 18px;">
+    <div class="storage-total" style="border-top: 1px solid var(--tg-line); margin-top: 4px;">
       <div>
-        <strong>Cached video stream chunks</strong>
+        <strong data-i18n="cached_video_streams">缓存的视频流片段</strong>
         <div id="storage-video-stream-size" class="storage-value">0 KB</div>
       </div>
-      <button type="button" class="storage-action" data-clear="video_stream_chunks">Clear</button>
+      <button type="button" class="storage-action" data-clear="video_stream_chunks" data-i18n="clear_action">清除</button>
     </div>
 
     <label class="storage-range-row">
-      <span>Clear cache older than</span>
+      <span data-i18n="clear_cache_older_than">自动清理超过以下时间的缓存</span>
       <span id="storage-retention-label" class="storage-value">1 周</span>
       <input id="storage-retention-range" class="storage-range" type="range" min="0" max="4" step="1" value="1">
-      <span class="storage-range-scale"><span>关闭</span><span>1w</span><span>1m</span><span>3m</span><span>1y</span></span>
+      <span class="storage-range-scale"><span>关闭</span><span>1 周</span><span>1 个月</span><span>3 个月</span><span>1 年</span></span>
     </label>
 
     <label class="storage-range-row">
-      <span>Cache size limit</span>
-      <span id="storage-cache-limit-label" class="storage-value">Auto</span>
+      <span data-i18n="cache_size_limit">缓存大小上限</span>
+      <span id="storage-cache-limit-label" class="storage-value">自动</span>
       <input id="storage-cache-limit-range" class="storage-range" type="range" min="0" max="5" step="1" value="0">
     </label>
 
     <button type="button" class="storage-row storage-clear-all" data-clear="all">
       <span class="storage-icon" style="color: var(--tg-blue);"><i data-lucide="trash-2"></i></span>
-      <span class="storage-main"><span class="storage-label" style="color: var(--tg-blue);">Clear All</span></span>
+      <span class="storage-main"><span class="storage-label" style="color: var(--tg-blue);" data-i18n="clear_all_cache">清除全部缓存</span></span>
     </button>
   </section>
 
-  <p class="storage-note">Note that cache required for the app to function properly will not be cleared.</p>
+  <p class="storage-note" data-i18n="storage_core_cache_note">注：应用正常运行所必需的核心缓存不会被清除。</p>
   <div id="storage-toast" class="storage-toast"></div>
 </div>
 

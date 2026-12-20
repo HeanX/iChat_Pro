@@ -13,7 +13,7 @@ const plain = '你好 · M4';
 const e2eeCap = 'X-iChat-E2EE-Cap';
 const serializable = value => JSON.parse(JSON.stringify(value));
 const errorCode = code => error => error.code === code;
-const chatSource = source('chat');
+const chatSource = source('chat') + '\n' + source('services/chat-sync') + '\n' + source('services/chat-send');
 
 function loadChatFunctions(root, names) {
     for (const name of names) {

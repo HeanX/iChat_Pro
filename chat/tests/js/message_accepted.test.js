@@ -9,6 +9,7 @@ const { test } = require('node:test');
 const root = path.resolve(__dirname, '../../..');
 const chatSource = [
   'static/js/chat.js',
+  'static/js/services/chat-sync.js',
   'static/js/components/chat-bubbles.js',
 ].map((p) => fs.readFileSync(path.join(root, p), 'utf8').replace(/\r\n/g, '\n')).join('\n');
 const connectionSource = fs.readFileSync(path.join(root, 'static/js/chat-connection.js'), 'utf8');

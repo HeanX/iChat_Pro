@@ -224,7 +224,7 @@ test('M0-1: legacy unscoped ichat_peer_identity:* never leaks or promotes on acc
 });
 
 test('M0-1b: drafts storage key is strictly isolated per account', () => {
-  const chatSource = read('static/js/chat.js') + '\n' + read('static/js/services/drafts.js') + '\n' + read('static/js/components/chat-bubbles.js');
+  const chatSource = read('static/js/chat.js') + '\n' + read('static/js/services/drafts.js') + '\n' + read('static/js/services/chat-sync.js') + '\n' + read('static/js/services/chat-send.js') + '\n' + read('static/js/components/chat-bubbles.js');
   const code = [
     'const CHAT_DRAFTS_STORAGE_KEY = "ichat_drafts";',
     extractFunction(chatSource, 'getDraftsStorageKey'),
@@ -280,7 +280,7 @@ test('M0-2: group key rotation prompts individually per member and never bulk bl
   browser.iChatGroupE2EE.trustPeerKey(bobV1.server);
   browser.iChatGroupE2EE.trustPeerKey(carolV1.server);
 
-  const chatSource = read('static/js/chat.js') + '\n' + read('static/js/services/drafts.js') + '\n' + read('static/js/components/chat-bubbles.js');
+  const chatSource = read('static/js/chat.js') + '\n' + read('static/js/services/drafts.js') + '\n' + read('static/js/services/chat-sync.js') + '\n' + read('static/js/services/chat-send.js') + '\n' + read('static/js/components/chat-bubbles.js');
   const helperCode = [
     extractFunction(chatSource, 'groupKeyFromPeerKeyError'),
     extractFunction(chatSource, 'encryptGroupMessageWithTrustRetry'),
@@ -378,7 +378,7 @@ test('M0-3: HPKE attachment unwrapFileKey enforces peer_key_changed identically 
 });
 
 test('M0-4: live group decrypt failure renders placeholder, supports in-place re-decrypt, and counts background unread once', async () => {
-  const chatSource = read('static/js/chat.js') + '\n' + read('static/js/services/drafts.js') + '\n' + read('static/js/components/chat-bubbles.js');
+  const chatSource = read('static/js/chat.js') + '\n' + read('static/js/services/drafts.js') + '\n' + read('static/js/services/chat-sync.js') + '\n' + read('static/js/services/chat-send.js') + '\n' + read('static/js/components/chat-bubbles.js');
   const code = [
     extractFunction(chatSource, 'isPlainSystemMessage'),
     extractFunction(chatSource, 'isLegacyMessageEnvelope'),

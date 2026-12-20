@@ -1,0 +1,325 @@
+/* ============================================================================
+ * iChat Pro · Telegram Web K (Desktop) × Telegram iOS (Portrait) Craft Pass
+ * Modular polish layer loaded after chat.css (foundation for M3 CSS @layer).
+ * Covers: #11, #13, #14, #15, #16, #17, #18, #20, #26 + Jump-to-Bottom Pill
+ * ============================================================================ */
+
+/* ── #26 Unified Avatar Proportions & Corner Edit Badge ──────────────────── */
+.main-menu-avatar-wrap .settings-template-avatar-fallback {
+  font-size: 16px !important;
+  line-height: 1 !important;
+  font-weight: 700 !important;
+}
+
+.settings-template-avatar-wrap .settings-template-avatar-fallback {
+  font-size: 38px !important;
+  line-height: 1 !important;
+  font-weight: 700 !important;
+}
+
+/* Preserve user's inline background-color instead of clobbering with a blue gradient */
+.profile-edit-avatar {
+  background-image: none !important;
+  overflow: visible !important;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.14) !important;
+}
+
+.profile-edit-avatar img {
+  border-radius: 999px;
+}
+
+.profile-edit-avatar > span[data-profile-content],
+.profile-edit-avatar > span:first-child {
+  font-size: 44px !important;
+  line-height: 1 !important;
+  font-weight: 700 !important;
+}
+
+/* Telegram iOS / Web K corner camera badge — never obscures the avatar initial */
+.profile-edit-avatar-icon {
+  inset: auto 0 0 auto !important;
+  width: 36px !important;
+  height: 36px !important;
+  border-radius: 999px !important;
+  background: var(--color-primary, #3390ec) !important;
+  border: 3px solid var(--color-sidebar-bg, #ffffff) !important;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.22) !important;
+  opacity: 1 !important;
+}
+
+.profile-edit-avatar:hover .profile-edit-avatar-icon {
+  background: #287fd6 !important;
+  transform: scale(1.06);
+}
+
+.profile-edit-avatar-icon svg:first-child {
+  width: 17px !important;
+  height: 17px !important;
+  stroke-width: 2.2 !important;
+}
+
+.profile-edit-avatar-icon svg:last-child {
+  display: none !important;
+}
+
+/* ── #13 #14 #15 Telegram-Grade Message Bubbles, Inline Meta & Grouping ──── */
+.message-row {
+  margin-bottom: 3px;
+}
+
+.message-row-grouped {
+  margin-top: 0;
+}
+
+.message-row-group-last {
+  margin-bottom: 10px;
+}
+
+.message-bubble-custom {
+  min-width: 64px;
+  padding: 7px 11px 7px 12px;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.11);
+}
+
+.bubble-peer {
+  border-radius: 17px 17px 17px 6px;
+}
+
+.bubble-self {
+  border-radius: 17px 17px 6px 17px;
+}
+
+.message-row-peer:not(.message-row-group-last) .bubble-peer {
+  border-bottom-left-radius: 6px;
+}
+
+.message-row-peer.message-row-grouped .bubble-peer {
+  border-top-left-radius: 6px;
+}
+
+.message-row-self:not(.message-row-group-last) .bubble-self {
+  border-bottom-right-radius: 6px;
+}
+
+.message-row-self.message-row-grouped .bubble-self {
+  border-top-right-radius: 6px;
+}
+
+/* Inline meta spacer reserves exact width on last line for timestamp + receipts */
+.message-text-content {
+  padding-right: 0;
+  padding-bottom: 0;
+  line-height: 1.42;
+}
+
+.message-meta-spacer {
+  display: inline-block;
+  width: 48px;
+  height: 1px;
+  vertical-align: baseline;
+  pointer-events: none;
+  user-select: none;
+}
+
+.bubble-self .message-meta-spacer {
+  width: 64px;
+}
+
+/* Crisp tabular timestamp & receipt legibility (#14) */
+.message-meta-line {
+  right: 10px;
+  bottom: 5px;
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: #66707a;
+  letter-spacing: -0.01em;
+}
+
+.bubble-self .message-meta-line {
+  color: #4b8b43;
+}
+
+[data-theme="dark"] .bubble-peer .message-meta-line {
+  color: rgba(255, 255, 255, 0.64);
+}
+
+[data-theme="dark"] .bubble-self .message-meta-line {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+/* ── #20 Thin-Bezel Photo Bubbles (Telegram Web K / iOS Style) ───────────── */
+.file-image-bubble {
+  padding: 3px 3px 4px !important;
+  border-radius: 16px !important;
+}
+
+.file-image-preview-img {
+  border-radius: 13px !important;
+}
+
+/* ── #17 Compact E2EE Indicator (Free Vertical Space on Mobile & Landscape) ── */
+#chat-input-security-banner {
+  display: none !important;
+}
+
+.chat-header-e2ee-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #059669;
+  background: rgba(16, 185, 129, 0.12);
+  border: 0;
+  cursor: pointer;
+  vertical-align: middle;
+  transition: background-color 0.15s ease;
+}
+
+.chat-header-e2ee-pill:hover {
+  background: rgba(16, 185, 129, 0.2);
+}
+
+[data-theme="dark"] .chat-header-e2ee-pill {
+  color: #34d399;
+  background: rgba(52, 211, 153, 0.16);
+}
+
+/* ── #18 Bottom-Aligned Composer Controls (Steady from 1 to 8 Lines) ─────── */
+.chat-input-capsule,
+.telegram-composer {
+  align-items: flex-end !important;
+}
+
+.telegram-composer-field {
+  align-items: flex-end !important;
+  padding: 6px 9px 6px 16px !important;
+}
+
+.telegram-composer-action,
+.telegram-composer-emoji,
+.telegram-composer-send {
+  align-self: flex-end !important;
+}
+
+.telegram-composer-action {
+  margin-bottom: 4px;
+}
+
+.telegram-composer-emoji {
+  margin-bottom: -1px;
+}
+
+/* ── Telegram Circular Scroll-to-Bottom Button + Unread Badge (#01) ──────── */
+.chat-scroll-bottom-btn {
+  position: absolute;
+  right: 18px;
+  bottom: calc(var(--chat-composer-height, 74px) + 14px);
+  z-index: 25;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.92);
+  color: #475569;
+  backdrop-filter: blur(16px) saturate(180%);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.14), 0 1px 4px rgba(15, 23, 42, 0.08);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(10px) scale(0.9);
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.15s ease;
+}
+
+.chat-scroll-bottom-btn.is-visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+
+.chat-scroll-bottom-btn:hover {
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.chat-scroll-bottom-btn:active {
+  transform: scale(0.94);
+}
+
+[data-theme="dark"] .chat-scroll-bottom-btn {
+  background: rgba(30, 41, 59, 0.88);
+  border-color: rgba(255, 255, 255, 0.1);
+  color: #e2e8f0;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+}
+
+.chat-scroll-bottom-badge {
+  position: absolute;
+  top: -7px;
+  right: -3px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--color-primary, #3390ec);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 8px rgba(51, 144, 236, 0.42);
+}
+
+/* ── #16 Portrait Floating Header Soft Top Fade Mask ─────────────────────── */
+@media (max-width: 767px) {
+  #chat-header-normal::after,
+  #ai-header-normal::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 100%;
+    height: 16px;
+    pointer-events: none;
+    background: linear-gradient(
+      to bottom,
+      rgba(244, 245, 247, 0.55) 0%,
+      rgba(244, 245, 247, 0) 100%
+    );
+  }
+
+  [data-theme="dark"] #chat-header-normal::after,
+  [data-theme="dark"] #ai-header-normal::after {
+    background: linear-gradient(
+      to bottom,
+      rgba(15, 20, 28, 0.52) 0%,
+      rgba(15, 20, 28, 0) 100%
+    );
+  }
+
+  .chat-scroll-bottom-btn {
+    right: 12px;
+    width: 42px;
+    height: 42px;
+  }
+}
+
+/* ── #11 768px Boundary Sidebar Title Truncation Guard ───────────────────── */
+@media (min-width: 768px) and (max-width: 860px) {
+  #sidebar-chat-list .telegram-chat-title {
+    gap: 4px;
+  }
+
+  #sidebar-chat-list .telegram-chat-title .user-role-badge {
+    padding: 1px 5px !important;
+    font-size: 10px !important;
+  }
+}

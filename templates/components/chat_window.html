@@ -117,6 +117,12 @@
       <!-- Messages are dynamically populated by chat.js -->
     </main>
 
+    <!-- Telegram-style Scroll to Bottom Floating Button (#01) -->
+    <button type="button" id="chat-scroll-bottom-btn" class="chat-scroll-bottom-btn" aria-label="Scroll to latest messages" aria-hidden="true">
+      <span id="chat-scroll-bottom-badge" class="chat-scroll-bottom-badge hidden"></span>
+      <i data-lucide="chevron-down" class="w-5 h-5"></i>
+    </button>
+
     <!-- 3. Dynamic Emoji Picker Panel -->
     <div id="emoji-picker" class="hidden absolute bottom-[72px] right-6 p-3 bg-bgSidebar border border-borderColor rounded-custom-lg shadow-xl z-20 w-[240px]">
       <div class="text-xs font-bold text-textSecondary mb-2 border-b border-borderColor/40 pb-1" data-i18n="quick_emojis">Quick Emojis</div>

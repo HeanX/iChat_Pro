@@ -2799,7 +2799,11 @@ async function handlePrivateMessageReceived(data, meta) {
       ChatConnection.repositionMessageRow(newMsg.id, following.id);
     }
     patchMessageRowInPlace(newMsg);
-    if (shouldFollowBottom) scrollToBottom();
+    if (shouldFollowBottom) {
+      scrollToBottom();
+    } else if (typeof window !== 'undefined' && window.iChatScrollToBottom) {
+      window.iChatScrollToBottom.notifyIncomingUnread();
+    }
     if (wsClient && !document.hidden && isVisibleChatSelection(convId, chatSelectionVersion)) {
       sendReadReceipts(conv, [newMsg]);
     } else if (!decryptError && !newMsg.isSelf && wsClient) {
@@ -2953,7 +2957,11 @@ async function handleGroupMessageReceived(data, meta) {
       ChatConnection.repositionMessageRow(newMsg.id, following.id);
     }
     patchMessageRowInPlace(newMsg);
-    if (shouldFollowBottom) scrollToBottom();
+    if (shouldFollowBottom) {
+      scrollToBottom();
+    } else if (typeof window !== 'undefined' && window.iChatScrollToBottom) {
+      window.iChatScrollToBottom.notifyIncomingUnread();
+    }
     if (!decryptError && !newMsg.isSelf) sendReadReceipts(conv, [newMsg]);
   } else if (conv) {
     if (!decryptError) {
@@ -3722,13 +3730,17 @@ async function selectChat(chatId) {
     blockContactText.textContent = _t4("Block", "拉黑", "封鎖", "ブロック");
   }
   
+  if (typeof window !== 'undefined' && window.iChatScrollToBottom) {
+    window.iChatScrollToBottom.reset();
+  }
   // Header status
   const statusText = conv.type === 'group'
     ? _t4(`${conv.member_count || 0} members`, `${conv.member_count || 0} 位成员`, `${conv.member_count || 0} 位成員`, `${conv.member_count || 0} メンバー`)
     : _t4('Contact', '联系人', '聯絡人', '連絡先');
   if (conv.is_secure) {
-    const e2eeText = window.t('e2ee_badge', 'Chat messages are end-to-end encrypted');
-    document.getElementById("chat-header-status").innerHTML = `${statusText} &middot; <span class='text-brand-light dark:text-brand-dark font-semibold'>${e2eeText}</span>`;
+    const e2eeShort = _t4('E2EE', '端到端加密', '端對端加密', 'E2EE');
+    const e2eeTitle = window.t('e2ee_badge', 'Chat messages are end-to-end encrypted');
+    document.getElementById("chat-header-status").innerHTML = `${statusText} &middot; <button type="button" class="chat-header-e2ee-pill" data-ichat-onclick="event.stopPropagation(); showFingerprintModal();" title="${escapeHtml(e2eeTitle)}">🔒 ${escapeHtml(e2eeShort)}</button>`;
   } else {
     document.getElementById("chat-header-status").textContent = statusText;
   }
@@ -4556,6 +4568,10 @@ function handleMobileBack() {
   if (ctxEl && ctxEl.classList.contains('context-menu-visible')) {
     if (window.ContextMenu && typeof window.ContextMenu.hide === 'function') window.ContextMenu.hide();
     else ctxEl.classList.remove('context-menu-visible');
+    return 'handled';
+  }
+
+  if (typeof window !== 'undefined' && window.iChatNav && window.iChatNav.handleBack() === 'handled') {
     return 'handled';
   }
 
@@ -6706,7 +6722,7 @@ function createMessageBubbleElementNew(msg, groupMeta, conv) {
     div.innerHTML = checkboxHtml
       + '<div class="message-bubble-custom bubble-self" data-message-id="' + msg.id + '">'
       + replyQuoteHtml
-      + '<div class="message-text-content">' + messageText + '</div>'
+      + '<div class="message-text-content">' + messageText + '<span class="message-meta-spacer" aria-hidden="true"></span></div>'
       + '<div class="message-meta-line">'
       + (msg.senderAuthWarning ? renderSenderAuthWarning(msg) : '')
       + '<span>' + messageTime + '</span>'
@@ -6730,7 +6746,7 @@ function createMessageBubbleElementNew(msg, groupMeta, conv) {
       + '<div class="message-bubble-custom bubble-peer" data-message-id="' + msg.id + '">'
       + senderNameHtml
       + replyQuoteHtml
-      + '<div class="message-text-content">' + messageText + '</div>'
+      + '<div class="message-text-content">' + messageText + '<span class="message-meta-spacer" aria-hidden="true"></span></div>'
       + '<div class="message-meta-line">' + (msg.senderAuthWarning ? renderSenderAuthWarning(msg) : '')
       + '<span>' + messageTime + '</span></div>'
       + '</div>';

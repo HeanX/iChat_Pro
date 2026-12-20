@@ -1018,7 +1018,8 @@ class ChatConsumerTests(TransactionTestCase):
         pong = await communicator.receive_json_from()
         self.assertEqual(pong['event'], 'connection.pong')
         self.assertEqual(pong['request_id'], 'ping-request')
-        self.assertEqual(pong['data'], {})
+        self.assertEqual(set(pong['data'].keys()), {'avatar_epoch', 'group_image_epoch'})
+        self.assertTrue(all(isinstance(v, str) and v for v in pong['data'].values()))
 
         await communicator.disconnect()
 

@@ -119,7 +119,7 @@
     function applyWallpaper(settings) {
       const wallpaper = settings.wallpaper || 'default';
       document.documentElement.setAttribute('data-wallpaper', wallpaper);
-      
+
       const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
       const DARK_WALLPAPER_COLORS = {
         default: '#0f0f0f',

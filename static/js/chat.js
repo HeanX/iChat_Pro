@@ -1912,7 +1912,7 @@ async function selectChat(chatId) {
   if (blockContactText) {
     blockContactText.textContent = _t4("Block", "拉黑", "封鎖", "ブロック");
   }
-  
+
   if (typeof window !== 'undefined' && window.iChatScrollToBottom) {
     window.iChatScrollToBottom.reset();
   }
@@ -3085,7 +3085,7 @@ function getSenderAvatarInfo(senderName, msg, conv) {
     }
   }
   initials = initials || "??";
-  
+
   // Hash sender initials to select a background color class
   const colors = ["bg-red-500", "bg-orange-500", "bg-yellow-500", "bg-green-500", "bg-teal-500", "bg-blue-500", "bg-indigo-500", "bg-purple-500", "bg-pink-500"];
   let hash = 0;
@@ -3093,7 +3093,7 @@ function getSenderAvatarInfo(senderName, msg, conv) {
     hash = initials.charCodeAt(i) + ((hash << 5) - hash);
   }
   const colorClass = colors[Math.abs(hash) % colors.length];
-  
+
   const avatarColor = (msg && msg.sender_avatar_color) || (member && member.avatar_color) || "";
   const safeStyle = /^#[0-9a-fA-F]{6}$/.test(avatarColor)
     ? ` style="background-color: ${avatarColor}"`
@@ -4051,7 +4051,7 @@ function setupEventListeners() {
       const dropdown = document.getElementById("main-menu-dropdown");
       if (dropdown) dropdown.classList.add("hidden");
       if (typeof closeMainMenuMoreSubmenu === 'function') closeMainMenuMoreSubmenu();
-      
+
       startGroupCreationFromGroups();
     });
   });
@@ -4266,11 +4266,12 @@ const _SIDEBAR_VIEW_DEPTH = {
 
 function navigateSidebar(viewName) {
   const prevView = lastSidebarView;
-  if (viewName !== lastSidebarView) groupPageEpoch++;
-  if (viewName === 'group-add-members' && !groupDraftReady && isProfileOwnerCurrent()) bindGroupDraft();
+  if (typeof groupPageEpoch !== 'undefined' && viewName !== lastSidebarView) groupPageEpoch++;
+  if (viewName === 'group-add-members' && typeof groupDraftReady !== 'undefined' && !groupDraftReady && typeof isProfileOwnerCurrent === 'function' && isProfileOwnerCurrent()) bindGroupDraft();
   lastSidebarView = viewName;
-  const prevDepth = _SIDEBAR_VIEW_DEPTH[prevView] ?? 0;
-  const nextDepth = _SIDEBAR_VIEW_DEPTH[viewName] ?? 0;
+  const depthMap = typeof _SIDEBAR_VIEW_DEPTH !== 'undefined' ? _SIDEBAR_VIEW_DEPTH : {};
+  const prevDepth = depthMap[prevView] ?? 0;
+  const nextDepth = depthMap[viewName] ?? 0;
   const slideClass = prevView !== viewName
     ? (nextDepth > prevDepth ? 'sidebar-slide-push' : nextDepth < prevDepth ? 'sidebar-slide-pop' : '')
     : '';
@@ -5169,7 +5170,7 @@ window.toggleMoreMenu = function(e) {
   const dropdown = document.getElementById("chat-header-more-dropdown");
   const btn = document.getElementById("chat-header-more-btn");
   if (!dropdown) return;
-  
+
   const isHidden = dropdown.classList.contains("hidden");
   if (isHidden) {
     dropdown.classList.remove("hidden");
@@ -5224,7 +5225,7 @@ window.toggleMainMenu = function(e) {
   const dropdown = document.getElementById("main-menu-dropdown");
   const btn = document.getElementById("drawer-btn");
   if (!dropdown) return;
-  
+
   const isHidden = dropdown.classList.contains("hidden");
   if (isHidden) {
     dropdown.classList.remove("hidden");
@@ -5284,12 +5285,12 @@ window.showToast = function(message) {
   const toast = document.createElement("div");
   toast.className = "px-4 py-2.5 bg-black/80 dark:bg-zinc-800/90 text-white text-xs font-semibold rounded-full shadow-lg backdrop-blur-md border border-white/10 animate-fadeIn pointer-events-auto transition-all duration-300 transform translate-y-0 opacity-100 flex items-center space-x-2";
   toast.innerHTML = `<i data-lucide="info" class="w-4 h-4 text-brand-light dark:text-brand-dark"></i><span>${escapeHtml(message)}</span>`;
-  
+
   container.appendChild(toast);
   if (window.lucide) {
     window.lucide.createIcons();
   }
-  
+
   clearTimeout(window._ichatToastTimer);
   window._ichatToastTimer = setTimeout(() => {
     toast.classList.add("opacity-0", "translate-y-[6px]");
@@ -5305,7 +5306,7 @@ window.triggerBoostGroupAction = function(e) {
   if (dropdown) dropdown.classList.add("hidden");
   const btn = document.getElementById("chat-header-more-btn");
   if (btn) btn.classList.remove("active");
-  
+
   const msg = _t4("Boost Group feature is not yet available", "助力群组功能暂未开放", "強化群組功能暫未開放", "グループブースト機能はまだ利用できません");
   window.showToast(msg);
 };
@@ -5361,10 +5362,10 @@ window.triggerMuteAction = async function(e) {
   if (dropdown) dropdown.classList.add("hidden");
   const btn = document.getElementById("chat-header-more-btn");
   if (btn) btn.classList.remove("active");
-  
+
   const chat = conversationsById[activeChatId];
   if (!chat) return;
-  
+
   const isMuted = chat.muted_until && new Date(chat.muted_until) > new Date();
   const nextMuted = !isMuted;
   try {
@@ -5389,7 +5390,7 @@ window.triggerMuteAction = async function(e) {
       : 'Mute API is not available yet. No change was saved.');
     return;
   }
-  
+
   // Update UI mute text and icons
   const muteTextEl = document.getElementById("menu-mute-group-text");
   const muteIconEl = document.getElementById("menu-mute-group-icon");
@@ -5409,8 +5410,8 @@ window.triggerMuteAction = async function(e) {
     }
     if (window.lucide) window.lucide.createIcons();
   }
-  
-  const toastMsg = chat.muted_until 
+
+  const toastMsg = chat.muted_until
     ? _t4("Mute notifications enabled", "已开启群聊免打扰", "已開啟群組免打擾", "ミュート通知を有効にしました")
     : _t4("Mute notifications disabled", "已取消群聊免打扰", "已取消群組免打擾", "ミュート通知を無効にしました");
   window.showToast(toastMsg);
@@ -5422,10 +5423,10 @@ window.triggerSelectMessagesAction = function(e) {
   if (dropdown) dropdown.classList.add("hidden");
   const btn = document.getElementById("chat-header-more-btn");
   if (btn) btn.classList.remove("active");
-  
+
   isSelectingMessages = true;
   selectedMessageIds = [];
-  
+
   // Keep the normal chat header visible; selection controls live in the footer.
   const headerNormal = document.getElementById("chat-header-normal");
   const headerSelect = document.getElementById("chat-header-select-mode");
@@ -5434,7 +5435,7 @@ window.triggerSelectMessagesAction = function(e) {
     headerSelect.classList.add("hidden");
     headerSelect.classList.remove("flex");
   }
-  
+
   // Toggle input footer
   const inputNormal = document.getElementById("chat-input-normal-wrapper");
   const inputSelect = document.getElementById("chat-input-select-mode-banner");
@@ -5443,7 +5444,7 @@ window.triggerSelectMessagesAction = function(e) {
     inputSelect.classList.remove("hidden");
     inputSelect.classList.add("flex");
   }
-  
+
   // Refresh bubbles to render checkbox
   renderMessages();
   window.updateSelectModeCount();
@@ -5452,7 +5453,7 @@ window.triggerSelectMessagesAction = function(e) {
 window.exitSelectMode = function() {
   isSelectingMessages = false;
   selectedMessageIds = [];
-  
+
   const headerNormal = document.getElementById("chat-header-normal");
   const headerSelect = document.getElementById("chat-header-select-mode");
   if (headerNormal && headerSelect) {
@@ -5460,7 +5461,7 @@ window.exitSelectMode = function() {
     headerSelect.classList.add("hidden");
     headerSelect.classList.remove("flex");
   }
-  
+
   const inputNormal = document.getElementById("chat-input-normal-wrapper");
   const inputSelect = document.getElementById("chat-input-select-mode-banner");
   if (inputNormal && inputSelect) {
@@ -5468,7 +5469,7 @@ window.exitSelectMode = function() {
     inputSelect.classList.add("hidden");
     inputSelect.classList.remove("flex");
   }
-  
+
   renderMessages();
 };
 
@@ -5492,7 +5493,7 @@ window.updateSelectModeCount = function() {
 window.toggleMessageSelection = function(msgId) {
   const index = selectedMessageIds.indexOf(msgId);
   const checkboxEl = document.getElementById(`msg-select-check-${msgId}`);
-  
+
   if (index === -1) {
     selectedMessageIds.push(msgId);
     if (checkboxEl) {
@@ -5504,7 +5505,7 @@ window.toggleMessageSelection = function(msgId) {
       checkboxEl.innerHTML = `<i data-lucide="circle" class="w-5 h-5 text-textSecondary"></i>`;
     }
   }
-  
+
   if (window.lucide) {
     window.lucide.createIcons();
   }
@@ -5616,7 +5617,7 @@ window.triggerDeleteChatAction = function(e) {
   if (dropdown) dropdown.classList.add("hidden");
   const btn = document.getElementById("chat-header-more-btn");
   if (btn) btn.classList.remove("active");
-  
+
   const modal = document.getElementById("delete-conversation-modal");
   if (modal) {
     modal.classList.remove("hidden");
@@ -5634,11 +5635,11 @@ window.closeDeleteConfirmModal = function() {
 
 window.confirmDeleteChat = async function() {
   if (!activeChatId) return;
-  
+
   const chatIdToDelete = activeChatId;
   const chat = conversationsById[chatIdToDelete];
   const isGroup = chat && chat.type === "group";
-  
+
   try {
     const response = await fetch(isGroup ? `/api/groups/${chatIdToDelete}/leave/` : `/api/conversations/${chatIdToDelete}/`, {
       method: isGroup ? 'POST' : 'DELETE',
@@ -5658,28 +5659,28 @@ window.confirmDeleteChat = async function() {
       : 'Delete/hide conversation API is not available yet. No chat was removed.');
     return;
   }
-  
+
   // Local deletion
   conversations = conversations.filter(c => c.id !== chatIdToDelete); conversationsById = {}; conversations.forEach(c => { conversationsById[c.id] = c; });
-    
+
   window.closeDeleteConfirmModal();
-  
+
   // Reset active chat ID
   activeChatId = null;
-  
+
   // Reload sidebar
   renderChatList();
-  
+
   // Reset UI
   const emptyState = document.getElementById("empty-state-window");
   const activeChatWindow = document.getElementById("active-chat-window");
   if (emptyState) emptyState.classList.remove("hidden");
   if (activeChatWindow) activeChatWindow.classList.add("hidden");
-  
+
   // Close details panel
   const rightDetailsPanel = document.getElementById("right-panel");
   if (rightDetailsPanel) rightDetailsPanel.classList.add("collapsed");
-  
+
   const toastMsg = _t4("Conversation deleted", "会话已删除", "會話已刪除", "会話を削除しました");
   window.showToast(isGroup
     ? (currentLanguage === "zh" ? "已退出群聊" : "Left group")
@@ -5694,7 +5695,7 @@ window.showLogoutConfirmModal = function(e) {
   if (mainDropdown) mainDropdown.classList.add("hidden");
   if (mainBtn) mainBtn.classList.remove("active");
   closeMainMenuMoreSubmenu();
-  
+
   const modal = document.getElementById("logout-confirm-modal");
   if (modal) {
     modal.classList.remove("hidden");
@@ -5717,7 +5718,7 @@ window.triggerMyProfileFromInfo = function(e) {
   if (mainDropdown) mainDropdown.classList.add("hidden");
   if (mainBtn) mainBtn.classList.remove("active");
   closeMainMenuMoreSubmenu();
-  
+
   navigateSidebar('settings-home');
 };
 
@@ -5728,9 +5729,9 @@ window.showAboutInfo = function(e) {
   if (mainDropdown) mainDropdown.classList.add("hidden");
   if (mainBtn) mainBtn.classList.remove("active");
   closeMainMenuMoreSubmenu();
-  
-  const msg = currentLanguage === 'zh' 
-    ? "关于 iChat Pro：端到端安全加密聊天客户端 v1.0.0" 
+
+  const msg = currentLanguage === 'zh'
+    ? "关于 iChat Pro：端到端安全加密聊天客户端 v1.0.0"
     : "About iChat Pro: Secure E2EE Chat Client v1.0.0";
   window.showToast(msg);
 };
@@ -5742,9 +5743,9 @@ window.showHelpFeedback = function(e) {
   if (mainDropdown) mainDropdown.classList.add("hidden");
   if (mainBtn) mainBtn.classList.remove("active");
   closeMainMenuMoreSubmenu();
-  
-  const msg = currentLanguage === 'zh' 
-    ? "关于 iChat Pro 帮助：当前暂无可用的在线文档" 
+
+  const msg = currentLanguage === 'zh'
+    ? "关于 iChat Pro 帮助：当前暂无可用的在线文档"
     : "Help guide is not yet available";
   window.showToast(msg);
 };
@@ -5756,7 +5757,7 @@ window.checkForUpdates = function(e) {
   if (mainDropdown) mainDropdown.classList.add("hidden");
   if (mainBtn) mainBtn.classList.remove("active");
   closeMainMenuMoreSubmenu();
-  
+
   const msg = _t4("Already the latest version", "当前已是最新版本", "目前已是最新版本", "既に最新バージョンです");
   window.showToast(msg);
 };

@@ -659,6 +659,8 @@ class V3WebSocketTests(MessageFixture, TransactionTestCase):
                 ):
                     await sync_to_async(write)(client, url, body, status, version)
                     event = await observer.receive_json_from()
+                    while event['event'] == 'profile.updated':
+                        event = await observer.receive_json_from()
                     self.assertEqual(event['event'], 'group.members.changed')
                     self.assertEqual(event['data'], {
                         'group_id': conv.pk, 'change': change, 'membership_version': version,
@@ -851,8 +853,12 @@ class V3WebSocketTests(MessageFixture, TransactionTestCase):
                                 'conversation_type': 'group', 'message_id': message_id, 'status': 'read',
                             }})
                             error = await actor.receive_json_from()
+                            while error['event'] == 'profile.updated':
+                                error = await actor.receive_json_from()
                             self.assertEqual((error['event'], error['data']['code']), ('error', 'conversation_forbidden'))
-                        self.assertTrue(await observer.receive_nothing(timeout=0.1))
+                        while not await observer.receive_nothing(timeout=0.1):
+                            msg = await observer.receive_json_from()
+                            self.assertEqual(msg['event'], 'profile.updated')
                     finally:
                         await actor.disconnect()
                         await observer.disconnect()

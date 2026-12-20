@@ -47,25 +47,25 @@ function resetGroupCreationFlow() {
   const submit = document.getElementById('group-create-submit-btn');
   if (submit) submit.disabled = false;
   selectedMemberIds.clear();
-  
+
   const searchInput = document.getElementById("group-add-search-input");
   if (searchInput) searchInput.value = "";
-  
+
   const checkboxes = document.querySelectorAll(".group-member-checkbox-custom");
   checkboxes.forEach(cb => {
     cb.checked = false;
     const row = cb.closest(".group-add-member-item");
     if (row) row.classList.remove("bg-bgSearch/40");
   });
-  
+
   const listCard = document.getElementById("group-add-members-list-card");
   if (listCard) listCard.classList.remove("hidden");
   const emptyState = document.getElementById("group-add-empty-state");
   if (emptyState) emptyState.classList.add("hidden");
-  
+
   const nameInput = document.getElementById("group-create-name-input");
   if (nameInput) nameInput.value = "";
-  
+
   filterGroupAddMembers("");
   updateGroupMemberCount();
 }
@@ -74,7 +74,7 @@ function filterGroupAddMembers(query) {
   const trimmed = (query || "").toLowerCase().trim();
   const items = document.querySelectorAll(".group-add-member-item");
   let visibleCount = 0;
-  
+
   items.forEach(item => {
     const username = (item.getAttribute("data-username") || "").toLowerCase();
     const nickname = (item.getAttribute("data-nickname") || "").toLowerCase();
@@ -85,10 +85,10 @@ function filterGroupAddMembers(query) {
       item.classList.add("hidden");
     }
   });
-  
+
   const listCard = document.getElementById("group-add-members-list-card");
   const emptyState = document.getElementById("group-add-empty-state");
-  
+
   if (visibleCount === 0 && trimmed.length >= 2) {
     fetch('/contacts/search/?q=' + encodeURIComponent(trimmed))
       .then(r => r.json())
@@ -96,7 +96,7 @@ function filterGroupAddMembers(query) {
         if (data.results && data.results.length > 0) {
           if (emptyState) emptyState.classList.add("hidden");
           if (listCard) listCard.classList.remove("hidden");
-          
+
           data.results.forEach(user => {
             let existing = document.querySelector(`.group-add-member-item[data-user-id="${user.id}"]`);
             if (!existing) {
@@ -105,10 +105,10 @@ function filterGroupAddMembers(query) {
               row.setAttribute("data-user-id", user.id);
               row.setAttribute("data-username", user.username);
               row.setAttribute("data-nickname", user.nickname || "");
-              
+
               const isChecked = selectedMemberIds.has(String(user.id)) ? "checked" : "";
               const initials = user.username.slice(0, 1).toUpperCase();
-              
+
               row.innerHTML = `
                 <div class="flex items-center justify-center group-member-checkbox-wrap">
                   <input type="checkbox" class="group-member-checkbox-custom w-5 h-5 rounded border-borderColor text-brand-light focus:ring-brand-light bg-transparent" value="${escapeHtml(user.id)}" ${isChecked}>
@@ -196,12 +196,12 @@ function goToGroupCreateFinalStep() {
     window.showToast(_t4("Please select at least one member", "请选择至少一位成员", "請選擇至少一位成員", "メンバーを少なくとも1人選択してください"));
     return;
   }
-  
+
   navigateSidebar('group-create-final');
-  
+
   const countEl = document.getElementById("group-create-members-count");
   if (countEl) countEl.textContent = _t4(selectedMemberIds.size + " people", selectedMemberIds.size + " 人", selectedMemberIds.size + " 人", selectedMemberIds.size + " 人");
-  
+
   const listEl = document.getElementById("group-create-selected-list");
   if (listEl) {
     listEl.innerHTML = "";
@@ -210,7 +210,7 @@ function goToGroupCreateFinalStep() {
       if (row) {
         const title = row.querySelector(".settings-template-row-title").textContent.trim();
         const avatarHtml = escapeHtml(title.slice(0, 2).toUpperCase());
-        
+
         const item = document.createElement("div");
         item.className = "settings-template-row py-2";
         item.innerHTML = `
@@ -236,13 +236,13 @@ function goToGroupCreateFinalStep() {
 function removeSelectedMemberStep2(uid) {
   if (groupSubmitInFlight || groupSubmitUnknown) return;
   selectedMemberIds.delete(String(uid));
-  
+
   const cb = document.querySelector(`.group-member-checkbox-custom[value="${uid}"]`);
   if (cb) cb.checked = false;
-  
+
   const row = document.querySelector(`.group-add-member-item[data-user-id="${uid}"]`);
   if (row) row.classList.remove("bg-bgSearch/40");
-  
+
   goToGroupCreateFinalStep();
   if (selectedMemberIds.size === 0) {
     navigateSidebar('group-add-members');

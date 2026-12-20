@@ -92,15 +92,17 @@ test('toggleMoreMenu constrains maxHeight to short landscape viewports (#04)', (
 });
 
 test('toggleEmojiDropdown positions picker above multiline composer (#07)', () => {
-  const start = CHAT_JS.indexOf('function toggleEmojiDropdown(');
-  const end = CHAT_JS.indexOf('\n// Ensure toggleTheme', start);
+  const EMOJI_JS = fs.readFileSync(path.join(__dirname, '../../../static/js/components/emoji-picker.js'), 'utf8');
   const classes = new Set(['hidden']);
   const picker = {
     style: { bottom: '' },
+    innerHTML: '',
     classList: {
       contains: (c) => classes.has(c),
-      toggle: (c) => { if (classes.has(c)) classes.delete(c); else classes.add(c); },
+      add: (c) => classes.add(c),
+      remove: (c) => classes.delete(c),
     },
+    querySelectorAll: () => [],
   };
   const props = new Map();
   const activeWindow = {
@@ -108,14 +110,16 @@ test('toggleEmojiDropdown positions picker above multiline composer (#07)', () =
     querySelector: () => ({ getBoundingClientRect: () => ({ height: 196 }) }),
   };
   const ctx = {
+    window: {},
+    localStorage: { getItem: () => '[]', setItem() {} },
     document: {
       getElementById: (id) => id === 'emoji-picker' ? picker : id === 'active-chat-window' ? activeWindow : null,
     },
   };
   vm.createContext(ctx);
-  vm.runInContext(CHAT_JS.slice(start, end), ctx);
+  vm.runInContext(EMOJI_JS, ctx);
 
-  ctx.toggleEmojiDropdown();
+  ctx.window.toggleEmojiDropdown();
   assert.equal(classes.has('hidden'), false);
   assert.equal(props.get('--chat-composer-height'), '196px');
   assert.equal(picker.style.bottom, '204px');

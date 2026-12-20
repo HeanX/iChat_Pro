@@ -798,7 +798,8 @@ test('a 0-byte file still goes through the native save dialog', async () => {
 // real functions out of chat.js against a minimal DOM stub.
 
 const chatSource = fs.readFileSync(
-  path.resolve(desktopRoot, '../static/js/chat.js'), 'utf8');
+  path.resolve(desktopRoot, '../static/js/chat.js'), 'utf8')
+  + '\n' + fs.readFileSync(path.resolve(desktopRoot, '../static/js/components/chat-bubbles.js'), 'utf8');
 
 /** Extract a top-level function by brace matching (no DOM/JSX surprises). */
 function extractFunction(source, name) {

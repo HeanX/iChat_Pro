@@ -7,7 +7,12 @@ const vm = require('node:vm');
 const { test: nodeTest } = require('node:test');
 const test = (name, run) => nodeTest(name, { timeout: 5000 }, run);
 const root = path.resolve(__dirname, '../../..');
-const source = fs.readFileSync(path.join(root, 'static/js/chat.js'), 'utf8').replace(/\r\n/g, '\n');
+const source = [
+  'static/js/chat.js',
+  'static/js/services/drafts.js',
+  'static/js/components/conversation-list.js',
+  'static/js/components/chat-bubbles.js',
+].map((p) => fs.readFileSync(path.join(root, p), 'utf8').replace(/\r\n/g, '\n')).join('\n');
 const settingsSource = fs.readFileSync(path.join(root, 'templates/pages/notifications.html'), 'utf8')
   .match(/<script[^>]*>([\s\S]*?)<\/script>/)[1];
 const ChatNotifications = require('../../../static/js/chat-notifications');

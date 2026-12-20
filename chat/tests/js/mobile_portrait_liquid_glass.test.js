@@ -286,8 +286,9 @@ test('chat image previews bound cached blobs and release the thumbnail and viewe
       return Promise.resolve({ blob: new Blob([fileId === 3 ? '3333' : '12'], { type: 'image/png' }) });
     },
   };
-  const preview = extractSlice(CHAT_JS, 'function loadFileImagePreview(', 'function ensureImagePreviewViewer(');
-  const viewerActions = extractSlice(CHAT_JS, 'function openImagePreviewViewer(', '// P4 T19: inside the desktop shell');
+  const BUBBLES_JS = fs.readFileSync(path.join(ROOT, 'static/js/components/chat-bubbles.js'), 'utf8');
+  const preview = extractSlice(BUBBLES_JS, 'function loadFileImagePreview(', 'function ensureImagePreviewViewer(');
+  const viewerActions = extractSlice(BUBBLES_JS, 'function openImagePreviewViewer(', '// P4 T19: inside the desktop shell');
   vm.runInNewContext(preview + viewerActions, context);
 
   const div = { querySelector: selector => selector === '.file-image-frame' ? frame : null };

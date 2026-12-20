@@ -11,6 +11,7 @@ const NAV_JS = fs.readFileSync(path.join(ROOT, 'static/js/core/navigation.js'), 
 const SCROLL_BTN_JS = fs.readFileSync(path.join(ROOT, 'static/js/components/scroll-to-bottom.js'), 'utf8');
 const CRAFT_CSS = fs.readFileSync(path.join(ROOT, 'static/css/telegram-craft.css'), 'utf8');
 const CHAT_JS = fs.readFileSync(path.join(ROOT, 'static/js/chat.js'), 'utf8');
+const BUBBLES_JS = fs.readFileSync(path.join(ROOT, 'static/js/components/chat-bubbles.js'), 'utf8');
 
 test('core/navigation.js manages LIFO overlay stack and restores focus', () => {
   const ctx = { window: {} };
@@ -116,7 +117,8 @@ test('scroll-to-bottom component toggles on history scroll and counts unread mes
 });
 
 test('Telegram craft layer covers inline meta, avatars (#26), composer alignment (#18), E2EE pill (#17), and thin photos (#20)', () => {
-  assert.ok(CHAT_JS.includes('message-meta-spacer'), 'bubbles include inline meta spacer');
+  assert.ok(BUBBLES_JS.includes('message-meta-spacer'), 'bubbles include inline meta spacer');
+  assert.match(CRAFT_CSS, /\.message-text-content::after[\s\S]*?width:\s*50px/);
   assert.ok(CHAT_JS.includes('chat-header-e2ee-pill'), 'header renders clickable E2EE lock pill');
   assert.match(CRAFT_CSS, /\.main-menu-avatar-wrap\s+\.settings-template-avatar-fallback[\s\S]*?font-size:\s*16px/);
   assert.match(CRAFT_CSS, /\.profile-edit-avatar-icon[\s\S]*?inset:\s*auto 0 0 auto/);

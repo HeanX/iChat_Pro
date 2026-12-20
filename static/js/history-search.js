@@ -882,14 +882,20 @@
       conv.className = 'hs-result-conv';
       const convRef = window.conversationsById &&
         window.conversationsById[Number(result.conversationId)];
-      conv.textContent = (convRef && convRef.name) || result.senderName || result.conversationId;
+      const convTitle = (convRef && convRef.name) || result.senderName || String(result.conversationId || '');
+      const senderLabel = result.senderName || (result.isSelf ? t4('You', '我', '我', '自分') : '');
+      const isCurrentPrivate = state.scope === 'current' && convRef && convRef.type !== 'group';
+      const hideRedundantConv = isCurrentPrivate && senderLabel && (convTitle === senderLabel || result.isSelf);
+      conv.textContent = convTitle;
       const sender = document.createElement('span');
-      sender.textContent = result.senderName || (result.isSelf ? t4('You', '我', '我', '自分') : '');
+      sender.textContent = senderLabel;
       const date = document.createElement('span');
       const parsed = Date.parse(result.createdAt || '');
       date.textContent = Number.isNaN(parsed) ? '' : new Date(parsed).toLocaleString();
-      meta.appendChild(conv);
-      if (sender.textContent) meta.appendChild(sender);
+      if (!hideRedundantConv) meta.appendChild(conv);
+      if (sender.textContent && (hideRedundantConv || sender.textContent !== conv.textContent || (convRef && convRef.type === 'group'))) {
+        meta.appendChild(sender);
+      }
       if (date.textContent) meta.appendChild(date);
 
       const textEl = document.createElement('div');

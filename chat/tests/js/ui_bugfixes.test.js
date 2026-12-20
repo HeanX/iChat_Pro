@@ -95,7 +95,7 @@ test('toggleEmojiDropdown positions picker above multiline composer (#07)', () =
   const EMOJI_JS = fs.readFileSync(path.join(__dirname, '../../../static/js/components/emoji-picker.js'), 'utf8');
   const classes = new Set(['hidden']);
   const picker = {
-    style: { bottom: '' },
+    style: { bottom: '', right: '', left: '' },
     innerHTML: '',
     classList: {
       contains: (c) => classes.has(c),
@@ -107,7 +107,11 @@ test('toggleEmojiDropdown positions picker above multiline composer (#07)', () =
   const props = new Map();
   const activeWindow = {
     style: { setProperty: (k, v) => props.set(k, v) },
-    querySelector: () => ({ getBoundingClientRect: () => ({ height: 196 }) }),
+    getBoundingClientRect: () => ({ width: 1500, right: 1920 }),
+    querySelector: (sel) => {
+      if (sel === '.chat-input-capsule') return { getBoundingClientRect: () => ({ width: 760, right: 1550 }) };
+      return { getBoundingClientRect: () => ({ height: 196 }) };
+    },
   };
   const ctx = {
     window: {},
@@ -123,6 +127,8 @@ test('toggleEmojiDropdown positions picker above multiline composer (#07)', () =
   assert.equal(classes.has('hidden'), false);
   assert.equal(props.get('--chat-composer-height'), '196px');
   assert.equal(picker.style.bottom, '204px');
+  assert.equal(picker.style.right, '370px');
+  assert.equal(picker.style.left, 'auto');
 });
 
 test('CSS and translations fix menu hidden specificity (#08), header z-index (#05), and i18n (#10)', () => {

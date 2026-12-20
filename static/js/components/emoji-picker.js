@@ -128,6 +128,34 @@
     });
   }
 
+  function positionPicker() {
+    const picker = document.getElementById('emoji-picker');
+    const activeWindow = document.getElementById('active-chat-window');
+    if (!picker || !activeWindow) return;
+    const footer = activeWindow.querySelector('footer.chat-footer');
+    if (footer && typeof footer.getBoundingClientRect === 'function') {
+      const footerHeight = Math.ceil(footer.getBoundingClientRect().height);
+      if (footerHeight > 0) {
+        activeWindow.style.setProperty('--chat-composer-height', footerHeight + 'px');
+        picker.style.bottom = (footerHeight + 8) + 'px';
+      }
+    }
+    const capsule = activeWindow.querySelector('.chat-input-capsule');
+    if (
+      capsule &&
+      typeof capsule.getBoundingClientRect === 'function' &&
+      typeof activeWindow.getBoundingClientRect === 'function'
+    ) {
+      const winRect = activeWindow.getBoundingClientRect();
+      const capRect = capsule.getBoundingClientRect();
+      if (winRect.width > 0 && capRect.width > 0) {
+        const rightOffset = Math.max(12, Math.round(winRect.right - capRect.right));
+        picker.style.right = rightOffset + 'px';
+        picker.style.left = 'auto';
+      }
+    }
+  }
+
   function closeEmojiDropdown() {
     const picker = document.getElementById('emoji-picker');
     if (picker) picker.classList.add('hidden');
@@ -140,15 +168,7 @@
     const opening = picker.classList.contains('hidden');
     if (opening) {
       renderPicker();
-      const activeWindow = document.getElementById('active-chat-window');
-      const footer = activeWindow ? activeWindow.querySelector('footer.chat-footer') : null;
-      if (footer && typeof footer.getBoundingClientRect === 'function') {
-        const footerHeight = Math.ceil(footer.getBoundingClientRect().height);
-        if (footerHeight > 0) {
-          activeWindow.style.setProperty('--chat-composer-height', footerHeight + 'px');
-          picker.style.bottom = (footerHeight + 8) + 'px';
-        }
-      }
+      positionPicker();
       picker.classList.remove('hidden');
       if (global.iChatNav) {
         global.iChatNav.registerOverlay({
@@ -161,6 +181,15 @@
     } else {
       closeEmojiDropdown();
     }
+  }
+
+  if (typeof global.addEventListener === 'function') {
+    global.addEventListener('resize', () => {
+      const picker = typeof document !== 'undefined' ? document.getElementById('emoji-picker') : null;
+      if (picker && !picker.classList.contains('hidden')) {
+        positionPicker();
+      }
+    });
   }
 
   function insertEmoji(emoji) {

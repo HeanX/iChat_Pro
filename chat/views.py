@@ -2,7 +2,9 @@ import copy
 import hashlib
 import json
 import logging
+import os
 import shutil
+import tempfile
 import uuid as uuid_lib
 from datetime import timedelta
 from functools import partial, wraps
@@ -3312,11 +3314,10 @@ def _file_chunk_dir(upload_id):
     return p
 
 
-def _file_storage_dir():
-    """Absolute path to merged encrypted file storage."""
-    p = django_settings.MEDIA_ROOT / 'uploads' / 'files'
-    p.mkdir(parents=True, exist_ok=True)
-    return p
+def _stored_upload_chunks(file):
+    chunks = file.chunks.exclude(storage_path__isnull=True).order_by('chunk_index')
+    return [chunk.chunk_index for chunk in chunks if chunk.storage_path
+            and (django_settings.MEDIA_ROOT / chunk.storage_path).is_file()]
 
 
 def _multipart_payload(request):
@@ -3360,6 +3361,7 @@ def _get_encrypted_file_or_error(file_id, user):
 # ── 5.1  Create upload session ────────────────────────────────────────────
 
 @login_required(login_url='login')
+@transaction.atomic
 def create_upload_session_view(request):
     if request.method != 'POST':
         return JsonResponse({'error': 'Method not allowed.'}, status=405)
@@ -3405,7 +3407,9 @@ def create_upload_session_view(request):
 
     # ── Validate size limits ──
     size_limit = _SIZE_LIMITS.get(message_kind, _MAX_FILE_SIZE_BYTES)
-    if total_size_bytes <= 0 or total_size_bytes > size_limit:
+    if total_size_bytes <= 0:
+        return JsonResponse({'error': 'invalid_file_metadata', 'detail': 'File size must be positive.'}, status=400)
+    if total_size_bytes > size_limit:
         return JsonResponse({
             'error': 'file_too_large',
             'detail': f'File size must be between 1 and {size_limit} bytes for {message_kind}.',
@@ -3447,7 +3451,10 @@ def create_upload_session_view(request):
                 return JsonResponse({'error': 'conversation_forbidden', 'detail': 'You have blocked this user. Unblock them first.'}, status=403)
 
     # ── Idempotency check ──
-    existing = EncryptedFile.objects.filter(
+    # Serialize upload allocation per account, including concurrent requests
+    # that retry the same client_file_id before the first response arrives.
+    get_user_model().objects.select_for_update().only('pk').get(pk=request.user.pk)
+    existing = EncryptedFile.objects.select_for_update().filter(
         owner=request.user, client_file_id=client_file_id,
     ).first()
     if existing:
@@ -3460,11 +3467,7 @@ def create_upload_session_view(request):
         if existing.status == EncryptedFile.Status.UPLOADING:
             if existing.expires_at and existing.expires_at <= timezone.now():
                 return JsonResponse({'error': 'upload_expired'}, status=410)
-            uploaded_chunks = list(
-                EncryptedFileChunk.objects.filter(file=existing)
-                .values_list('chunk_index', flat=True)
-                .order_by('chunk_index')
-            )
+            uploaded_chunks = _stored_upload_chunks(existing)
             return JsonResponse({
                 'upload_id': existing.upload_id,
                 'file_id': existing.id,
@@ -3475,11 +3478,13 @@ def create_upload_session_view(request):
                 'uploaded_chunks': uploaded_chunks,
             }, status=200)
         elif existing.status == EncryptedFile.Status.AVAILABLE:
+            _queue_upload_completion(existing)
             return JsonResponse({
                 'upload_id': existing.upload_id,
                 'file_id': existing.id,
                 'client_file_id': existing.client_file_id,
                 'status': 'available',
+                'expires_at': existing.expires_at.isoformat() if existing.expires_at else None,
             }, status=200)
         else:
             # failed or deleted
@@ -3489,9 +3494,10 @@ def create_upload_session_view(request):
             }, status=409)
 
     # ── Check concurrent upload limit ──
+    now = timezone.now()
     active_uploads = EncryptedFile.objects.filter(
         owner=request.user, status=EncryptedFile.Status.UPLOADING,
-    ).count()
+    ).filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now)).count()
     if active_uploads >= _MAX_CONCURRENT_UPLOADS:
         return JsonResponse({
             'error': 'upload_rate_limited',
@@ -3500,7 +3506,7 @@ def create_upload_session_view(request):
 
     # ── Create the file record ──
     upload_id = str(uuid_lib.uuid4())
-    expires_at = timezone.now() + timedelta(hours=_UPLOAD_EXPIRY_HOURS)
+    expires_at = now + timedelta(hours=_UPLOAD_EXPIRY_HOURS)
 
     ef = EncryptedFile.objects.create(
         upload_id=upload_id,
@@ -3535,13 +3541,14 @@ def create_upload_session_view(request):
 # ── 5.2  Upload chunk ─────────────────────────────────────────────────────
 
 @login_required(login_url='login')
+@transaction.atomic
 def upload_chunk_view(request, upload_id, chunk_index):
     if request.method != 'PUT':
         return JsonResponse({'error': 'Method not allowed.'}, status=405)
 
     # ── Fetch and validate upload session ──
     try:
-        ef = EncryptedFile.objects.select_related('conversation').get(upload_id=upload_id)
+        ef = EncryptedFile.objects.select_for_update().get(upload_id=upload_id)
     except EncryptedFile.DoesNotExist:
         return JsonResponse({'error': 'upload_forbidden'}, status=403)
 
@@ -3591,12 +3598,13 @@ def upload_chunk_view(request, upload_id, chunk_index):
     if existing_chunk:
         if existing_chunk.ciphertext_sha256 and ciphertext_sha256 and existing_chunk.ciphertext_sha256 != ciphertext_sha256:
             return JsonResponse({'error': 'chunk_conflict', 'detail': 'Chunk already uploaded with different hash.'}, status=409)
-        return JsonResponse({
-            'upload_id': ef.upload_id,
-            'file_id': ef.id,
-            'chunk_index': chunk_index,
-            'status': 'stored',
-        })
+        if existing_chunk.storage_path and (django_settings.MEDIA_ROOT / existing_chunk.storage_path).is_file():
+            return JsonResponse({
+                'upload_id': ef.upload_id,
+                'file_id': ef.id,
+                'chunk_index': chunk_index,
+                'status': 'stored',
+            })
 
     # ── Save chunk to disk ──
     chunk_dir = _file_chunk_dir(upload_id)
@@ -3623,15 +3631,13 @@ def upload_chunk_view(request, upload_id, chunk_index):
     # ── Compute offset ──
     offset_bytes = chunk_index * ef.chunk_size_bytes
 
-    EncryptedFileChunk.objects.create(
-        file=ef,
-        chunk_index=chunk_index,
-        size_bytes=actual_size,
-        offset_bytes=offset_bytes,
-        nonce=nonce,
-        auth_tag=auth_tag,
-        ciphertext_sha256=actual_hash,
-        storage_path=str(chunk_path.relative_to(django_settings.MEDIA_ROOT)),
+    EncryptedFileChunk.objects.update_or_create(
+        file=ef, chunk_index=chunk_index,
+        defaults={
+            'size_bytes': actual_size, 'offset_bytes': offset_bytes,
+            'nonce': nonce, 'auth_tag': auth_tag, 'ciphertext_sha256': actual_hash,
+            'storage_path': str(chunk_path.relative_to(django_settings.MEDIA_ROOT)),
+        },
     )
 
     uploaded_count = EncryptedFileChunk.objects.filter(file=ef).count()
@@ -3649,23 +3655,18 @@ def upload_chunk_view(request, upload_id, chunk_index):
 # ── 5.3  Query upload status ──────────────────────────────────────────────
 
 @login_required(login_url='login')
+@transaction.atomic
 def query_upload_view(request, upload_id):
     if request.method != 'GET':
         return JsonResponse({'error': 'Method not allowed.'}, status=405)
 
     try:
-        ef = EncryptedFile.objects.get(upload_id=upload_id)
+        ef = EncryptedFile.objects.select_for_update().get(upload_id=upload_id, owner=request.user)
     except EncryptedFile.DoesNotExist:
         return JsonResponse({'error': 'upload_forbidden'}, status=403)
 
-    if ef.owner_id != request.user.pk:
-        return JsonResponse({'error': 'upload_forbidden'}, status=403)
-
-    uploaded = list(
-        EncryptedFileChunk.objects.filter(file=ef)
-        .values_list('chunk_index', flat=True)
-        .order_by('chunk_index')
-    )
+    uploaded = (list(ef.chunks.order_by('chunk_index').values_list('chunk_index', flat=True))
+                if ef.status == EncryptedFile.Status.AVAILABLE else _stored_upload_chunks(ef))
     missing = [i for i in range(ef.chunk_count) if i not in uploaded]
 
     return JsonResponse({
@@ -3682,27 +3683,70 @@ def query_upload_view(request, upload_id):
 
 # ── 5.4  Complete upload ──────────────────────────────────────────────────
 
+@transaction.atomic
+def _publish_upload_completion(file_id):
+    # A resume and a complete retry can both register callbacks. Only one can
+    # publish and clear the marker at a time, after the merge has committed.
+    file = EncryptedFile.objects.select_for_update().filter(
+        pk=file_id, status=EncryptedFile.Status.AVAILABLE, completion_notification_pending=True,
+    ).first()
+    if file is None:
+        return
+    async_to_sync(get_channel_layer().group_send)(ChatConsumer.user_group(file.owner_id), {
+        'type': 'file.upload.completed',
+        'data': {
+            'file_id': file.pk,
+            'conversation_id': file.conversation_id,
+            'message_kind': file.message_kind,
+            'status': 'available',
+        },
+    })
+    file.completion_notification_pending = False
+    file.save(update_fields=['completion_notification_pending'])
+
+
+def _queue_upload_completion(file):
+    if file.completion_notification_pending:
+        file_id = file.pk
+        transaction.on_commit(lambda: _publish_upload_completion(file_id), robust=True)
+
+
+def _completed_upload_response(file):
+    return JsonResponse({
+        'file_id': file.id,
+        'client_file_id': file.client_file_id,
+        'status': 'available',
+        'created_at': file.created_at.isoformat(),
+        'expires_at': file.expires_at.isoformat() if file.expires_at else None,
+    })
+
+
 @login_required(login_url='login')
+@transaction.atomic
 def complete_upload_view(request, upload_id):
     if request.method != 'POST':
         return JsonResponse({'error': 'Method not allowed.'}, status=405)
 
     try:
-        ef = EncryptedFile.objects.select_related('conversation').get(upload_id=upload_id)
+        ef = EncryptedFile.objects.select_for_update().get(upload_id=upload_id)
     except EncryptedFile.DoesNotExist:
         return JsonResponse({'error': 'upload_forbidden'}, status=403)
 
     if ef.owner_id != request.user.pk:
         return JsonResponse({'error': 'upload_forbidden'}, status=403)
 
+    client_hash = str(_json_body(request).get('ciphertext_sha256', '')).strip()
+    if ef.status == EncryptedFile.Status.AVAILABLE:
+        if not client_hash or client_hash == ef.ciphertext_sha256:
+            _queue_upload_completion(ef)
+            return _completed_upload_response(ef)
+        return JsonResponse({'error': 'invalid_chunk_hash'}, status=400)
     if ef.status != EncryptedFile.Status.UPLOADING:
         return JsonResponse({'error': 'upload_forbidden', 'detail': 'Not in uploading state.'}, status=403)
+    if ef.expires_at and ef.expires_at <= timezone.now():
+        return JsonResponse({'error': 'upload_expired'}, status=410)
 
-    # ── Check all chunks present ──
-    uploaded_indices = set(
-        EncryptedFileChunk.objects.filter(file=ef)
-        .values_list('chunk_index', flat=True)
-    )
+    uploaded_indices = set(_stored_upload_chunks(ef))
     missing = [i for i in range(ef.chunk_count) if i not in uploaded_indices]
     if missing:
         return JsonResponse({
@@ -3710,85 +3754,58 @@ def complete_upload_view(request, upload_id):
             'detail': f'Missing chunks: {",".join(str(i) for i in missing[:10])}',
         }, status=409)
 
-    # ── Merge chunks in order ──
-    _file_storage_dir()
-    merged_path = django_settings.MEDIA_ROOT / 'uploads' / 'files' / f'{ef.id}.enc'
+    merged_path = django_settings.MEDIA_ROOT / ef.merged_storage_path
+    merged_path.parent.mkdir(parents=True, exist_ok=True)
     sha256 = hashlib.sha256()
-    chunks_qs = EncryptedFileChunk.objects.filter(file=ef).order_by('chunk_index')
-
-    with open(merged_path, 'wb') as dst:
-        for chunk in chunks_qs:
-            if chunk.storage_path:
-                chunk_path = django_settings.MEDIA_ROOT / chunk.storage_path
-                if chunk_path.exists():
-                    with open(chunk_path, 'rb') as src:
-                        data = src.read()
-                        dst.write(data)
-                        sha256.update(data)
-                else:
-                    return JsonResponse({
-                        'error': 'upload_incomplete',
-                        'detail': f'Chunk file missing for index {chunk.chunk_index}.',
-                    }, status=409)
-
-    computed_hash = sha256.hexdigest()
-
-    # ── Optional: verify full ciphertext hash ──
-    data = _json_body(request)
-    client_hash = str(data.get('ciphertext_sha256', '')).strip()
-    if client_hash and client_hash != computed_hash:
-        # Clean up the merged file on hash mismatch
-        if merged_path.exists():
-            merged_path.unlink()
-        return JsonResponse({
-            'error': 'invalid_chunk_hash',
-            'detail': 'Complete ciphertext SHA-256 does not match.',
-        }, status=400)
-
-    # ── Clean up temp chunks ──
-    chunk_dir = _file_chunk_dir(upload_id)
-    for chunk in chunks_qs:
-        if chunk.storage_path:
-            cp = django_settings.MEDIA_ROOT / chunk.storage_path
-            if cp.exists():
-                cp.unlink()
-        chunk.storage_path = None
-        chunk.save(update_fields=['storage_path'])
-
-    # Remove the (now empty) chunk directory
+    temporary_path = None
     try:
-        shutil.rmtree(chunk_dir)
-    except OSError:
-        pass
+        with tempfile.NamedTemporaryFile(
+            mode='wb', dir=merged_path.parent, prefix=f'.{ef.id}-', suffix='.part', delete=False,
+        ) as dst:
+            temporary_path = dst.name
+            for chunk in ef.chunks.order_by('chunk_index'):
+                chunk_path = django_settings.MEDIA_ROOT / chunk.storage_path
+                try:
+                    data = chunk_path.read_bytes()
+                except FileNotFoundError:
+                    return JsonResponse({'error': 'upload_incomplete'}, status=409)
+                if len(data) != chunk.size_bytes or (
+                    chunk.ciphertext_sha256 and hashlib.sha256(data).hexdigest() != chunk.ciphertext_sha256
+                ):
+                    return JsonResponse({'error': 'invalid_chunk_hash'}, status=400)
+                dst.write(data)
+                sha256.update(data)
+            computed_hash = sha256.hexdigest()
+            if client_hash and client_hash != computed_hash:
+                return JsonResponse({
+                    'error': 'invalid_chunk_hash',
+                    'detail': 'Complete ciphertext SHA-256 does not match.',
+                }, status=400)
+            dst.flush()
+            os.fsync(dst.fileno())
+        os.replace(temporary_path, merged_path)
+        temporary_path = None
+    finally:
+        if temporary_path:
+            try:
+                os.unlink(temporary_path)
+            except FileNotFoundError:
+                pass
 
-    # ── Update file record ──
-    ef.storage_path = f'uploads/files/{ef.id}.enc'
+    # Keep the source chunks until the file and its metadata are committed.
+    ef.storage_path = ef.merged_storage_path
     ef.ciphertext_sha256 = computed_hash
     ef.status = EncryptedFile.Status.AVAILABLE
     ef.expires_at = timezone.now() + timedelta(hours=_UPLOAD_EXPIRY_HOURS)
-    ef.save(update_fields=['storage_path', 'ciphertext_sha256', 'status', 'expires_at'])
+    ef.completion_notification_pending = True
+    ef.save(update_fields=['storage_path', 'ciphertext_sha256', 'status', 'expires_at',
+                           'completion_notification_pending'])
+    ef.chunks.update(storage_path=None)
+    chunk_dir = django_settings.MEDIA_ROOT / 'uploads' / 'chunks' / upload_id
+    transaction.on_commit(lambda: shutil.rmtree(chunk_dir, ignore_errors=True))
 
-    # ── Broadcast to uploader via WebSocket ──
-    channel_layer = get_channel_layer()
-    async_to_sync(channel_layer.group_send)(
-        ChatConsumer.user_group(request.user.pk),
-        {
-            'type': 'file.upload.completed',
-            'data': {
-                'file_id': ef.id,
-                'conversation_id': ef.conversation_id,
-                'message_kind': ef.message_kind,
-                'status': 'available',
-            },
-        },
-    )
-
-    return JsonResponse({
-        'file_id': ef.id,
-        'client_file_id': ef.client_file_id,
-        'status': 'available',
-        'created_at': ef.created_at.isoformat(),
-    })
+    _queue_upload_completion(ef)
+    return _completed_upload_response(ef)
 
 
 # ── 5.4  Conversation sync (missed-message catch-up, P4 T34/T35) ─────────
@@ -4325,12 +4342,13 @@ def download_chunk_view(request, file_id, chunk_index):
 # ── 5.9  Cancel upload ────────────────────────────────────────────────────
 
 @login_required(login_url='login')
+@transaction.atomic
 def cancel_upload_view(request, upload_id):
     if request.method != 'DELETE':
         return JsonResponse({'error': 'Method not allowed.'}, status=405)
 
     try:
-        ef = EncryptedFile.objects.get(upload_id=upload_id)
+        ef = EncryptedFile.objects.select_for_update().get(upload_id=upload_id)
     except EncryptedFile.DoesNotExist:
         return JsonResponse({'error': 'upload_forbidden'}, status=403)
 
@@ -4340,12 +4358,12 @@ def cancel_upload_view(request, upload_id):
     if ef.status != EncryptedFile.Status.UPLOADING:
         return JsonResponse({'error': 'upload_forbidden', 'detail': 'Not in uploading state.'}, status=403)
 
-    # Clean up chunk files
-    chunk_dir = _file_chunk_dir(upload_id)
-    try:
-        shutil.rmtree(chunk_dir)
-    except OSError:
-        pass
+    # A rolled-back merge can leave a file at the canonical path before
+    # storage_path is committed. Once cancelled, the upload cannot resume.
+    chunk_dir = django_settings.MEDIA_ROOT / 'uploads' / 'chunks' / upload_id
+    merged_path = django_settings.MEDIA_ROOT / ef.merged_storage_path
+    transaction.on_commit(lambda: shutil.rmtree(chunk_dir, ignore_errors=True))
+    transaction.on_commit(lambda: merged_path.unlink(missing_ok=True), robust=True)
 
     # Delete chunk records
     EncryptedFileChunk.objects.filter(file=ef).delete()

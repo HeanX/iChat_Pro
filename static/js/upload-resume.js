@@ -27,7 +27,7 @@
  *     (also non-extractable, stored in the same DB). The raw bytes are needed
  *     in memory only when wrapping the file key for message recipients — they
  *     are never persisted in the clear,
- *   - the encrypted metadata (already ciphertext) and per-chunk nonces,
+ *   - the encrypted metadata, per-chunk nonces, and wrapped pending send body,
  *   - the full-file SHA-256 digest (a hash — never file content),
  *   - display metadata only: file name, MIME type, size, conversation/kind.
  *
@@ -36,7 +36,7 @@
  * session (a sessionStorage epoch; with sessionStorage unavailable — e.g.
  * hardened browsers or tests — a shared epoch is used so resume still works),
  * they expire after 24 h (mirroring the server's _UPLOAD_EXPIRY_HOURS) and
- * they are deleted as soon as the upload completes or is cancelled.
+ * they are deleted after the message is acknowledged or the upload is cancelled.
  *
  * Load order: BEFORE static/js/file-transfer.js (this file must not depend on
  * window.iChatFileTransfer; file-transfer.js consumes this module via
@@ -46,12 +46,11 @@
  *   - UploadSession(options.resume)            — resume plan from planUpload()
  *   - UploadSession.chunkNonces                — persisted per-chunk nonces
  *   - encryptFileChunk(..., fixedNonce)        — deterministic re-encryption
- *   - UploadSession.init()                     — persists/refreshes the record
- *                                                after the server confirms the
- *                                                session; discards the record
- *                                                on client_file_id conflict
+ *   - UploadSession.init()                     — stages the upload before POST
+ *                                                and records the acknowledged IDs
  *   - UploadSession._uploadChunk()             — onChunkUploaded() per chunk
- *   - UploadSession.complete()/cancel()        — onComplete() (clears record)
+ *   - UploadSession.complete()/cancel()        — record upload completion or cancel
+ *   - sendFileMessage()                        — stage and replay the exact encrypted request
  *   - startUploadFlow()                        — planUpload() + progress note +
  *                                                failureGuidance() on error
  *
@@ -79,6 +78,7 @@
     const SHARED_EPOCH = 'shared';          // fallback when sessionStorage is unavailable
     const DIGEST_SLICE_BYTES = 8 * 1024 * 1024;
     const MAX_ANNOUNCEMENTS = 3;
+    const UPLOAD_LEASE_MS = 30000;
 
     const RESUME_GUIDANCE_TEXT =
         '请在此会话重新选择同一文件继续上传。';
@@ -157,6 +157,24 @@
             context.conversationType, context.messageKind].join('|');
     }
 
+    function scopedRecordKey(epoch, key) {
+        return JSON.stringify([epoch, key]);
+    }
+
+    function currentScope() {
+        return { userId: currentUserId(), epoch: currentEpoch() };
+    }
+
+    function requireScope(scope) {
+        if (scope && (scope.userId !== currentUserId() || scope.epoch !== currentEpoch())) {
+            throw Object.assign(new Error('登录会话已变化，请在当前会话重新选择附件。'), { code: 'attachment_scope_changed' });
+        }
+    }
+
+    function uploadBusy() {
+        return Object.assign(new Error('同一附件正在发送，请等待发送结束后再试。'), { code: 'attachment_upload_busy' });
+    }
+
     function sessionRecordKey(session) {
         return session.resumeRecordKey ||
             (session.resumePlan && session.resumePlan.record && session.resumePlan.record.recordKey) ||
@@ -207,9 +225,89 @@
     const metaGet = (db, id) => txDone(db, STORE_META, 'readonly', s => s.get(id));
     const metaAdd = (db, value) => txDone(db, STORE_META, 'readwrite', s => s.add(value));
     const recordGet = (db, key) => txDone(db, STORE_SESSIONS, 'readonly', s => s.get(key));
-    const recordPut = (db, value) => txDone(db, STORE_SESSIONS, 'readwrite', s => s.put(value));
-    const recordDelete = (db, key) => txDone(db, STORE_SESSIONS, 'readwrite', s => s.delete(key));
     const recordGetAll = db => txDone(db, STORE_SESSIONS, 'readonly', s => s.getAll());
+
+    function changeRecord(db, key, change, { storeName = STORE_SESSIONS, legacyKey, removeLegacy } = {}) {
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction(storeName, 'readwrite');
+            const store = tx.objectStore(storeName);
+            const request = store.get(key);
+            const legacy = legacyKey ? store.get(legacyKey) : null;
+            let next;
+            (legacy || request).onsuccess = () => {
+                try {
+                    const current = request.result;
+                    next = change(current, legacy?.result);
+                    if (next === null && current) store.delete(key);
+                    else if (next && next !== current) store.put(next);
+                    if (legacy?.result && removeLegacy?.(legacy.result, next)) store.delete(legacyKey);
+                } catch (error) {
+                    reject(error);
+                    tx.abort();
+                }
+            };
+            tx.oncomplete = () => resolve(next);
+            tx.onabort = () => reject(tx.error || new Error('indexeddb_transaction_aborted'));
+            tx.onerror = () => reject(tx.error || new Error('indexeddb_request_failed'));
+        });
+    }
+
+    function readUploadRecord(db, key, legacyKey) {
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction(STORE_SESSIONS, 'readonly');
+            const store = tx.objectStore(STORE_SESSIONS);
+            const scoped = store.get(key);
+            const legacy = store.get(legacyKey);
+            tx.oncomplete = () => resolve(scoped.result || legacy.result);
+            tx.onabort = () => reject(tx.error || new Error('indexeddb_transaction_aborted'));
+            tx.onerror = () => reject(tx.error || new Error('indexeddb_request_failed'));
+        });
+    }
+
+    // Web Locks release on page teardown. Older hosts use an expiring IndexedDB
+    // lease so a crashed page cannot keep the same file locked indefinitely.
+    async function withUpload(file, context, run) {
+        if (!resumeSupported()) return run();
+        const scope = currentScope();
+        let digestHex, legacyKey;
+        try {
+            digestHex = await computeFileDigestHex(file);
+            if (!digestHex) return run();
+            legacyKey = await recordKeyFor(digestHex, context, file);
+        } catch (_) {
+            return run();
+        }
+        requireScope(scope);
+        const id = 'ichat-upload:' + scope.userId + ':' + scopedRecordKey(scope.epoch, legacyKey);
+        const runLocked = checkLease => run({ digestHex, legacyKey, scope, checkLease });
+        if (window.navigator?.locks?.request) {
+            return window.navigator.locks.request(id, { ifAvailable: true }, lock => {
+                if (!lock) throw uploadBusy();
+                return runLocked();
+            });
+        }
+
+        let db;
+        try { db = await openDb(dbName(scope.userId)); } catch (_) { return runLocked(); }
+        const owner = window.crypto.randomUUID();
+        const update = change => changeRecord(db, id, change, { storeName: STORE_META });
+        const lease = () => ({ id, owner, until: Date.now() + UPLOAD_LEASE_MS });
+        const acquired = await update(current => !current || current.until <= Date.now() ? lease() : current);
+        if (acquired?.owner !== owner) throw uploadBusy();
+        const renew = () => update(current => current?.owner === owner ? lease() : current);
+        const checkLease = async () => {
+            if ((await renew())?.owner !== owner) throw uploadBusy();
+        };
+        const timer = window.setInterval(() => {
+            void renew().catch(() => {});
+        }, UPLOAD_LEASE_MS / 3);
+        try {
+            return await runLocked(checkLease);
+        } finally {
+            window.clearInterval(timer);
+            await update(current => current?.owner === owner ? null : current).catch(() => {});
+        }
+    }
 
     // ── Wrap key: non-extractable AES-GCM key that protects raw file-key
     //    bytes at rest.  Raw bytes are only unwrapped in memory, and only to
@@ -292,9 +390,14 @@
         if (record.epoch !== currentEpoch()) return false;                       // per-session scope
         if (recordExpired(record)) return false;                                 // expiry
         if (record.plainSizeBytes !== file.size) return false;
-        if (!record.uploadId || !record.fileId) return false;
+        if (!record.uploadId || !record.fileId) {
+            if (!record.awaitingUploadId || !record.clientFileId || record.uploadId || record.fileId) return false;
+        }
         if (!record.wrappedKey) return false;
         if (!record.encryptedMetadata || !Array.isArray(record.chunkNonces)) return false;
+        if (!Number.isSafeInteger(record.chunkSizeBytes) || record.chunkSizeBytes < 1 ||
+            record.chunkCount !== Math.ceil(file.size / record.chunkSizeBytes) ||
+            record.chunkNonces.length !== record.chunkCount) return false;
         return true;
     }
 
@@ -303,7 +406,10 @@
             const all = await recordGetAll(db);
             const now = Date.now();
             for (const record of all) {
-                if (recordExpired(record, now)) await recordDelete(db, record.recordKey);
+                if (recordExpired(record, now)) {
+                    await changeRecord(db, record.recordKey, current =>
+                        current && recordExpired(current, now) ? null : current);
+                }
             }
         } catch (_) {
             // Best-effort cleanup; an over-TTL record is also rejected by isReusable.
@@ -319,35 +425,49 @@
      *                     fileKey?: CryptoKey, fileKeyBytes?: Uint8Array,
      *                     uploadedChunks?: number[]}>}
      */
-    async function planUpload(file, context) {
+    async function planUpload(file, context, identity) {
         const fresh = { resume: false, digestHex: null };
         if (!resumeSupported() || !file || !context) return fresh;
+        const scope = identity?.scope || currentScope();
+        let hasPendingSend = false;
         try {
             // 1. Verify the identity of the re-selected file BEFORE touching
             //    any stored key material.
-            const digestHex = await computeFileDigestHex(file);
+            const digestHex = identity?.digestHex || await computeFileDigestHex(file);
             if (!digestHex) return fresh;
 
-            const userId = currentUserId();
+            const { userId, epoch } = scope;
             const db = await openDb(dbName(userId));
             await purgeExpired(db);
 
-            const recordKey = await recordKeyFor(digestHex, context, file);
-            const record = await recordGet(db, recordKey);
+            const legacyKey = identity?.legacyKey || await recordKeyFor(digestHex, context, file);
+            const recordKey = scopedRecordKey(epoch, legacyKey);
+            const record = await readUploadRecord(db, recordKey, legacyKey);
+            requireScope(scope);
+            hasPendingSend = record?.userId === userId && record.epoch === epoch &&
+                !recordExpired(record) && Boolean(record.pendingMessage);
             if (record && isReusable(record, file)) {
                 // 2. Only now is the stored key material unwrapped (memory only).
-                const rawBytes = await unwrapFileKeyBytes(userId, recordKey, record.wrappedKey);
+                const rawBytes = await unwrapFileKeyBytes(userId, record.recordKey, record.wrappedKey);
+                const pendingMessage = record.pendingMessage
+                    ? await readPendingMessage(userId, record.recordKey, record.pendingMessage)
+                    : null;
                 return {
                     resume: true,
                     digestHex: digestHex,
                     record: record,
                     fileKey: await window.crypto.subtle.importKey('raw', rawBytes, 'AES-GCM', false, ['encrypt','decrypt']),
                     fileKeyBytes: rawBytes,
+                    pendingMessage: pendingMessage,
+                    scope: scope,
                     uploadedChunks: Array.isArray(record.uploadedChunks) ? record.uploadedChunks.slice() : [],
                 };
             }
-            return { resume: false, digestHex: digestHex };
+            if (hasPendingSend) throw new Error('Invalid pending attachment record');
+            return { resume: false, digestHex: digestHex, scope: scope };
         } catch (_) {
+            requireScope(scope);
+            if (hasPendingSend) throw new Error('已有附件发送待确认，暂时无法读取发送记录，请稍后重试。');
             // Resume is best-effort: never block a normal upload on it.
             return { resume: false, digestHex: null };
         }
@@ -355,14 +475,16 @@
 
     /**
      * Persist (or refresh) the resume record for a live UploadSession.
-     * Called from UploadSession.init() once the server confirmed the session.
+     * Called before upload creation and again after the server acknowledges it.
      */
-    function persistSession(session) {
-        return queueWrite(session, () => writeSession(session));
+    function persistSession(session, { serverConfirmedChunks = false } = {}) {
+        return queueWrite(session, () => writeSession(session, serverConfirmedChunks));
     }
 
-    async function writeSession(session) {
+    async function writeSession(session, serverConfirmedChunks) {
         if (!resumeSupported() || !session || !session.file) return false;
+        const scope = session.resumeScope ||= currentScope();
+        requireScope(scope);
         try {
             let digestHex = session.digestHex;
             if (!digestHex) {
@@ -371,13 +493,14 @@
             }
             if (!digestHex) return false;
 
-            const userId = currentUserId();
+            const { userId, epoch } = scope;
             const context = {
                 conversationId: session.conversationId,
                 conversationType: session.conversationType,
                 messageKind: session.messageKind,
             };
-            const recordKey = await recordKeyFor(digestHex, context, session.file);
+            const legacyKey = await recordKeyFor(digestHex, context, session.file);
+            const recordKey = scopedRecordKey(epoch, legacyKey);
             const db = await openDb(dbName(userId));
             const prior = await recordGet(db, recordKey).catch(() => null);
             const previous = prior?.clientFileId === session.clientFileId ? prior : null;
@@ -398,11 +521,12 @@
             const record = {
                 recordKey: recordKey,
                 userId: userId,
-                epoch: currentEpoch(),
+                epoch: epoch,
                 digestHex: digestHex,
                 clientFileId: session.clientFileId,
                 uploadId: session.uploadId,
                 fileId: session.fileId,
+                awaitingUploadId: !session.uploadId && !session.fileId,
                 conversationId: session.conversationId,
                 conversationType: session.conversationType,
                 messageKind: session.messageKind,
@@ -415,12 +539,41 @@
                 uploadedChunks: uploaded,
                 createdAt: (previous && previous.createdAt) || Date.now(),
                 updatedAt: Date.now(),
-                expiresAt: serverExpiry(session) || Date.now() + RECORD_TTL_MS,
+                expiresAt: serverExpiry(session) || previous?.expiresAt ||
+                    session.resumePlan?.record?.expiresAt || Date.now() + RECORD_TTL_MS,
             };
-            await recordPut(db, record);
+            const matches = candidate => candidate?.userId === userId && candidate.epoch === epoch &&
+                candidate.clientFileId === session.clientFileId;
+            await changeRecord(db, recordKey, (current, legacy) => {
+                requireScope(scope);
+                const occupied = current || (legacy?.userId === userId && legacy.epoch === epoch ? legacy : null);
+                if (occupied && !matches(occupied) && !recordExpired(occupied)) throw uploadBusy();
+                const original = matches(current) ? current : matches(legacy) ? legacy : null;
+                if (session.resumePlan && (!original || recordExpired(original))) {
+                    throw Object.assign(new Error('原附件发送记录已结束或过期，请重新选择附件。'),
+                        { code: 'attachment_resume_closed' });
+                }
+                if (!original) return record;
+                return {
+                    ...record,
+                    createdAt: original.createdAt,
+                    expiresAt: serverExpiry(session) || original.expiresAt,
+                    uploadedChunks: serverConfirmedChunks ? record.uploadedChunks
+                        : [...new Set([...(original.uploadedChunks || []), ...record.uploadedChunks])]
+                            .sort((a, b) => a - b),
+                    uploadComplete: original.uploadComplete,
+                    ciphertextSha256: original.ciphertextSha256,
+                    pendingMessage: original.pendingMessage && original.recordKey !== recordKey
+                        ? { ...original.pendingMessage, wrappedFor: original.pendingMessage.wrappedFor || original.recordKey }
+                        : original.pendingMessage,
+                };
+            }, { legacyKey, removeLegacy: matches });
             session.resumeRecordKey = recordKey;
             return true;
-        } catch (_) {
+        } catch (error) {
+            if (['attachment_upload_busy', 'attachment_resume_closed', 'attachment_scope_changed'].includes(error?.code)) {
+                throw error;
+            }
             return false;
         }
     }
@@ -435,7 +588,7 @@
     const pendingWrites = new WeakMap();
     function queueWrite(session, write) {
         if (!session) return Promise.resolve(false);
-        const next = (pendingWrites.get(session) || Promise.resolve()).then(write);
+        const next = (pendingWrites.get(session) || Promise.resolve()).catch(() => {}).then(write);
         pendingWrites.set(session, next);
         return next;
     }
@@ -448,19 +601,27 @@
         if (!resumeSupported() || !session) return false;
         const recordKey = sessionRecordKey(session);
         if (!recordKey) return false;
+        const scope = session.resumeScope || currentScope();
+        requireScope(scope);
         try {
-            const db = await openDb(dbName(currentUserId()));
-            const record = await recordGet(db, recordKey);
-            if (!record || record.clientFileId !== session.clientFileId) return false;
-            if (options && options.remove) {
+            const db = await openDb(dbName(scope.userId));
+            let matched = false;
+            const next = await changeRecord(db, recordKey, record => {
+                requireScope(scope);
+                if (record?.clientFileId !== session.clientFileId || record.epoch !== scope.epoch ||
+                    record.userId !== scope.userId) return record;
+                matched = true;
+                if (options?.remove) return null;
+                const updated = { ...record, updatedAt: Date.now() };
+                mutate(updated);
+                return updated;
+            });
+            if (!matched) return false;
+            if (options?.remove) {
                 session.resumeRecordKey = null;
-                await recordDelete(db, recordKey);
                 return true;
             }
-            mutate(record);
-            record.updatedAt = Date.now();
-            await recordPut(db, record);
-            return true;
+            return next;
         } catch (_) {
             return false;
         }
@@ -476,7 +637,48 @@
         });
     }
 
-    /** Upload finished (or the server already had the file) — clear the record. */
+    function onUploadComplete(session) {
+        return touchSession(session, record => {
+            record.uploadComplete = true;
+            record.ciphertextSha256 = session.ciphertextSha256;
+            record.expiresAt = serverExpiry(session) || record.expiresAt;
+        });
+    }
+
+    async function readPendingMessage(userId, recordKey, pending) {
+        const bytes = await unwrapFileKeyBytes(userId, 'message:' + (pending.wrappedFor || recordKey), pending.wrapped);
+        const text = new TextDecoder().decode(bytes);
+        const content = pending.format === 1 ? JSON.parse(text) : { body: text };
+        return { ...content, revision: pending.revision };
+    }
+
+    async function stageMessage(session, body, previousRevision, intent) {
+        const recordKey = sessionRecordKey(session);
+        if (!recordKey) return { body, intent, revision: null };
+        requireScope(session.resumeScope);
+        const userId = session.resumeScope?.userId || currentUserId();
+        let prepared;
+        try {
+            prepared = {
+                format: 1,
+                revision: window.crypto.randomUUID(),
+                wrapped: await wrapFileKeyBytes(userId, 'message:' + recordKey,
+                    new TextEncoder().encode(JSON.stringify({ body, intent }))),
+            };
+        } catch (_) {
+            throw new Error('无法保存附件发送状态，请稍后重试。');
+        }
+        const updated = await touchSession(session, record => {
+            if (!record.pendingMessage || record.pendingMessage.revision === previousRevision) {
+                record.pendingMessage = prepared;
+            }
+        });
+        if (!updated?.pendingMessage) throw new Error('无法保存附件发送状态，请稍后重试。');
+        if (updated.pendingMessage.revision === prepared.revision) return { body, intent, revision: prepared.revision };
+        return readPendingMessage(userId, recordKey, updated.pendingMessage);
+    }
+
+    /** Message confirmed by the server, or user cancelled the upload. */
     function onComplete(session) {
         return touchSession(session, null, { remove: true });
     }
@@ -497,7 +699,9 @@
      */
     function failureGuidance(session, error) {
         if (!session || !sessionRecordKey(session)) return null;
-        if (error && error.code === 'client_file_id_conflict') return null;
+        if (['client_file_id_conflict', 'upload_expired', 'attachment_upload_busy', 'attachment_resume_closed',
+            'attachment_scope_changed'].includes(error?.code)) return null;
+        if (session.status === 'completed') return '附件已上传。请在此会话重新选择同一文件继续发送。';
         const done = session.uploadedChunks ? session.uploadedChunks.size : 0;
         const total = session.chunkCount || 0;
         const pct = total > 0 ? Math.round((Math.min(done, total) / total) * 100) : 0;
@@ -519,9 +723,8 @@
             return all
                 .filter(record => record.userId === currentUserId())
                 .filter(record => record.epoch === epoch)
-                .filter(record => !recordExpired(record, now) && record.uploadId)
-                .filter(record => Array.isArray(record.uploadedChunks) &&
-                    record.uploadedChunks.length < (record.chunkCount || Infinity))
+                .filter(record => !recordExpired(record, now) && (record.uploadId || record.awaitingUploadId))
+                .filter(record => Array.isArray(record.uploadedChunks))
                 .filter(record => conversationId === undefined || conversationId === null ||
                     Number(record.conversationId) === Number(conversationId))
                 .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
@@ -543,7 +746,13 @@
                 ? Math.round(((record.uploadedChunks || []).length / total) * 100)
                 : 0;
             if (window.showToast) {
-                window.showToast('未完成的上传进度为 ' + pct + '%。' + RESUME_GUIDANCE_TEXT);
+                window.showToast(record.awaitingUploadId
+                    ? '上传会话待确认。' + RESUME_GUIDANCE_TEXT
+                    : record.uploadComplete
+                    ? '附件已上传，发送状态待确认。请在此会话重新选择同一文件继续发送。'
+                    : pct === 100
+                        ? '文件分块已上传，等待服务端合并。' + RESUME_GUIDANCE_TEXT
+                        : '未完成的上传进度为 ' + pct + '%。' + RESUME_GUIDANCE_TEXT);
             }
         }
         return records;
@@ -569,8 +778,12 @@
     window.iChatUploadResume = {
         // Consumed by file-transfer.js (upload flow)
         planUpload: planUpload,
+        withUpload: withUpload,
+        requireScope: requireScope,
         persistSession: persistSession,
         onChunkUploaded: onChunkUploaded,
+        onUploadComplete: onUploadComplete,
+        stageMessage: stageMessage,
         onComplete: onComplete,
         onCancelled: onCancelled,
         discardSession: discardSession,

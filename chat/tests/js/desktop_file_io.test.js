@@ -1258,6 +1258,9 @@ test('a download above the image preview limit still saves the file', async () =
   const toasts = [];
   let nativeCalls = 0;
   let downloadCalls = 0;
+  let mimeType = 'image/png';
+  let denied = false;
+  const objectUrls = [], revokedUrls = [];
   const makeNode = () => {
     const node = {
       className: '', innerHTML: '', children: [], listeners: {}, attributes: {},
@@ -1288,7 +1291,10 @@ test('a download above the image preview limit still saves the file', async () =
   };
   const context = vm.createContext({
     console, Promise, Object, String, Number, Math, JSON, Error, Array, Boolean,
-    setTimeout, clearTimeout, URL: { createObjectURL: () => 'blob:probe' },
+    setTimeout, clearTimeout, URL: {
+      createObjectURL() { const url = 'blob:probe-' + objectUrls.length; objectUrls.push(url); return url; },
+      revokeObjectURL(url) { revokedUrls.push(url); },
+    },
     Blob, Uint8Array,
     document: {
       createElement: (tag) => {
@@ -1306,8 +1312,9 @@ test('a download above the image preview limit still saves the file', async () =
         saveBlobToDisk: async () => { nativeCalls += 1; return { status: 'saved', token: 'tok', fileName: 'large.png' }; },
         fetchAndDecryptFile: async () => {
           downloadCalls += 1;
+          if (denied) throw Object.assign(new Error('forbidden'), { status: 403, code: 'download_chunk_http_403' });
           return {
-            blob: new Blob([new Uint8Array(11 * 1024 * 1024)], { type: 'image/png' }),
+            blob: new Blob([new Uint8Array(11 * 1024 * 1024)], { type: mimeType }),
             metadata: { original_name: 'large.png' },
           };
         },
@@ -1338,6 +1345,17 @@ test('a download above the image preview limit still saves the file', async () =
   assert.equal(preview.classList.contains('hidden'), false);
   assert.equal(created.filter((node) => node.tagName === 'IMG').length, 1,
     'exactly one <img> is appended for the preview');
+  created.find(node => node.tagName === 'IMG').listeners.load();
+  assert.deepEqual(revokedUrls, objectUrls);
+  mimeType = 'application/pdf';
+  await context.__run(button, container, { type: 'single' }, 42);
+  assert.equal(nativeCalls, 2);
+  assert.equal(objectUrls.length, 1, 'an Android-like native save needs no object URL for a plain file');
+  denied = true;
+  await context.__run(button, container, { type: 'single' }, 42);
+  assert.equal(nativeCalls, 2);
+  assert.equal(button.textContent, '附件不可用');
+  assert.match(toasts.at(-1), /无权下载/);
 });
 
 test('every changed asset carries a fresh cache-busting version', () => {

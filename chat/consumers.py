@@ -1,3 +1,4 @@
+from collections import deque
 from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs
 
@@ -75,6 +76,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         if not await self._authorize(sensitive=False, outbound=False, handshake=True):
             return
         self.user_group_name = self.user_group(user.pk)
+        self._recent_upload_completions = deque(maxlen=256)
 
         # R-05 fix: track per-user live connections in the shared cache
         # (Redis across Daphne workers in production, LocMem in single-process
@@ -385,7 +387,15 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         await self._send_channel_event('message.deleted', event)
 
     async def file_upload_completed(self, event):
-        await self._send_channel_event('file.upload.completed', event)
+        name = 'file.upload.completed'
+        if not await self._authorize(event=name):
+            return
+        file_id = event['data']['file_id']
+        # Redis can enqueue the event before its reply is lost. In that case
+        # a later HTTP retry can publish the same file_id again.
+        if file_id not in self._recent_upload_completions:
+            await self._send_event(name, data=event['data'])
+            self._recent_upload_completions.append(file_id)
 
     # ──── Helpers ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 

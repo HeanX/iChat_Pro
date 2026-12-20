@@ -4789,6 +4789,29 @@ input:checked + .slider:before {
   height: 44px;
 }
 
+/* The header already uses gap. Avoid counting the utility margin twice. */
+@media (min-width: 769px) {
+  #sidebar-chat-header > .sidebar-telegram-menu,
+  #sidebar-chat-header > .sidebar-telegram-search {
+    margin-inline: 0;
+  }
+
+  #sidebar-chat-list .telegram-chat-title .user-role-badge {
+    flex: none;
+    margin-inline: 0;
+    padding: 2px 6px;
+    border-radius: 999px;
+    font-size: 11px !important;
+    line-height: 14px !important;
+    font-weight: 500 !important;
+  }
+
+  #sidebar-chat-header #sidebar-search:focus-visible {
+    outline: 2px solid #3390ec;
+    outline-offset: 2px;
+  }
+}
+
 .sidebar-telegram-search span {
   left: 10px;
   padding-left: 0 !important;
@@ -10497,7 +10520,8 @@ input:checked + .slider:before {
   /* Full-bleed message timeline glides behind floating header & composer */
   #message-history-container,
   #ai-history-container {
-    padding: 72px 12px calc(92px + env(safe-area-inset-bottom, 0px)) 12px !important;
+    padding: 72px 12px max(calc(92px + env(safe-area-inset-bottom, 0px)),
+      calc(var(--chat-composer-height, 0px) + 8px)) 12px !important;
   }
 
   .message-bubble-custom {

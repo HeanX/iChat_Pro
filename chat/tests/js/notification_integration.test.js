@@ -392,6 +392,7 @@ test('switching conversations clears the old message DOM before asynchronous his
   h.state.chatSelectionVersion = 1;
   Object.assign(h.state, {
     replyToMessage: null, draftHydration: Promise.resolve(), e2eeKeyReady: true,
+    filePreviewCache: new Map([['previous', {}]]), activeImageViewer: null,
     updateMarkdownPreview() { preview = input.value; },
     setConversationDraft: (id, text) => { drafts[id] = text; },
     refreshConversationDraftPreview() {}, chatInput: input,
@@ -406,6 +407,7 @@ test('switching conversations clears the old message DOM before asynchronous his
   const loading = h.context.selectChat('7');
   assert.equal(h.state.activeChatId, 7);
   assert.deepEqual(timeline, []);
+  assert.equal(h.state.filePreviewCache.size, 0);
   assert.equal(input.value, '');
   assert.equal(input.readOnly, true);
   assert.equal(preview, '');

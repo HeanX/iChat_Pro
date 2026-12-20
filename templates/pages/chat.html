@@ -4,7 +4,7 @@
 {% block title %}Workspace - iChat Pro{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261215-t19-apollo2-r1d1-g1-f1-c1">
+<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261218-t19-sidebar1-r1d1-g1-f1-c1">
 <link rel="stylesheet" href="{% static 'css/e2ee-details.css' %}?v=20261214-e2ee1">
 {% endblock %}
 
@@ -350,11 +350,11 @@
 <script src="{% static 'js/key-vault-ui.js' %}?v=20261215-sync5-g1"></script>
 <script src="{% static 'js/private-chat-e2ee.js' %}?v=20261204-v12-review"></script>
 <script src="{% static 'js/group-chat-e2ee.js' %}?v=20261204-v12-review"></script>
-<script src="{% static 'js/android-chat.js' %}?v=20261214-native2"></script>
-<script src="{% static 'js/upload-resume.js' %}?v=20261215-t19-models1"></script>
-<script src="{% static 'js/download-resume.js' %}?v=20261215-t19-models1"></script>
+<script src="{% static 'js/android-chat.js' %}?v=20261216-apollo6"></script>
+<script src="{% static 'js/upload-resume.js' %}?v=20261218-t19-apollo9"></script>
+<script src="{% static 'js/download-resume.js' %}?v=20261216-t19-apollo6"></script>
 <script src="{% static 'js/history-search.js' %}?v=20261215-t19-models1"></script>
-<script src="{% static 'js/file-transfer.js' %}?v=20261215-t19-models1"></script>
+<script src="{% static 'js/file-transfer.js' %}?v=20261218-t19-apollo9"></script>
 <script src="{% static 'js/context-menu.js' %}?v=20261207-portrait-lg5"></script>
 <script src="{% static 'js/chat-conversation-actions.js' %}?v=20261207-portrait-lg4"></script>
 <script src="{% static 'js/peer-avatars.js' %}?v=r1c1"></script>
@@ -364,7 +364,7 @@
 <script src="{% static 'js/e2ee-details.js' %}?v=20261214-e2ee1"></script>
 <script src="{% static 'js/liquid-glass.js' %}?v=20261208-portrait-lg10"></script>
 <script nonce="{{ request.csp_nonce }}">const groupDocument = '{{ group_document|escapejs }}';</script>
-<script src="{% static 'js/chat.js' %}?v=20261215-t19-apollo2-r1d1-g1-f1-c1"></script>
+<script src="{% static 'js/chat.js' %}?v=20261218-t19-sidebar1-r1d1-g1-f1-c1"></script>
 <script nonce="{{ request.csp_nonce }}">
   function exportLocalKeyBackup() {
     try {

@@ -4,8 +4,8 @@
 {% block title %}Workspace - iChat Pro{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261220-t19-m21">
-<link rel="stylesheet" href="{% static 'css/telegram-craft.css' %}?v=20261220-t19-m21">
+<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261220-t19-m23">
+<link rel="stylesheet" href="{% static 'css/telegram-craft.css' %}?v=20261220-t19-m23">
 <link rel="stylesheet" href="{% static 'css/e2ee-details.css' %}?v=20261214-e2ee1">
 {% endblock %}
 
@@ -16,9 +16,9 @@
       const saved = JSON.parse(localStorage.getItem('ichat_general') || '{}');
       const wallpaper = saved.wallpaper || 'default';
       const WALLPAPER_COLORS = {
-        default: '#deecf9',
-        green: '#d4e6c9',
-        blue: '#d7ebff',
+        default: '#9ab886',
+        green: '#9ab886',
+        blue: '#a9d6ef',
         purple: '#ebdcf9',
         pink: '#fce7f3',
         orange: '#ffedd5',
@@ -42,9 +42,8 @@
       
       if (isDark && color) {
         const darkWallpapers = {
-          '#deecf9': '#0f1218', // Default Dark Solid
-          '#d4e6c9': '#1b2a1c', // Green
-          '#d7ebff': '#1c2536', // Blue
+          '#9ab886': '#0f0f0f', // Default Dark Solid (tweb Night)
+          '#a9d6ef': '#16263a', // Blue (tweb Tinted)
           '#ebdcf9': '#231c2d', // Purple
           '#fce7f3': '#2d1c25', // Pink
           '#ffedd5': '#2d221c', // Orange
@@ -372,7 +371,7 @@
 <script src="{% static 'js/core/navigation.js' %}?v=20261220-t19-m5"></script>
 <script src="{% static 'js/components/scroll-to-bottom.js' %}?v=20261220-t19-m5"></script>
 <script src="{% static 'js/components/emoji-picker.js' %}?v=20261220-t19-m5"></script>
-<script src="{% static 'js/chat.js' %}?v=20261220-t19-m21"></script>
+<script src="{% static 'js/chat.js' %}?v=20261220-t19-m23"></script>
 <script src="{% static 'js/services/drafts.js' %}?v=20261220-t19-m5"></script>
 <script src="{% static 'js/services/chat-sync.js' %}?v=20261220-t19-m16"></script>
 <script src="{% static 'js/services/chat-send.js' %}?v=20261220-t19-m5"></script>

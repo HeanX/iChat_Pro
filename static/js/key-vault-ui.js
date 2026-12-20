@@ -254,11 +254,17 @@
     if (el.hidden) return;
     el.dataset.synced = String(info.hasActiveRoamingKey);
     find('[data-vault-sync-summary]').textContent = info.hasActiveRoamingKey
-      ? t('compat_synced', info.activeKeyVersion)
-      : t('compat_unsynced', info.activeKeyVersion);
+      ? t('compat_synced')
+      : t('compat_unsynced');
+    const desc = find('[data-vault-sync-desc]');
+    if (desc) {
+      desc.textContent = info.hasActiveRoamingKey
+        ? t('compat_synced_desc')
+        : t('compat_unsynced_desc');
+    }
     const gap = find('[data-vault-history-gap]');
     gap.hidden = !client.missingVersions?.length;
-    gap.textContent = gap.hidden ? '' : t('history_gap', client.missingVersions.map(v => 'v' + v).join(', '));
+    gap.textContent = gap.hidden ? '' : t('history_gap');
   }
 
   function syncRoamingCompat() {
@@ -1083,11 +1089,25 @@
 
   vault.renderSyncStatus = (subtitle, label) => {
     if (!online || client.state !== 'unlocked') return;
-    const { activeKeyVersion, hasActiveRoamingKey } = client.compatSyncStatus();
+    const { hasActiveRoamingKey } = client.compatSyncStatus();
+    const hasGap = Boolean(client.missingVersions?.length);
     if (subtitle) subtitle.textContent = t('manage_vault');
-    if (label) label.textContent = client.missingVersions.length
-      ? t('history_gap', client.missingVersions.map(v => 'v' + v).join(', '))
-      : t(hasActiveRoamingKey ? 'compat_synced' : 'compat_unsynced', activeKeyVersion);
+    if (label) label.textContent = t(hasActiveRoamingKey ? 'compat_synced' : 'compat_unsynced');
+    const historyNote = document.getElementById('key-history-note');
+    if (historyNote) {
+      historyNote.hidden = !hasGap;
+      historyNote.textContent = hasGap ? t('history_gap') : '';
+    }
+    const syncPill = document.getElementById('key-sync-state-display');
+    if (syncPill) {
+      const stateKey = !hasActiveRoamingKey
+        ? 'privacy_sync_pending'
+        : hasGap
+          ? 'privacy_sync_partial'
+          : 'privacy_sync_ok';
+      syncPill.textContent = window.t?.(stateKey) || (hasActiveRoamingKey ? 'Synced' : 'Update needed');
+      syncPill.dataset.state = !hasActiveRoamingKey ? 'warn' : hasGap ? 'partial' : 'ok';
+    }
   };
   vault.sessionState = () => ({
     ready: connected, unlocked: client.state === 'unlocked', managed: vault.managed(manager.accountId()),

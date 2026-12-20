@@ -925,7 +925,7 @@ function confirmRotatedPeerFingerprint(key, context = {}) {
         ? '联系人的端到端加密安全密钥已变更，请通过线下或语音核对新指纹后再信任：'
         : 'This contact changed their end-to-end encryption key. Verify the new fingerprint out-of-band before trusting:');
   const oldLabel = isZh ? '此前已信任指纹' : 'Previously Trusted Fingerprint';
-  const newLabel = isZh ? `新密钥指纹（v${key.key_version}）` : `New Key Fingerprint (v${key.key_version})`;
+  const newLabel = isZh ? '新安全指纹' : 'New Safety Fingerprint';
   const cancelLabel = isZh ? '暂不信任' : 'Cancel';
   const confirmLabel = isZh ? '已核对，信任此成员新指纹' : 'Verified — Trust This New Fingerprint';
 
@@ -4334,6 +4334,27 @@ function chooseKeyBackup() {
   document.getElementById('key-import-input').click();
 }
 
+async function copyKeyFingerprint() {
+  const fpEl = document.getElementById('key-fingerprint-display');
+  const raw = fpEl?.textContent?.trim();
+  if (!raw || raw === '—') return;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(raw.replace(/\s+/g, ' '));
+    }
+    window.showToast?.(window.t?.('privacy_fp_copied') || 'Safety fingerprint copied');
+  } catch {
+    _showKeyMsg(window.t?.('privacy_fp_copied') || 'Safety fingerprint copied');
+  }
+}
+
+function setCryptoActionLabel(btn, text) {
+  if (!btn) return;
+  const label = btn.querySelector('[data-i18n]');
+  if (label) label.textContent = text;
+  else btn.textContent = text;
+}
+
 function displayKeyFingerprint(value) {
   const groups = formatFingerprint(value).split(' ');
   return groups.map((group, index) => (index && index % 4 === 0 ? '\n' : index ? ' ' : '') + group).join('');
@@ -4363,17 +4384,24 @@ async function refreshKeyUI() {
     if (statusText) statusText.textContent = window.t('privacy_ready');
     if (genBtn) {
       genBtn.disabled = false;
-      genBtn.textContent = window.t('privacy_reinit');
+      setCryptoActionLabel(genBtn, window.t('privacy_reinit'));
     }
     if (uploadBtn) uploadBtn.disabled = false;
+    const syncPill = document.getElementById('key-sync-state-display');
+    if (syncPill && (!syncPill.textContent || syncPill.textContent === '—')) {
+      syncPill.textContent = window.t('privacy_sync_ok') || 'Synced';
+      syncPill.dataset.state = 'ok';
+    }
     window.iChatKeyVault?.renderSyncStatus?.(null, statusText);
   } else {
     if (statusText) statusText.textContent = window.t('privacy_empty');
     if (genBtn) {
       genBtn.disabled = false;
-      genBtn.textContent = window.t('privacy_init');
+      setCryptoActionLabel(genBtn, window.t('privacy_init'));
     }
     if (uploadBtn) uploadBtn.disabled = true;
+    const historyNote = document.getElementById('key-history-note');
+    if (historyNote) historyNote.hidden = true;
   }
 
   try {
@@ -4421,8 +4449,8 @@ async function keyMgrGenerate() {
   try {
     const kmgr = _kmgr();
     if (!kmgr) throw new Error('Key manager is not available.');
-    const record = await kmgr.initialize();
-    _showKeyMsg(`ECDH P-256 keys initialized and synced. Version: ${record.key_version}`);
+    await kmgr.initialize();
+    _showKeyMsg(window.t('privacy_ready') || 'Encryption keys initialized and synced.');
     await refreshKeyUI();
     await refreshSecurityStatus();
   } catch (err) {
@@ -4430,7 +4458,7 @@ async function keyMgrGenerate() {
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = window.t('privacy_init');
+      setCryptoActionLabel(btn, window.t('privacy_reinit') || window.t('privacy_init'));
     }
   }
 }

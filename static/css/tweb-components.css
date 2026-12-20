@@ -2877,3 +2877,262 @@ html[data-theme="dark"] .date-divider-pill {
   border-color: rgba(255, 255, 255, 0.08);
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.54);
 }
+
+/* ==========================================================================
+   2026 Telegram Web K — Encryption Keys & Security Status Sidebar Pages
+   ========================================================================== */
+#sidebar-view-privacy-keys .crypto-page,
+#sidebar-view-privacy-status .crypto-page {
+  padding: 8px 12px 24px !important;
+  gap: 12px !important;
+}
+
+#sidebar-view-privacy-keys .crypto-hero,
+#sidebar-view-privacy-status .crypto-hero {
+  padding: 10px 8px 4px !important;
+}
+
+#sidebar-view-privacy-keys .crypto-symbol,
+#sidebar-view-privacy-status .crypto-symbol {
+  width: 56px !important;
+  height: 56px !important;
+  border-radius: 50% !important;
+  border: 0 !important;
+  background: linear-gradient(180deg, #5fd86b 0%, #34c759 100%) !important;
+  color: #ffffff !important;
+  box-shadow: 0 6px 18px rgba(52, 199, 89, 0.24) !important;
+}
+
+#sidebar-view-privacy-keys .crypto-symbol svg,
+#sidebar-view-privacy-status .crypto-symbol svg {
+  width: 26px !important;
+  height: 26px !important;
+  stroke: #ffffff !important;
+}
+
+#sidebar-view-privacy-keys .crypto-hero h3,
+#sidebar-view-privacy-status .crypto-hero h3 {
+  font-size: 17px !important;
+  font-weight: 700 !important;
+  color: var(--color-text-main, #000000) !important;
+}
+
+#sidebar-view-privacy-keys .crypto-hero p {
+  font-size: 13px !important;
+  color: var(--color-text-secondary, #707579) !important;
+  max-width: 280px !important;
+}
+
+.crypto-history-note {
+  padding: 11px 14px;
+  border-radius: 16px;
+  background: rgba(245, 158, 11, 0.11);
+  color: #9a5b08;
+  font-size: 12.5px;
+  line-height: 1.48;
+  text-align: left;
+}
+
+[data-theme="dark"] .crypto-history-note {
+  background: rgba(251, 191, 36, 0.12);
+  color: #fbbf24;
+}
+
+#sidebar-view-privacy-keys .crypto-primary {
+  width: 100% !important;
+  height: 46px !important;
+  border-radius: 14px !important;
+  border: 0 !important;
+  background: #3390ec !important;
+  color: #ffffff !important;
+  font-size: 14.5px !important;
+  font-weight: 600 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 8px !important;
+  box-shadow: none !important;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+#sidebar-view-privacy-keys .crypto-primary:hover {
+  background: #2780d9 !important;
+}
+
+#sidebar-view-privacy-keys .crypto-primary span,
+#sidebar-view-privacy-keys .crypto-primary svg {
+  color: #ffffff !important;
+  stroke: #ffffff !important;
+}
+
+[data-theme="dark"] #sidebar-view-privacy-keys .crypto-primary {
+  background: #8774e1 !important;
+  color: #ffffff !important;
+}
+
+[data-theme="dark"] #sidebar-view-privacy-keys .crypto-primary:hover {
+  background: #7662d6 !important;
+}
+
+#sidebar-view-privacy-keys .crypto-card,
+#sidebar-view-privacy-status .crypto-card {
+  border-radius: 20px !important;
+  border: 0 !important;
+  background: #ffffff !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) !important;
+  padding: 14px 16px !important;
+}
+
+[data-theme="dark"] #sidebar-view-privacy-keys .crypto-card,
+[data-theme="dark"] #sidebar-view-privacy-status .crypto-card {
+  background: #212121 !important;
+  box-shadow: none !important;
+}
+
+.crypto-print-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.crypto-print-head .crypto-print-label {
+  margin-bottom: 0 !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  color: #707579 !important;
+}
+
+[data-theme="dark"] .crypto-print-head .crypto-print-label {
+  color: #aaaaaa !important;
+}
+
+.crypto-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 0;
+  background: rgba(51, 144, 236, 0.11);
+  color: #3390ec;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+.crypto-copy-btn:hover {
+  background: rgba(51, 144, 236, 0.18);
+}
+
+[data-theme="dark"] .crypto-copy-btn {
+  background: rgba(135, 116, 225, 0.18);
+  color: #b7a8ff;
+}
+
+.crypto-copy-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+#sidebar-view-privacy-keys .crypto-print code {
+  border: 0 !important;
+  border-radius: 14px !important;
+  background: #f4f4f5 !important;
+  padding: 12px 14px !important;
+  text-align: center;
+  font-size: 13px !important;
+  letter-spacing: 0.06em !important;
+}
+
+[data-theme="dark"] #sidebar-view-privacy-keys .crypto-print code {
+  background: #181818 !important;
+}
+
+#sidebar-view-privacy-keys .crypto-pill[data-state="ok"] {
+  background: rgba(52, 199, 89, 0.13) !important;
+  border-color: transparent !important;
+  color: #1f8f3d !important;
+}
+
+[data-theme="dark"] #sidebar-view-privacy-keys .crypto-pill[data-state="ok"] {
+  background: rgba(52, 199, 89, 0.18) !important;
+  color: #6ee787 !important;
+}
+
+#sidebar-view-privacy-keys .crypto-pill[data-state="partial"],
+#sidebar-view-privacy-keys .crypto-pill[data-state="warn"] {
+  background: rgba(245, 158, 11, 0.14) !important;
+  border-color: transparent !important;
+  color: #9a5b08 !important;
+}
+
+[data-theme="dark"] #sidebar-view-privacy-keys .crypto-pill[data-state="partial"],
+[data-theme="dark"] #sidebar-view-privacy-keys .crypto-pill[data-state="warn"] {
+  background: rgba(251, 191, 36, 0.18) !important;
+  color: #fbbf24 !important;
+}
+
+#sidebar-view-privacy-keys .crypto-tools {
+  border-radius: 20px !important;
+  background: #ffffff !important;
+  border: 0 !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) !important;
+  overflow: hidden;
+}
+
+[data-theme="dark"] #sidebar-view-privacy-keys .crypto-tools {
+  background: #212121 !important;
+  box-shadow: none !important;
+}
+
+#sidebar-view-privacy-keys .crypto-tools-body {
+  padding: 2px 8px 10px !important;
+  border-top: 1px solid rgba(0, 0, 0, 0.06) !important;
+}
+
+[data-theme="dark"] #sidebar-view-privacy-keys .crypto-tools-body {
+  border-top-color: rgba(255, 255, 255, 0.06) !important;
+}
+
+#sidebar-view-privacy-keys .crypto-action {
+  border-radius: 12px !important;
+  padding: 9px 10px !important;
+  gap: 12px !important;
+}
+
+#sidebar-view-privacy-keys .crypto-action-icon {
+  width: 30px !important;
+  height: 30px !important;
+  border-radius: 50% !important;
+  border: 0 !important;
+  color: #ffffff !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+#sidebar-view-privacy-keys .crypto-action-icon svg {
+  width: 15px !important;
+  height: 15px !important;
+  stroke: #ffffff !important;
+}
+
+#sidebar-view-privacy-keys .crypto-icon-blue {
+  background: linear-gradient(180deg, #4fa4f7 0%, #2b83db 100%) !important;
+}
+
+#sidebar-view-privacy-keys .crypto-icon-green {
+  background: linear-gradient(180deg, #5fd86b 0%, #3ec14e 100%) !important;
+}
+
+#sidebar-view-privacy-keys .crypto-icon-indigo {
+  background: linear-gradient(180deg, #a085f5 0%, #7658d8 100%) !important;
+}
+
+#sidebar-view-privacy-keys .crypto-icon-amber {
+  background: linear-gradient(180deg, #ffb443 0%, #eb8c15 100%) !important;
+}

@@ -216,7 +216,15 @@
           toast(!current.power_saving ? '省电模式已启用' : '省电模式已停用');
         }
         if (action === 'wallpaper') {
-          toast('请选择下方壁纸预览');
+          const strip = root.querySelector('.wallpaper-strip');
+          if (strip) {
+            strip.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            strip.style.outline = '2px solid var(--tg-blue, #3390ec)';
+            strip.style.outlineOffset = '4px';
+            strip.style.borderRadius = '16px';
+            setTimeout(function() { strip.style.outline = ''; }, 900);
+          }
+          toast('请在下方选择聊天壁纸');
         }
       });
     }

@@ -2508,3 +2508,294 @@ html[data-theme="dark"] .date-divider-pill {
     max-width: clamp(300px, var(--sidebar-user-width, 340px), 420px) !important;
   }
 }
+
+/* ============================================================================
+ * 16. Right Details Panel 1:1 2026 Telegram Web K Redesign
+ * Bold hero title, 3 floating 16px quick action tiles, flattened Encryption card,
+ * and ONE unified 20px Members/Media/Links tabbed card.
+ * ============================================================================ */
+#right-panel #details-avatar {
+  width: 100px !important;
+  height: 100px !important;
+  font-size: 36px !important;
+}
+
+#right-panel .chat-details-hero .chat-details-heading #details-name,
+#right-panel #details-name {
+  font-size: 20px !important;
+  font-weight: 600 !important;
+  color: #000000 !important;
+  opacity: 1 !important;
+  margin-top: 6px !important;
+}
+
+[data-theme="dark"] #right-panel .chat-details-hero .chat-details-heading #details-name,
+[data-theme="dark"] #right-panel #details-name {
+  color: #ffffff !important;
+  opacity: 1 !important;
+}
+
+#right-panel #details-status {
+  font-size: 13.5px !important;
+  color: #707579 !important;
+}
+
+[data-theme="dark"] #right-panel #details-status {
+  color: #aaaaaa !important;
+}
+
+/* 3 Separate Floating 16px Quick Action Tiles (Search / Media / Files) */
+#right-panel #right-panel-actions-card.chat-details-actions {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 8px !important;
+  padding: 0 !important;
+  margin: 0 0 12px !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+}
+
+#right-panel #right-panel-actions-card.chat-details-actions button {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 5px !important;
+  height: 62px !important;
+  padding: 8px 6px !important;
+  border-radius: 16px !important;
+  background: #ffffff !important;
+  color: #3390ec !important;
+  border: 0 !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+  transition: background-color 0.14s ease, transform 0.12s ease !important;
+}
+
+#right-panel #right-panel-actions-card.chat-details-actions button:hover {
+  background: #fbfbfc !important;
+  transform: translateY(-1px);
+}
+
+#right-panel #right-panel-actions-card.chat-details-actions button:active {
+  transform: scale(0.97);
+}
+
+[data-theme="dark"] #right-panel #right-panel-actions-card.chat-details-actions button {
+  background: #212121 !important;
+  color: #8774e1 !important;
+  border: 1px solid rgba(255, 255, 255, 0.05) !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28) !important;
+}
+
+[data-theme="dark"] #right-panel #right-panel-actions-card.chat-details-actions button:hover {
+  background: #282828 !important;
+}
+
+/* Flattened Single-Layer Encryption Card (eliminates triple-nested gray/white boxes) */
+#right-panel #right-panel-encryption-card .chat-details-security-box {
+  background: transparent !important;
+  border: 0 !important;
+  padding: 6px 0 0 !important;
+  margin: 0 !important;
+  box-shadow: none !important;
+  gap: 10px !important;
+}
+
+#right-panel #right-panel-encryption-card .chat-details-mini-row {
+  padding: 6px 0 !important;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.05) !important;
+}
+
+[data-theme="dark"] #right-panel #right-panel-encryption-card .chat-details-mini-row {
+  border-bottom-color: rgba(255, 255, 255, 0.06) !important;
+}
+
+#right-panel #right-panel-encryption-card .chat-details-fingerprint-wrap {
+  gap: 8px !important;
+  padding-top: 2px !important;
+}
+
+#right-panel #right-panel-encryption-card #details-fingerprint {
+  background: #f4f4f5 !important;
+  border: 0 !important;
+  border-radius: 12px !important;
+  padding: 10px 12px !important;
+  color: #3f464e !important;
+  font-size: 12.5px !important;
+  line-height: 1.45 !important;
+}
+
+[data-theme="dark"] #right-panel #right-panel-encryption-card #details-fingerprint {
+  background: #181818 !important;
+  color: #c8cdd3 !important;
+}
+
+#right-panel #right-panel-reset-key-btn.chat-details-reset-btn {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 12px !important;
+  color: #df3f40 !important;
+  padding: 9px 12px !important;
+  font-size: 13.5px !important;
+  font-weight: 500 !important;
+  transition: background-color 0.14s ease !important;
+}
+
+#right-panel #right-panel-reset-key-btn.chat-details-reset-btn:hover {
+  background: rgba(223, 63, 64, 0.08) !important;
+}
+
+[data-theme="dark"] #right-panel #right-panel-reset-key-btn.chat-details-reset-btn {
+  color: #ff595a !important;
+}
+
+[data-theme="dark"] #right-panel #right-panel-reset-key-btn.chat-details-reset-btn:hover {
+  background: rgba(255, 89, 90, 0.12) !important;
+}
+
+/* Unified Single 20px Card for Group Tabs (Members / Media / Links) + List */
+#right-panel #right-panel-group-section:not(.hidden) {
+  display: flex !important;
+  flex-direction: column !important;
+  background: #ffffff !important;
+  border-radius: 20px !important;
+  overflow: hidden !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) !important;
+  margin: 0 0 12px !important;
+  gap: 0 !important;
+}
+
+[data-theme="dark"] #right-panel #right-panel-group-section:not(.hidden) {
+  background: #212121 !important;
+  border: 1px solid rgba(255, 255, 255, 0.05) !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28) !important;
+}
+
+#right-panel #right-panel-group-section .chat-details-tabs {
+  border-radius: 0 !important;
+  margin: 0 !important;
+  padding: 0 10px !important;
+  box-shadow: none !important;
+  border: 0 !important;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06) !important;
+  background: transparent !important;
+}
+
+[data-theme="dark"] #right-panel #right-panel-group-section .chat-details-tabs {
+  border-bottom-color: rgba(255, 255, 255, 0.07) !important;
+}
+
+#right-panel #right-panel-group-section .chat-details-members-card {
+  border-radius: 0 !important;
+  margin: 0 !important;
+  padding: 10px 6px 8px !important;
+  box-shadow: none !important;
+  border: 0 !important;
+  background: transparent !important;
+}
+
+#right-panel #right-panel-group-section .chat-details-card-header {
+  padding: 4px 10px 8px !important;
+}
+
+#right-panel .chat-details-member-row {
+  border-radius: 12px !important;
+  padding: 7px 10px !important;
+  border: 0 !important;
+  transition: background-color 0.14s ease !important;
+}
+
+#right-panel .chat-details-member-row:hover {
+  background: #f4f4f5 !important;
+}
+
+[data-theme="dark"] #right-panel .chat-details-member-row:hover {
+  background: rgba(255, 255, 255, 0.06) !important;
+}
+
+.chat-details-group-shared-inline {
+  padding: 4px 0 8px;
+}
+
+/* ============================================================================
+ * 17. Internal Settings Subpage Component Layout Sync + Live Font Size
+ * Clean 12px hover-pill rows, ZERO harsh inner dividers, uniform padding across
+ * all 9 settings subviews, plus live --message-font-size on chat bubbles.
+ * ============================================================================ */
+.message-text-content {
+  font-size: var(--message-font-size, 15px);
+}
+
+@media (min-width: 768px) {
+  #sidebar-container .stickers-divider,
+  #sidebar-container .lang-inner-divider {
+    display: none !important;
+  }
+
+  #sidebar-container .privacy-row,
+  #sidebar-container .storage-row,
+  #sidebar-container .notification-row,
+  #sidebar-container .stickers-row,
+  #sidebar-container .lang-toggle-row,
+  #sidebar-container .lang-radio-row,
+  #sidebar-container .folder-item,
+  #sidebar-container .folder-option,
+  #sidebar-container .general-row,
+  #sidebar-container .general-option {
+    border-top: 0 !important;
+    border-bottom: 0 !important;
+    border-radius: 12px !important;
+    padding: 8px 12px !important;
+    min-height: 46px !important;
+    transition: background-color 0.14s ease !important;
+  }
+
+  #sidebar-container .privacy-row:hover,
+  #sidebar-container .storage-row:hover,
+  #sidebar-container .notification-row:hover,
+  #sidebar-container .stickers-row:hover,
+  #sidebar-container .lang-toggle-row:hover,
+  #sidebar-container .lang-radio-row:hover,
+  #sidebar-container .folder-item:hover,
+  #sidebar-container .folder-option:hover,
+  #sidebar-container .general-row:hover,
+  #sidebar-container .general-option:hover {
+    background: #f4f4f5 !important;
+  }
+
+  [data-theme="dark"] #sidebar-container .privacy-row:hover,
+  [data-theme="dark"] #sidebar-container .storage-row:hover,
+  [data-theme="dark"] #sidebar-container .notification-row:hover,
+  [data-theme="dark"] #sidebar-container .stickers-row:hover,
+  [data-theme="dark"] #sidebar-container .lang-toggle-row:hover,
+  [data-theme="dark"] #sidebar-container .lang-radio-row:hover,
+  [data-theme="dark"] #sidebar-container .folder-item:hover,
+  [data-theme="dark"] #sidebar-container .folder-option:hover,
+  [data-theme="dark"] #sidebar-container .general-row:hover,
+  [data-theme="dark"] #sidebar-container .general-option:hover {
+    background: rgba(255, 255, 255, 0.06) !important;
+  }
+
+  #sidebar-container .general-section-title,
+  #sidebar-container .privacy-section-title,
+  #sidebar-container .storage-section-title,
+  #sidebar-container .folders-section-title,
+  #sidebar-container .stickers-section-header,
+  #sidebar-container .lang-section-header,
+  #sidebar-container .notification-card h3,
+  #sidebar-container .sessions-card h3 {
+    padding: 8px 12px 6px !important;
+    margin: 0 !important;
+  }
+
+  #sidebar-container .general-card .general-section-title,
+  #sidebar-container .notification-card h3,
+  #sidebar-container .sessions-card h3 {
+    padding-left: 2px !important;
+    padding-top: 2px !important;
+  }
+}

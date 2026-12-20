@@ -162,59 +162,117 @@
         + _esc(t.label) + (t.count ? ' (' + t.count + ')' : '') + '</button>';
     }).join('') + '<button type="button" class="shared-browser-close" data-shared-close="1" aria-label="Close">&times;</button></div>';
 
-    var body = '';
+    card.innerHTML = tabBar + buildSharedItemsHtml(tab, items);
+    card.classList.remove('hidden');
+  }
+
+  function buildSharedItemsHtml(tab, items) {
     if (tab === 'media') {
       if (!items.media.length) {
-        body = '<div class="shared-empty">' + _tx('No shared media in this chat yet', '此会话暂无共享图片或视频') + '</div>';
-      } else {
-        body = '<div class="shared-list">' + items.media.map(function (m) {
-          return '<button type="button" class="shared-item-row" data-jump-msg="' + _esc(m.id) + '">'
-            + '<span class="shared-item-badge">🖼</span>'
-            + '<span class="shared-item-copy"><span class="shared-item-title">' + _esc(m.name) + '</span>'
-            + '<span class="shared-item-meta">' + _esc([formatBytesCompact(m.size), m.time].filter(Boolean).join(' · ')) + '</span></span>'
-            + '</button>';
-        }).join('') + '</div>';
+        return '<div class="shared-empty">' + _tx('No shared media in this chat yet', '此会话暂无共享图片或视频') + '</div>';
       }
-    } else if (tab === 'files') {
-      if (!items.files.length) {
-        body = '<div class="shared-empty">' + _tx('No shared files in this chat yet', '此会话暂无共享文件') + '</div>';
-      } else {
-        body = '<div class="shared-list">' + items.files.map(function (f) {
-          return '<button type="button" class="shared-item-row" data-jump-msg="' + _esc(f.id) + '">'
-            + '<span class="shared-item-badge">📄</span>'
-            + '<span class="shared-item-copy"><span class="shared-item-title">' + _esc(f.name) + '</span>'
-            + '<span class="shared-item-meta">' + _esc([formatBytesCompact(f.size), f.time].filter(Boolean).join(' · ')) + '</span></span>'
-            + '</button>';
-        }).join('') + '</div>';
-      }
-    } else {
-      if (!items.links.length) {
-        body = '<div class="shared-empty">' + _tx('No shared links in this chat yet', '此会话暂无共享链接') + '</div>';
-      } else {
-        body = '<div class="shared-list">' + items.links.map(function (l) {
-          return '<a class="shared-item-row" href="' + _esc(l.url) + '" target="_blank" rel="noopener noreferrer">'
-            + '<span class="shared-item-badge">🔗</span>'
-            + '<span class="shared-item-copy"><span class="shared-item-title">' + _esc(l.url) + '</span>'
-            + '<span class="shared-item-meta">' + _esc(l.time) + '</span></span>'
-            + '</a>';
-        }).join('') + '</div>';
-      }
+      return '<div class="shared-list">' + items.media.map(function (m) {
+        return '<button type="button" class="shared-item-row" data-jump-msg="' + _esc(m.id) + '">'
+          + '<span class="shared-item-badge">🖼</span>'
+          + '<span class="shared-item-copy"><span class="shared-item-title">' + _esc(m.name) + '</span>'
+          + '<span class="shared-item-meta">' + _esc([formatBytesCompact(m.size), m.time].filter(Boolean).join(' · ')) + '</span></span>'
+          + '</button>';
+      }).join('') + '</div>';
     }
+    if (tab === 'files') {
+      if (!items.files.length) {
+        return '<div class="shared-empty">' + _tx('No shared files in this chat yet', '此会话暂无共享文件') + '</div>';
+      }
+      return '<div class="shared-list">' + items.files.map(function (f) {
+        return '<button type="button" class="shared-item-row" data-jump-msg="' + _esc(f.id) + '">'
+          + '<span class="shared-item-badge">📄</span>'
+          + '<span class="shared-item-copy"><span class="shared-item-title">' + _esc(f.name) + '</span>'
+          + '<span class="shared-item-meta">' + _esc([formatBytesCompact(f.size), f.time].filter(Boolean).join(' · ')) + '</span></span>'
+          + '</button>';
+      }).join('') + '</div>';
+    }
+    if (!items.links.length) {
+      return '<div class="shared-empty">' + _tx('No shared links in this chat yet', '此会话暂无共享链接') + '</div>';
+    }
+    return '<div class="shared-list">' + items.links.map(function (l) {
+      return '<a class="shared-item-row" href="' + _esc(l.url) + '" target="_blank" rel="noopener noreferrer">'
+        + '<span class="shared-item-badge">🔗</span>'
+        + '<span class="shared-item-copy"><span class="shared-item-title">' + _esc(l.url) + '</span>'
+        + '<span class="shared-item-meta">' + _esc(l.time) + '</span></span>'
+        + '</a>';
+    }).join('') + '</div>';
+  }
 
-    card.innerHTML = tabBar + body;
-    card.classList.remove('hidden');
+  function renderInlineGroupSharedTab(tabName) {
+    var groupSection = document.getElementById('right-panel-group-section');
+    if (!groupSection) return;
+    var membersCard = groupSection.querySelector('.chat-details-members-card');
+    var inlinePanel = document.getElementById('right-panel-group-shared-inline');
+    if (!inlinePanel) {
+      inlinePanel = document.createElement('div');
+      inlinePanel.id = 'right-panel-group-shared-inline';
+      inlinePanel.className = 'chat-details-group-shared-inline';
+      groupSection.appendChild(inlinePanel);
+    }
+    if (tabName === 'members') {
+      inlinePanel.classList.add('hidden');
+      if (membersCard) membersCard.classList.remove('hidden');
+      return;
+    }
+    var convId = typeof window.activeChatId !== 'undefined' ? window.activeChatId : null;
+    var items = extractSharedItems(convId);
+    inlinePanel.innerHTML = buildSharedItemsHtml(tabName, items);
+    inlinePanel.classList.remove('hidden');
+    if (membersCard) membersCard.classList.add('hidden');
   }
 
   function bindRightPanelSharedActions() {
     var mediaBtn = document.getElementById('right-panel-action-media');
     var filesBtn = document.getElementById('right-panel-action-files');
+    var usernameRow = document.getElementById('right-panel-username-row');
+    var qrBtn = document.getElementById('right-panel-qr-btn');
+
     if (mediaBtn && !mediaBtn.dataset.uxBound) {
       mediaBtn.dataset.uxBound = '1';
-      mediaBtn.addEventListener('click', function () { openSharedBrowser('media'); });
+      mediaBtn.addEventListener('click', function () {
+        var groupSec = document.getElementById('right-panel-group-section');
+        if (groupSec && !groupSec.classList.contains('hidden')) {
+          var mediaTab = groupSec.querySelector('[data-details-tab="media"]');
+          if (mediaTab) {
+            mediaTab.click();
+            groupSec.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            return;
+          }
+        }
+        openSharedBrowser('media');
+      });
     }
     if (filesBtn && !filesBtn.dataset.uxBound) {
       filesBtn.dataset.uxBound = '1';
       filesBtn.addEventListener('click', function () { openSharedBrowser('files'); });
+    }
+    if (usernameRow && !usernameRow.dataset.uxBound) {
+      usernameRow.dataset.uxBound = '1';
+      usernameRow.style.cursor = 'pointer';
+      usernameRow.addEventListener('click', function (ev) {
+        if (ev.target.closest('button')) return;
+        var valEl = document.getElementById('right-panel-username');
+        var raw = valEl ? (valEl.textContent || '').trim() : '';
+        if (!raw || raw === '--') return;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(raw).catch(function () {});
+        }
+        if (typeof window.showToast === 'function') {
+          window.showToast(_tx('Copied ' + raw, '已复制 ' + raw));
+        }
+      });
+    }
+    if (qrBtn && !qrBtn.dataset.uxBound) {
+      qrBtn.dataset.uxBound = '1';
+      qrBtn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        if (typeof window.showQRCodeModal === 'function') window.showQRCodeModal();
+      });
     }
     document.addEventListener('click', function (e) {
       var detailsTab = e.target.closest('#right-panel-group-section [data-details-tab]');
@@ -223,17 +281,10 @@
         document.querySelectorAll('#right-panel-group-section [data-details-tab]').forEach(function (b) {
           b.classList.toggle('is-active', b === detailsTab);
         });
-        var membersCard = document.querySelector('#right-panel-group-section .chat-details-members-card');
-        if (tabName === 'members') {
-          if (membersCard) membersCard.classList.remove('hidden');
-          var shared = document.getElementById('right-panel-shared-browser');
-          if (shared) shared.classList.add('hidden');
-          activeSharedTab = null;
-        } else {
-          if (membersCard) membersCard.classList.add('hidden');
-          activeSharedTab = null;
-          openSharedBrowser(tabName === 'links' ? 'links' : 'media');
-        }
+        var floatingShared = document.getElementById('right-panel-shared-browser');
+        if (floatingShared) floatingShared.classList.add('hidden');
+        activeSharedTab = null;
+        renderInlineGroupSharedTab(tabName);
         return;
       }
       var sharedTabBtn = e.target.closest('#right-panel-shared-browser [data-shared-tab]');
@@ -248,7 +299,7 @@
         activeSharedTab = null;
         return;
       }
-      var jumpBtn = e.target.closest('#right-panel-shared-browser [data-jump-msg]');
+      var jumpBtn = e.target.closest('[data-jump-msg]');
       if (jumpBtn) {
         jumpToMessageInTimeline(jumpBtn.getAttribute('data-jump-msg'));
       }
@@ -567,6 +618,81 @@
       }
     });
   }
+
+  // ── 7. Real About & Help / Keyboard Shortcuts Modals (replaces dead toast stubs) ──
+  function openInfoDialog(id, title, subtitle, bodyHtml) {
+    var existing = document.getElementById(id);
+    if (existing) existing.remove();
+    var modal = document.createElement('div');
+    modal.id = id;
+    modal.className = 'modal-backdrop fixed inset-0 z-[130] flex items-center justify-center p-4';
+    modal.innerHTML =
+      '<div class="workspace-modal-card w-full max-w-[420px] p-6 select-none flex flex-col">'
+      + '<div class="flex items-start justify-between gap-3 mb-3">'
+      +   '<div><h3 class="text-base font-bold">' + _esc(title) + '</h3>'
+      +   (subtitle ? '<p class="text-xs text-textSecondary mt-0.5">' + _esc(subtitle) + '</p>' : '')
+      +   '</div>'
+      +   '<button type="button" data-close-info-modal="1" class="saved-notes-close" aria-label="Close">&times;</button>'
+      + '</div>'
+      + '<div class="text-sm leading-relaxed space-y-2.5">' + bodyHtml + '</div>'
+      + '<div class="flex items-center justify-end gap-2 mt-5">'
+      +   '<button type="button" data-open-shortcuts="1" class="workspace-modal-btn-secondary">' + _tx('Shortcuts', '快捷键设置') + '</button>'
+      +   '<button type="button" data-close-info-modal="1" class="workspace-modal-btn-primary">' + _tx('Got it', '知道了') + '</button>'
+      + '</div>'
+      + '</div>';
+    modal.addEventListener('click', function (ev) {
+      if (ev.target === modal || ev.target.closest('[data-close-info-modal]')) {
+        modal.remove();
+      } else if (ev.target.closest('[data-open-shortcuts]')) {
+        modal.remove();
+        if (typeof window.navigateSidebar === 'function') window.navigateSidebar('sessions-shortcuts');
+      }
+    });
+    document.body.appendChild(modal);
+  }
+
+  function closeMainMenusForModal() {
+    var mainDropdown = document.getElementById('main-menu-dropdown');
+    var mainBtn = document.getElementById('drawer-btn');
+    if (mainDropdown) mainDropdown.classList.add('hidden');
+    if (mainBtn) mainBtn.classList.remove('active');
+    if (typeof window.closeMainMenuMoreSubmenu === 'function') window.closeMainMenuMoreSubmenu();
+  }
+
+  window.showAboutInfo = function (e) {
+    if (e) e.stopPropagation();
+    closeMainMenusForModal();
+    var body =
+      '<div class="p-3 rounded-xl" style="background:rgba(51,144,236,0.08)">'
+      + '<div class="font-semibold" style="color:#3390ec">' + _tx('End-to-End Encrypted Messaging', '端到端安全加密通信') + '</div>'
+      + '<div class="text-xs text-textSecondary mt-1">' + _tx('ECDH P-256 · HKDF-SHA256 · AES-256-GCM local keys never leave your device.', '采用 ECDH P-256 + HKDF-SHA256 + AES-256-GCM，私钥仅保存在本机。') + '</div>'
+      + '</div>'
+      + '<div class="text-xs text-textSecondary">' + _tx('Version: iChat Pro Web K Edition v2.1 (2026)', '版本：iChat Pro Web K Edition v2.1 (2026)') + '</div>';
+    openInfoDialog('ichat-about-modal', _tx('About iChat Pro', '关于 iChat Pro'), _tx('Encrypted Workspace Client', '安全端到端即时通讯客户端'), body);
+  };
+
+  window.showHelpFeedback = function (e) {
+    if (e) e.stopPropagation();
+    closeMainMenusForModal();
+    var rows = [
+      ['Ctrl + K', _tx('Global Search', '全局搜索对话与消息')],
+      ['Ctrl + N', _tx('New Chat / Contacts', '新建对话 / 联系人')],
+      ['Ctrl + ,', _tx('Open Settings', '打开设置')],
+      ['Ctrl + Shift + D', _tx('Toggle Night Mode', '快速切换夜间模式')],
+      ['↑', _tx('Edit Last Sent Message', '编辑上一条已发消息')],
+      ['Esc', _tx('Close Modal / Go Back', '关闭弹窗或返回上一级')]
+    ];
+    var list = rows.map(function (r) {
+      return '<div class="flex items-center justify-between py-1">'
+        + '<span class="text-xs">' + _esc(r[1]) + '</span>'
+        + '<kbd class="shortcut-key">' + _esc(r[0]) + '</kbd>'
+        + '</div>';
+    }).join('');
+    var body =
+      '<div class="text-xs text-textSecondary mb-2">' + _tx('Tip: Export or pair your encryption key under Settings → Privacy & Security → Encryption Keys.', '提示：更换设备时可在「设置 → 隐私和安全 → 管理加密密钥」导出或扫码同步私钥。') + '</div>'
+      + '<div class="divide-y divide-borderColor/40">' + list + '</div>';
+    openInfoDialog('ichat-help-modal', _tx('Help & Keyboard Shortcuts', '帮助与快捷键指南'), _tx('Quick reference for iChat Pro', '常用操作与快捷方式速查'), body);
+  };
 
   function init() {
     syncNightModeSwitch();

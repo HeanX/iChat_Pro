@@ -549,8 +549,12 @@ test('Android WebView hard contracts and SVG/hash invariants remain intact', () 
     LIQUID_GLASS_JS.includes("barEl.addEventListener('pointercancel', cancelPointer)"),
     'pointercancel cancels drag without triggering navigation'
   );
+  const AI_ASSISTANT_JS = fs.readFileSync(
+    path.join(__dirname, '../../../static/js/features/ai-assistant.js'),
+    'utf8'
+  );
   assert.ok(
-    CHAT_JS.includes("window.location.hash !== '#ai-assistant-open'"),
+    AI_ASSISTANT_JS.includes("window.location.hash !== '#ai-assistant-open'"),
     'openAiAssistant compares hash with leading #'
   );
   assert.ok(

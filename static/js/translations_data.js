@@ -733,7 +733,7 @@
       disabled: "已停用",
       // Stickers & Emoji
       quick_reactions: "快速回应",
-      suggest_emoji: "根据 Emoji 联想表情",
+      suggest_emoji: "根据输入联想表情",
       loop_animated_stickers: "循环播放动态贴纸",
       emoji: "Emoji",
       suggested_emojis: "推荐的表情",
@@ -795,7 +795,7 @@
       reject_btn: "拒绝",
       remove_btn: "删除",
       message_btn: "发消息",
-      contact_since: "联络自",
+      contact_since: "已添加",
       no_contacts_yet: "暂无联系人。",
       no_contacts_yet_desc: "在上方搜索用户即可添加。",
       search_contacts_placeholder: "搜索联系人...",

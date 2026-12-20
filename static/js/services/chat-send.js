@@ -318,7 +318,7 @@ async function showFingerprintModal() {
     const activeKey = getActiveKeyStatus(contactStatus);
     const keyChanged = contactKeyHasChanged(contactStatus);
     keyEl.textContent = activeKey
-      ? `v${activeKey.key_version}: ${formatFingerprint(activeKey.key_fingerprint)}`
+      ? formatFingerprint(activeKey.key_fingerprint)
       : formatFingerprint(null);
     renderFingerprintModalState(conv, activeKey, keyChanged);
     setSecurityVerificationModalCopy(conv);
@@ -416,8 +416,8 @@ function setSecurityVerificationModalCopy(conv) {
   if (actionBtn && !actionBtn.classList.contains("hidden")) {
     actionBtn.textContent = currentLanguage === "zh" ? "发送安全验证请求" : "Request security verification";
   }
-  if (keyEl && keyEl.textContent && !/^(当前密钥|Current key)/.test(keyEl.textContent)) {
-    keyEl.textContent = (currentLanguage === "zh" ? "当前密钥 " : "Current key ") + keyEl.textContent;
+  if (keyEl && keyEl.textContent) {
+    keyEl.textContent = keyEl.textContent.replace(/^(当前密钥|Current key)\s+/i, '');
   }
 }
 

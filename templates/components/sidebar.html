@@ -538,7 +538,7 @@
                     <input type="checkbox" class="group-member-checkbox-custom w-5 h-5 rounded border-borderColor text-brand-light focus:ring-brand-light bg-transparent" value="{{ peer.id }}" data-ichat-onclick="updateGroupMemberCount()">
                   </div>
                   <!-- Avatar -->
-                  <div class="w-10 h-10 rounded-full text-white flex items-center justify-center font-bold text-sm bg-brand-light flex-shrink-0 overflow-hidden" data-peer-avatar="{{ peer.id }}">
+                  <div class="contacts-avatar w-10 h-10 rounded-full text-white flex items-center justify-center font-bold text-sm flex-shrink-0 overflow-hidden" data-user-id="{{ peer.id }}" data-peer-avatar="{{ peer.id }}">
                     {{ peer.username|slice:":1"|upper }}
                   </div>
                   <!-- Details -->
@@ -559,7 +559,7 @@
                     <input type="checkbox" class="group-member-checkbox-custom w-5 h-5 rounded border-borderColor text-brand-light focus:ring-brand-light bg-transparent" value="{{ peer.id }}" data-ichat-onclick="updateGroupMemberCount()">
                   </div>
                   <!-- Avatar -->
-                  <div class="w-10 h-10 rounded-full text-white flex items-center justify-center font-bold text-sm bg-brand-light flex-shrink-0 overflow-hidden" data-peer-avatar="{{ peer.id }}">
+                  <div class="contacts-avatar w-10 h-10 rounded-full text-white flex items-center justify-center font-bold text-sm flex-shrink-0 overflow-hidden" data-user-id="{{ peer.id }}" data-peer-avatar="{{ peer.id }}">
                     {{ peer.username|slice:":1"|upper }}
                   </div>
                   <!-- Details -->

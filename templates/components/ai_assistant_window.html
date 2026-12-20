@@ -11,7 +11,7 @@
         </button>
 
         <!-- Profile Info (Clicking opens model details panel) -->
-        <div data-ichat-onclick="toggleAiRightPanel()" class="chat-header-profile cursor-pointer" title="Model Info">
+        <div data-ichat-onclick="toggleAiRightPanel()" class="chat-header-profile cursor-pointer" title="模型信息" data-i18n-title="ai_model_info">
           <!-- Sparkles Icon Avatar with Blue-Purple Gradient -->
           <div id="ai-header-avatar" class="chat-header-avatar overflow-hidden">
             <i data-lucide="sparkles" class="w-5.5 h-5.5"></i>
@@ -30,18 +30,18 @@
       <!-- Right Side Actions -->
       <div class="chat-header-actions">
         <!-- AI Search Button -->
-        <button data-ichat-onclick="openAiSearch()" class="chat-header-icon-btn" title="Search AI Messages">
+        <button data-ichat-onclick="openAiSearch()" class="chat-header-icon-btn" title="搜索 AI 消息">
           <i data-lucide="search" class="w-5 h-5"></i>
         </button>
 
         <!-- AI Info Button -->
-        <button data-ichat-onclick="toggleAiRightPanel()" class="chat-header-icon-btn" title="Model Info">
+        <button data-ichat-onclick="toggleAiRightPanel()" class="chat-header-icon-btn" title="模型信息">
           <i data-lucide="info" class="w-5 h-5"></i>
         </button>
 
         <!-- Three dots menu -->
         <div class="relative">
-          <button id="ai-header-more-btn" data-ichat-onclick="toggleAiMoreMenu(event)" class="chat-header-icon-btn" title="More Operations">
+          <button id="ai-header-more-btn" data-ichat-onclick="toggleAiMoreMenu(event)" class="chat-header-icon-btn" title="更多操作" data-i18n-title="more_operations">
             <i data-lucide="more-vertical" class="w-5 h-5"></i>
           </button>
 
@@ -129,7 +129,7 @@
         <!-- AI Message Dispatcher Button -->
         <button data-ichat-onclick="sendAiMessage()" id="ai-send-btn"
           class="telegram-composer-send p-3 bg-brand-light dark:bg-brand-dark hover:opacity-95 text-white rounded-full shadow-md hover:scale-105 transition-all focus:outline-none flex items-center justify-center flex-shrink-0"
-          title="Send to AI">
+          title="发送消息">
           <i data-lucide="send" class="w-5.5 h-5.5"></i>
         </button>
       </div>

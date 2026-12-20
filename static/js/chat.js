@@ -2019,7 +2019,7 @@ async function updateDetailsPanel(conv) {
       const keyChanged = contactKeyHasChanged(contactStatus);
       if (fp) {
         fp.textContent = activeKey
-          ? `v${activeKey.key_version}: ${formatFingerprint(activeKey.key_fingerprint)}`
+          ? formatFingerprint(activeKey.key_fingerprint)
           : formatFingerprint(null);
       }
       setVerificationStatus(verificationStatus, activeKey ? activeKey.trust_status : 'missing', keyChanged);
@@ -2164,7 +2164,7 @@ async function updateDetailsPanelRich(conv) {
       const keyChanged = contactKeyHasChanged(contactStatus);
       if (fp) {
         fp.textContent = activeKey
-          ? `v${activeKey.key_version}: ${formatFingerprint(activeKey.key_fingerprint)}`
+          ? formatFingerprint(activeKey.key_fingerprint)
           : formatFingerprint(null);
       }
       setVerificationStatus(verificationStatus, activeKey ? activeKey.trust_status : "missing", keyChanged);
@@ -3777,9 +3777,15 @@ function setupEventListeners() {
   const chatHeaderInfoBtn = document.getElementById("chat-header-info-btn");
   const closeDetailsBtn = document.querySelector("[data-ichat-onclick='window.toggleRightPanel()'].chat-details-close, #close-details-btn");
 
-  [chatHeaderDetails, chatHeaderInfoBtn].forEach((btn) => {
-    if (btn) btn.addEventListener("click", window.toggleRightPanel);
-  });
+  if (chatHeaderDetails) {
+    chatHeaderDetails.addEventListener("click", (e) => {
+      if (e.target && e.target.closest(".chat-header-e2ee-pill")) return;
+      window.toggleRightPanel(e);
+    });
+  }
+  if (chatHeaderInfoBtn) {
+    chatHeaderInfoBtn.addEventListener("click", window.toggleRightPanel);
+  }
   if (closeDetailsBtn) {
     closeDetailsBtn.addEventListener("click", window.toggleRightPanel);
   }

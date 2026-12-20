@@ -3136,3 +3136,457 @@ html[data-theme="dark"] .date-divider-pill {
 #sidebar-view-privacy-keys .crypto-icon-amber {
   background: linear-gradient(180deg, #ffb443 0%, #eb8c15 100%) !important;
 }
+
+/* ==========================================================================
+   2026 Telegram Web K — Comprehensive Full-App Visual Polish Pass
+   (Edit Profile, Contacts, New Group, Right Panel, AI, Emoji Picker, Toasts)
+   ========================================================================== */
+
+/* 1. Edit Profile (#sidebar-view-settings-profile) — Clean Telegram K Outlined Fields */
+#sidebar-view-settings-profile .profile-edit-view {
+  padding: 6px 12px 24px !important;
+  background: transparent !important;
+}
+
+#sidebar-view-settings-profile .profile-edit-hero {
+  padding: 6px 0 10px !important;
+}
+
+#sidebar-view-settings-profile .profile-edit-avatar {
+  width: 84px !important;
+  height: 84px !important;
+  font-size: 32px !important;
+}
+
+#sidebar-view-settings-profile .profile-edit-card {
+  border-radius: 20px !important;
+  padding: 14px 16px !important;
+  background: #ffffff !important;
+  border: 0 !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) !important;
+  gap: 11px !important;
+}
+
+[data-theme="dark"] #sidebar-view-settings-profile .profile-edit-card {
+  background: #212121 !important;
+  box-shadow: none !important;
+}
+
+#sidebar-view-settings-profile .profile-edit-field {
+  position: relative;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 4px !important;
+  margin: 0 !important;
+}
+
+#sidebar-view-settings-profile .profile-edit-field > span:not(.profile-edit-at-prefix) {
+  position: static !important;
+  transform: none !important;
+  padding: 0 2px !important;
+  background: transparent !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  color: #707579 !important;
+  line-height: 1.3 !important;
+}
+
+[data-theme="dark"] #sidebar-view-settings-profile .profile-edit-field > span:not(.profile-edit-at-prefix) {
+  color: #aaaaaa !important;
+}
+
+#sidebar-view-settings-profile .profile-edit-field input,
+#sidebar-view-settings-profile .profile-edit-field textarea {
+  width: 100% !important;
+  border-radius: 12px !important;
+  border: 1.5px solid rgba(0, 0, 0, 0.11) !important;
+  background: #ffffff !important;
+  color: #000000 !important;
+  font-size: 14px !important;
+  padding: 9px 13px !important;
+  line-height: 1.4 !important;
+  resize: none !important;
+  box-sizing: border-box !important;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
+}
+
+#sidebar-view-settings-profile .profile-edit-field input:focus,
+#sidebar-view-settings-profile .profile-edit-field textarea:focus {
+  border-color: #3390ec !important;
+  box-shadow: 0 0 0 2px rgba(51, 144, 236, 0.14) !important;
+  outline: none !important;
+}
+
+[data-theme="dark"] #sidebar-view-settings-profile .profile-edit-field input,
+[data-theme="dark"] #sidebar-view-settings-profile .profile-edit-field textarea {
+  background: #181818 !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  color: #ffffff !important;
+}
+
+[data-theme="dark"] #sidebar-view-settings-profile .profile-edit-field input:focus,
+[data-theme="dark"] #sidebar-view-settings-profile .profile-edit-field textarea:focus {
+  border-color: #8774e1 !important;
+  box-shadow: 0 0 0 2px rgba(135, 116, 225, 0.22) !important;
+}
+
+#sidebar-view-settings-profile .profile-edit-field-username {
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 0 !important;
+}
+
+#sidebar-view-settings-profile .profile-edit-at-prefix {
+  position: absolute !important;
+  left: 13px !important;
+  top: 50% !important;
+  transform: translateY(-50%) !important;
+  font-size: 14.5px !important;
+  font-weight: 600 !important;
+  color: #3390ec !important;
+  background: transparent !important;
+  padding: 0 !important;
+  pointer-events: none;
+  z-index: 1;
+}
+
+[data-theme="dark"] #sidebar-view-settings-profile .profile-edit-at-prefix {
+  color: #8774e1 !important;
+}
+
+#sidebar-view-settings-profile .profile-edit-field-username input {
+  padding-left: 30px !important;
+}
+
+#sidebar-view-settings-profile .profile-edit-row {
+  margin-top: 2px !important;
+  padding: 10px 8px 4px !important;
+  border-radius: 10px !important;
+  border-top: 1px solid rgba(0, 0, 0, 0.06) !important;
+}
+
+[data-theme="dark"] #sidebar-view-settings-profile .profile-edit-row {
+  border-top-color: rgba(255, 255, 255, 0.07) !important;
+}
+
+#sidebar-view-settings-profile .profile-edit-help {
+  margin: 6px 8px !important;
+  font-size: 12px !important;
+  line-height: 1.42 !important;
+}
+
+#sidebar-view-settings-profile .profile-edit-save-wrap {
+  padding: 6px 0 8px !important;
+}
+
+#sidebar-view-settings-profile .profile-edit-save {
+  height: 44px !important;
+  border-radius: 14px !important;
+  background: #3390ec !important;
+  color: #ffffff !important;
+  font-size: 14.5px !important;
+  font-weight: 600 !important;
+  box-shadow: none !important;
+}
+
+#sidebar-view-settings-profile .profile-edit-save:hover {
+  background: #2780d9 !important;
+}
+
+[data-theme="dark"] #sidebar-view-settings-profile .profile-edit-save {
+  background: #8774e1 !important;
+}
+
+/* 2. Chat Bubble Inline Timestamp Spacing — keeps short messages on ONE crisp line */
+.bubble-self .message-text-content::after,
+.bubble-self .message-text-content > p:last-child::after,
+.bubble-self .message-text-content > p:has(+ .message-meta-spacer:last-child)::after {
+  width: 82px !important;
+}
+
+.bubble-peer .message-text-content::after,
+.bubble-peer .message-text-content > p:last-child::after,
+.bubble-peer .message-text-content > p:has(+ .message-meta-spacer:last-child)::after {
+  width: 64px !important;
+}
+
+/* 3. Right Panel (Private / Group / AI Model Settings) */
+#right-panel #right-panel-protocol {
+  white-space: nowrap !important;
+  font-size: 12.5px !important;
+  letter-spacing: -0.01em;
+}
+
+#right-panel .chat-details-info-main {
+  min-width: 0;
+  flex: 1;
+}
+
+#right-panel .chat-details-info-value {
+  word-break: break-word;
+  line-height: 1.4;
+}
+
+#right-panel #ai-model-endpoint {
+  text-overflow: ellipsis !important;
+  overflow: hidden !important;
+  white-space: nowrap !important;
+  padding-right: 36px !important;
+  border-radius: 12px !important;
+}
+
+#right-panel #ai-model-api-key,
+#right-panel #ai-model-name {
+  border-radius: 12px !important;
+}
+
+#right-panel #ai-model-name {
+  padding-right: 14px !important;
+  cursor: pointer;
+}
+
+#right-panel #ai-model-save-settings {
+  background: #3390ec !important;
+  color: #ffffff !important;
+  border: 0 !important;
+  border-radius: 12px !important;
+  height: 38px !important;
+  font-weight: 600 !important;
+}
+
+#right-panel #ai-model-save-settings:hover {
+  background: #2780d9 !important;
+}
+
+[data-theme="dark"] #right-panel #ai-model-save-settings {
+  background: #8774e1 !important;
+}
+
+#right-panel #ai-model-clear-settings {
+  background: #f4f4f5 !important;
+  color: #374151 !important;
+  border: 0 !important;
+  border-radius: 12px !important;
+  height: 38px !important;
+  font-weight: 500 !important;
+}
+
+#right-panel #ai-model-clear-settings:hover {
+  background: #e9eaec !important;
+}
+
+[data-theme="dark"] #right-panel #ai-model-clear-settings {
+  background: #2c2c2c !important;
+  color: #d4d4d8 !important;
+}
+
+/* AI Assistant Disclaimer Pill — Soft translucent capsule harmonizing with K wallpaper */
+#ai-data-note.ai-data-note {
+  max-width: 680px !important;
+  margin: 0 auto 8px !important;
+  padding: 6px 14px !important;
+  border-radius: 14px !important;
+  background: rgba(255, 255, 255, 0.78) !important;
+  border: 0 !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06) !important;
+  color: #5c6368 !important;
+  font-size: 11.5px !important;
+  line-height: 1.45 !important;
+  text-align: center !important;
+}
+
+[data-theme="dark"] #ai-data-note.ai-data-note {
+  background: rgba(33, 33, 33, 0.84) !important;
+  color: #9e9e9e !important;
+}
+
+/* 4. Contacts & New Group — Clean Telegram Clickable Rows, Circular Checkboxes, 6-Color Avatars */
+.contacts-row-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  text-decoration: none;
+  color: inherit;
+  padding: 4px 0;
+}
+
+.contacts-remove-icon-btn {
+  width: 34px !important;
+  height: 34px !important;
+  border-radius: 50% !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  color: #8e959c !important;
+  background: transparent !important;
+  transition: background-color 0.14s ease, color 0.14s ease !important;
+}
+
+.contacts-remove-icon-btn:hover {
+  background: rgba(229, 57, 53, 0.10) !important;
+  color: #e53935 !important;
+}
+
+#sidebar-view-group-add-members .group-member-checkbox-custom {
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  width: 22px !important;
+  height: 22px !important;
+  border-radius: 50% !important;
+  border: 2px solid #c4c9cf !important;
+  background: transparent !important;
+  cursor: pointer;
+  position: relative;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+[data-theme="dark"] #sidebar-view-group-add-members .group-member-checkbox-custom {
+  border-color: #5a5f65 !important;
+}
+
+#sidebar-view-group-add-members .group-member-checkbox-custom:checked {
+  background-color: #3390ec !important;
+  border-color: #3390ec !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: center !important;
+  background-size: 13px 13px !important;
+}
+
+[data-theme="dark"] #sidebar-view-group-add-members .group-member-checkbox-custom:checked {
+  background-color: #8774e1 !important;
+  border-color: #8774e1 !important;
+}
+
+#sidebar-view-group-add-members .group-add-member-item:nth-child(6n+1) .contacts-avatar {
+  background: linear-gradient(180deg, #a085f5 0%, #7658d8 100%) !important;
+}
+#sidebar-view-group-add-members .group-add-member-item:nth-child(6n+2) .contacts-avatar {
+  background: linear-gradient(180deg, #ff6292 0%, #e53a6c 100%) !important;
+}
+#sidebar-view-group-add-members .group-add-member-item:nth-child(6n+3) .contacts-avatar {
+  background: linear-gradient(180deg, #ffb443 0%, #eb8c15 100%) !important;
+}
+#sidebar-view-group-add-members .group-add-member-item:nth-child(6n+4) .contacts-avatar {
+  background: linear-gradient(180deg, #5fd86b 0%, #3ec14e 100%) !important;
+}
+#sidebar-view-group-add-members .group-add-member-item:nth-child(6n+5) .contacts-avatar {
+  background: linear-gradient(180deg, #4fa4f7 0%, #2b83db 100%) !important;
+}
+#sidebar-view-group-add-members .group-add-member-item:nth-child(6n+6) .contacts-avatar {
+  background: linear-gradient(180deg, #4dd0e1 0%, #00acc1 100%) !important;
+}
+
+/* 5. Emoji Picker (#emoji-picker) — Monochrome SVG Category Tabs + Clean Grid */
+#emoji-picker .emoji-tab-btn {
+  width: 30px !important;
+  height: 30px !important;
+  border-radius: 999px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  color: #707579 !important;
+  transition: background-color 0.14s ease, color 0.14s ease !important;
+}
+
+#emoji-picker .emoji-tab-btn.is-active {
+  background: rgba(51, 144, 236, 0.13) !important;
+  color: #3390ec !important;
+}
+
+[data-theme="dark"] #emoji-picker .emoji-tab-btn {
+  color: #aaaaaa !important;
+}
+
+[data-theme="dark"] #emoji-picker .emoji-tab-btn.is-active {
+  background: rgba(135, 116, 225, 0.22) !important;
+  color: #b7a8ff !important;
+}
+
+/* 6. Privacy Timer Select, Data & Storage Bottom Padding, Sessions Red Ghost Pill */
+#privacy-read-timer {
+  border: 0 !important;
+  background-color: rgba(51, 144, 236, 0.09) !important;
+  color: #3390ec !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  border-radius: 999px !important;
+  padding: 5px 12px !important;
+  cursor: pointer;
+}
+
+[data-theme="dark"] #privacy-read-timer {
+  background-color: rgba(135, 116, 225, 0.18) !important;
+  color: #b7a8ff !important;
+}
+
+/* 7. Toast Container above Floating Composer + Compact 410px Fingerprint Modal */
+#toast-container {
+  position: fixed !important;
+  top: auto !important;
+  bottom: 84px !important;
+  left: 50% !important;
+  transform: translateX(-50%) !important;
+  z-index: 120 !important;
+}
+
+#fingerprint-modal .workspace-modal-card {
+  width: min(410px, calc(100vw - 32px)) !important;
+  max-width: 410px !important;
+  border-radius: 24px !important;
+  border: 0 !important;
+  position: relative !important;
+}
+
+#fingerprint-modal .fp-modal-close-btn {
+  position: absolute !important;
+  top: 14px !important;
+  right: 14px !important;
+  width: 34px !important;
+  height: 34px !important;
+  border-radius: 50% !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+#sidebar-view-data-storage .data-storage-view,
+#sidebar-view-data-storage .storage-settings-view {
+  padding-bottom: 40px !important;
+}
+
+#sidebar-view-data-storage button[disabled] {
+  opacity: 0.58 !important;
+}
+
+#sessions-shortcuts-root .terminate-all-btn {
+  border: 0 !important;
+  border-radius: 14px !important;
+  background: rgba(229, 57, 53, 0.09) !important;
+  color: #e53935 !important;
+  font-weight: 600 !important;
+}
+
+#sessions-shortcuts-root .terminate-all-btn:hover {
+  background: rgba(229, 57, 53, 0.15) !important;
+}
+
+/* 7. Zero Backdrop Blur on ALL Modals (Telegram Web K clean dim overlay) */
+.modal-backdrop,
+#fingerprint-modal,
+#privacy-blocked-modal,
+#drawer-menu-overlay {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+#fingerprint-modal {
+  background: rgba(0, 0, 0, 0.30) !important;
+}
+
+[data-theme="dark"] #fingerprint-modal {
+  background: rgba(0, 0, 0, 0.52) !important;
+}

@@ -38,19 +38,19 @@
     <section class="profile-edit-card">
       <label class="profile-edit-field">
         <span data-i18n="first_name">First Name</span>
-        <input type="text" name="first_name" value="{{ form.first_name.value|default:settings_profile_snapshot.user.first_name }}" placeholder="First Name" data-i18n-placeholder="first_name" autocomplete="off">
+        <input type="text" name="first_name" value="{{ form.first_name.value|default:settings_profile_snapshot.user.first_name }}" placeholder=" " autocomplete="off">
       </label>
       {% if form.first_name.errors %}<p class="profile-edit-error">{{ form.first_name.errors.0 }}</p>{% endif %}
 
       <label class="profile-edit-field">
         <span data-i18n="last_name">Last Name</span>
-        <input type="text" name="last_name" value="{{ form.last_name.value|default:settings_profile_snapshot.user.last_name }}" placeholder="Last Name" data-i18n-placeholder="last_name" autocomplete="off">
+        <input type="text" name="last_name" value="{{ form.last_name.value|default:settings_profile_snapshot.user.last_name }}" placeholder=" " autocomplete="off">
       </label>
       {% if form.last_name.errors %}<p class="profile-edit-error">{{ form.last_name.errors.0 }}</p>{% endif %}
 
       <label class="profile-edit-field profile-edit-field-large">
         <span data-i18n="bio">Bio (optional)</span>
-        <textarea name="bio" rows="2" placeholder="Bio (optional)" data-i18n-placeholder="bio">{{ form.bio.value|default:settings_profile_snapshot.bio }}</textarea>
+        <textarea name="bio" rows="3" placeholder=" ">{{ form.bio.value|default:settings_profile_snapshot.bio }}</textarea>
       </label>
       {% if form.bio.errors %}<p class="profile-edit-error">{{ form.bio.errors.0 }}</p>{% endif %}
 
@@ -68,12 +68,11 @@
 
     <section class="profile-edit-card">
       <div class="profile-edit-section-title" data-i18n="username">Username</div>
-      <label class="profile-edit-field">
-        <span data-i18n="username_optional">Username (optional)</span>
+      <label class="profile-edit-field profile-edit-field-username">
+        <span class="profile-edit-at-prefix" aria-hidden="true">@</span>
         <input type="text" name="username" id="profile-username-input"
           value="{{ form.username.value|default:settings_profile_snapshot.user.username }}"
-          placeholder="Username (optional)"
-          data-i18n-placeholder="username_optional"
+          placeholder="username"
           pattern="^[a-zA-Z0-9_]{5,}$"
           data-ichat-oninput="validateUsername()"
           autocomplete="off">

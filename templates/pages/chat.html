@@ -4,9 +4,9 @@
 {% block title %}Workspace - iChat Pro{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261220-t19-m37">
-<link rel="stylesheet" href="{% static 'css/telegram-craft.css' %}?v=20261220-t19-m37">
-<link rel="stylesheet" href="{% static 'css/tweb-components.css' %}?v=20261220-t19-m37">
+<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261220-t19-m39">
+<link rel="stylesheet" href="{% static 'css/telegram-craft.css' %}?v=20261220-t19-m39">
+<link rel="stylesheet" href="{% static 'css/tweb-components.css' %}?v=20261220-t19-m39">
 <link rel="stylesheet" href="{% static 'css/e2ee-details.css' %}?v=20261214-e2ee1">
 {% endblock %}
 
@@ -130,7 +130,7 @@
 </div>
 
 <!-- NEW GROUP MODAL -->
-<div class="modal-backdrop fixed inset-0 z-50 bg-black/40 dark:bg-black/60 backdrop-blur-[1.5px] hidden items-center justify-center p-4" id="group-modal">
+<div class="modal-backdrop fixed inset-0 z-50 bg-black/30 dark:bg-black/55 hidden items-center justify-center p-4" id="group-modal">
     <div class="workspace-modal-card bg-bgSidebar border border-borderColor rounded-custom-lg shadow-2xl w-full max-w-[420px] p-6 select-none flex flex-col">
         <div class="text-base font-bold text-textMain mb-4" data-i18n="create_group_title">Create New Group</div>
         <div class="space-y-4">
@@ -153,7 +153,7 @@
 </div>
 
 <!-- CONTACTS MODAL -->
-<div class="modal-backdrop fixed inset-0 z-50 bg-black/40 dark:bg-black/60 backdrop-blur-[1.5px] hidden items-center justify-center p-4" id="contacts-modal">
+<div class="modal-backdrop fixed inset-0 z-50 bg-black/30 dark:bg-black/55 hidden items-center justify-center p-4" id="contacts-modal">
     <div class="workspace-modal-card bg-bgSidebar border border-borderColor rounded-custom-lg shadow-2xl w-full max-w-[420px] p-6 select-none flex flex-col">
         <div class="text-base font-bold text-textMain mb-4" data-i18n="add_contact">Add Contact</div>
         <div class="space-y-4">
@@ -169,7 +169,7 @@
     </div>
 </div>
 <!-- BIRTHDAY MODAL (Date of Birth) -->
-<div id="birthday-modal" class="modal-backdrop fixed inset-0 z-50 bg-black/40 dark:bg-black/60 backdrop-blur-[1.5px] hidden items-center justify-center p-4">
+<div id="birthday-modal" class="modal-backdrop fixed inset-0 z-50 bg-black/30 dark:bg-black/55 hidden items-center justify-center p-4">
   <div class="birthday-modal-content animate-fadeIn">
     <button data-ichat-onclick="closeBirthdayModal()" class="birthday-modal-close" title="Close" data-i18n-title="close_btn">
       <i data-lucide="x" class="w-5 h-5"></i>
@@ -231,8 +231,8 @@
   </div>
 </div>
 
-<!-- Toast Container -->
-<div id="toast-container" class="fixed top-5 left-1/2 -translate-x-1/2 z-[100] w-max max-w-[calc(100%-2rem)] pointer-events-none flex flex-col items-center space-y-2 [&_svg]:shrink-0"></div>
+<!-- Toast Container (Positioned above floating composer, Telegram Web K style) -->
+<div id="toast-container" class="fixed bottom-[82px] left-1/2 -translate-x-1/2 z-[120] w-max max-w-[calc(100%-2rem)] pointer-events-none flex flex-col items-center space-y-2 [&_svg]:shrink-0"></div>
 <div id="group-invite-notification-tray" class="group-invite-notification-tray hidden"></div>
 <input id="key-backup-import-input" type="file" accept="application/json" class="hidden">
 
@@ -274,7 +274,7 @@
 </dialog>
 
 <!-- DELETE CHAT CONFIRM MODAL -->
-<div id="delete-conversation-modal" class="modal-backdrop fixed inset-0 z-50 bg-black/40 dark:bg-black/60 backdrop-blur-[1.5px] hidden items-center justify-center p-4">
+<div id="delete-conversation-modal" class="modal-backdrop fixed inset-0 z-50 bg-black/30 dark:bg-black/55 hidden items-center justify-center p-4">
   <div class="workspace-modal-card bg-bgSidebar border border-borderColor rounded-[20px] shadow-2xl w-full max-w-[360px] p-6 select-none flex flex-col">
     <div class="text-base font-bold text-textMain mb-2" data-i18n="delete_chat_confirm_title">删除聊天？</div>
     <div class="text-xs text-textSecondary leading-relaxed mb-6" data-i18n="delete_chat_confirm_desc">
@@ -288,7 +288,7 @@
 </div>
 
 <!-- LOGOUT CONFIRM MODAL -->
-<div id="logout-confirm-modal" class="modal-backdrop fixed inset-0 z-50 bg-black/40 dark:bg-black/60 backdrop-blur-[1.5px] hidden items-center justify-center p-4">
+<div id="logout-confirm-modal" class="modal-backdrop fixed inset-0 z-50 bg-black/30 dark:bg-black/55 hidden items-center justify-center p-4">
   <div class="workspace-modal-card bg-bgSidebar border border-borderColor rounded-[20px] shadow-2xl w-full max-w-[340px] p-6 select-none flex flex-col">
     <div class="text-base font-bold text-textMain mb-2" data-i18n="logout_confirm_title">退出登录</div>
     <div class="text-xs text-textSecondary leading-relaxed mb-6" data-i18n="logout_confirm_desc">
@@ -302,7 +302,7 @@
 </div>
 
 <!-- QR CODE MODAL (P2 T03) -->
-<div id="qr-code-modal" class="modal-backdrop fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] hidden items-center justify-center p-4">
+<div id="qr-code-modal" class="modal-backdrop fixed inset-0 z-50 bg-black/30 dark:bg-black/55 hidden items-center justify-center p-4">
   <div class="workspace-modal-card bg-bgSidebar border border-borderColor rounded-custom-lg shadow-2xl w-full max-w-[360px] p-6 select-none flex flex-col items-center text-center">
     <button data-ichat-onclick="closeQRCodeModal()" class="self-end p-1.5 rounded-full hover:bg-bgSearch text-textSecondary hover:text-textMain transition-all" title="Close" data-i18n-title="close_btn">
       <i data-lucide="x" class="w-5 h-5"></i>
@@ -386,11 +386,11 @@
 <script nonce="{{ request.csp_nonce }}">const groupDocument = '{{ group_document|escapejs }}';</script>
 <script src="{% static 'js/core/navigation.js' %}?v=20261220-t19-m5"></script>
 <script src="{% static 'js/components/scroll-to-bottom.js' %}?v=20261220-t19-m5"></script>
-<script src="{% static 'js/components/emoji-picker.js' %}?v=20261220-t19-m5"></script>
-<script src="{% static 'js/chat.js' %}?v=20261220-t19-m37"></script>
+<script src="{% static 'js/components/emoji-picker.js' %}?v=20261220-t19-m6"></script>
+<script src="{% static 'js/chat.js' %}?v=20261220-t19-m39"></script>
 <script src="{% static 'js/services/drafts.js' %}?v=20261220-t19-m5"></script>
 <script src="{% static 'js/services/chat-sync.js' %}?v=20261220-t19-m16"></script>
-<script src="{% static 'js/services/chat-send.js' %}?v=20261220-t19-m5"></script>
+<script src="{% static 'js/services/chat-send.js' %}?v=20261220-t19-m6"></script>
 <script src="{% static 'js/components/conversation-list.js' %}?v=20261220-t19-m19"></script>
 <script src="{% static 'js/components/chat-bubbles.js' %}?v=20261220-t19-m5"></script>
 <script src="{% static 'js/features/ai-assistant.js' %}?v=20261220-t19-m16"></script>

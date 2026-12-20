@@ -2,7 +2,9 @@ import copy
 import hashlib
 import json
 import logging
+import os
 import shutil
+import tempfile
 import uuid as uuid_lib
 from datetime import timedelta
 from functools import partial, wraps
@@ -85,7 +87,9 @@ def _display_name(user):
 
 
 def _privacy_settings_for(user):
-    settings_obj, _ = UserPrivacySettings.objects.get_or_create(user=user)
+    settings_obj, _ = UserPrivacySettings.objects.get_or_create(
+        user=user, defaults={'profile_photo_visibility': 'nobody'},
+    )
     return settings_obj
 
 
@@ -98,22 +102,30 @@ def _can_view_privacy_field(viewer, target, field_name):
 
 
 def _avatar_url(request, user):
-    """Return absolute avatar image URL for a user, respecting profile-photo privacy."""
+    from accounts.models import authorized_avatar_url
+
     viewer = getattr(request, 'user', None)
-    if viewer and getattr(viewer, 'is_authenticated', False):
-        if not _can_view_privacy_field(viewer, user, 'profile_photo_visibility'):
-            return ''
+    if not getattr(viewer, 'is_authenticated', False):
+        return ''
+    url = authorized_avatar_url(viewer.pk, user)
+    return request.build_absolute_uri(url) if url else ''
+
+
+def _group_avatar_url(group):
+    """For active members only. Never echo legacy URLs or another group's path."""
+    from django.core import signing
+    from django.urls import reverse
+
+    if group.type != Conversation.Type.GROUP or group.status != Conversation.Status.ACTIVE or not group.avatar:
+        return ''
+    token = group.avatar.rstrip('/').rsplit('/', 1)[-1]
     try:
-        if user.profile and user.profile.avatar:
-            timestamp = int(user.profile.updated_at.timestamp())
-            return request.build_absolute_uri(f"{user.profile.avatar.url}?t={timestamp}")
-    except Exception:
-        try:
-            if user.profile and user.profile.avatar:
-                return request.build_absolute_uri(user.profile.avatar.url)
-        except Exception:
-            pass
-    return ''
+        owner, filename = signing.Signer(salt='group-image').unsign(token).split(':', 1)
+    except (signing.BadSignature, ValueError):
+        return ''
+    if owner != str(group.pk) or not filename:
+        return ''
+    return group.avatar if group.avatar == reverse('group_image', args=[group.pk, token]) else ''
 
 
 def _are_contacts(user, peer):
@@ -585,6 +597,7 @@ def conversations_list_view(request, *, preview=False):
                 'name': name,
                 'initials': _initials(name),
                 'avatar_color': _avatar_color(name),
+                'avatar_url': _group_avatar_url(conversation) if membership.status == ConversationMember.Status.ACTIVE else '',
                 'member_count': ConversationMember.objects.filter(
                     conversation=conversation,
                     status=ConversationMember.Status.ACTIVE,
@@ -1259,90 +1272,45 @@ def _group_write(view):
 
 
 @login_required(login_url='login')
-@_group_write
-def create_group_view(request):
-    """Create a group conversation. Creator becomes owner automatically.
-    T32: Accepts optional initial_member_ids list for member pre-selection."""
+@require_GET
+def group_image(request, group_id, token):
+    from django.core import signing
+    from django.core.files.storage import default_storage
+    from django.http import Http404
+
+    try:
+        owner, filename = signing.Signer(salt='group-image').unsign(token).split(':', 1)
+    except (signing.BadSignature, ValueError):
+        raise Http404
+    if owner != str(group_id) or not ConversationMember.objects.filter(
+        conversation_id=group_id, user_id=request.user.pk, status=ConversationMember.Status.ACTIVE,
+        conversation__type=Conversation.Type.GROUP, conversation__status=Conversation.Status.ACTIVE,
+        conversation__avatar=request.path,
+    ).exists():
+        raise Http404
+    try:
+        response = FileResponse(default_storage.open('group_avatars/' + filename, 'rb'), filename=filename)
+    except FileNotFoundError:
+        raise Http404
+    response['Cache-Control'] = 'private, no-store'
+    return response
+
+
+@login_required(login_url='login')
+def create_group_view(request, *, control=False):
+    from .group_commands import Draft, Rejected
+
     if request.method != "POST":
         return JsonResponse({"error": "Method not allowed."}, status=405)
-
-    data = _json_body(request)
-    name = data.get("name", "").strip()
-    if not name:
-        return JsonResponse({"error": "Group name is required."}, status=400)
-
-    initial_ids = data.get("initial_member_ids", [])
-    unique_ids = {
-        uid for uid in initial_ids if type(uid) is int and 0 < uid < 2**63 and uid != request.user.pk
-    } if isinstance(initial_ids, list) else set()
-    messaging.check_locked_actor(request.user.pk, request_session(request), affected_user_ids=unique_ids)
-
-    import re
-    import base64
-    import uuid
-    from django.core.files.base import ContentFile
-    from django.core.files.storage import default_storage
-
-    avatar_data = data.get("avatar", "").strip()
-    avatar_url = ""
-    if avatar_data.startswith("data:image/"):
-        match = re.match(r'^data:image/(?P<fmt>\w+);base64,(?P<data>.+)$', avatar_data)
-        if match:
-            fmt = match.group('fmt').lower()
-            ext = 'jpg' if fmt in ('jpeg', 'jpg') else fmt
-            try:
-                raw = base64.b64decode(match.group('data'))
-                filename = f'group_avatars/group_{uuid.uuid4().hex}.{ext}'
-                saved_path = default_storage.save(filename, ContentFile(raw))
-                avatar_url = default_storage.url(saved_path)
-            except Exception:
-                pass
-    else:
-        avatar_url = avatar_data
-
-    conversation = Conversation.objects.create(
-        type=Conversation.Type.GROUP,
-        name=name,
-        avatar=avatar_url,
-        created_by=request.user,
-    )
-    ConversationMember.objects.create(
-        conversation=conversation,
-        user=request.user,
-        role=ConversationMember.Role.OWNER,
-    )
-
-    # T32: Add initial members (contacts only)
-    if unique_ids:
-        valid_users = []
-        for target in User.objects.filter(id__in=unique_ids, is_active=True):
-            privacy = _privacy_settings_for(target)
-            invite_policy = privacy.who_can_add_me_to_groups
-            if invite_policy == 'nobody':
-                continue
-            if invite_policy == 'contacts' and not _are_contacts(target, request.user):
-                continue
-            valid_users.append(target.id)
-        members_to_create = [
-            ConversationMember(
-                conversation=conversation,
-                user_id=uid,
-                role=ConversationMember.Role.MEMBER,
-            )
-            for uid in valid_users
-        ]
-        if members_to_create:
-            ConversationMember.objects.bulk_create(members_to_create)
-
-    return JsonResponse({
-        "id": conversation.id,
-        "name": conversation.name,
-        "type": conversation.type,
-        "created_at": conversation.created_at.isoformat(),
-        "member_count": ConversationMember.objects.filter(
-            conversation=conversation, status=ConversationMember.Status.ACTIVE,
-        ).count(),
-    }, status=201)
+    try:
+        draft = Draft(request)
+        if control:
+            return draft.control(request.POST.get('action'))
+        return draft.submit(_json_body(request))
+    except Rejected as error:
+        return error.response()
+    except PayloadError as error:
+        return _chat_mutation_error(error)
 
 
 @login_required(login_url='login')
@@ -1362,17 +1330,23 @@ def update_group_view(request, conversation_id):
     if conversation is None or conversation.status != Conversation.Status.ACTIVE:
         return JsonResponse({"error": "Group not found or not active."}, status=404)
 
+    if any(key in request.headers for key in ('X-Group-Document', 'X-Group-Draft', 'X-Group-Submit',
+                                               'X-Profile-Document', 'X-Profile-Command')):
+        return JsonResponse({'error': 'wrong_group_operation'}, status=409)
     data = _json_body(request)
     if "name" in data:
         conversation.name = data["name"].strip() or conversation.name
+    previous_avatar = conversation.avatar
     if "avatar" in data:
         conversation.avatar = data["avatar"].strip()
     conversation.save(update_fields=["name", "avatar", "updated_at"])
+    if conversation.avatar != previous_avatar:
+        _invalidate_group_avatars(conversation)
 
     return JsonResponse({
         "id": conversation.id,
         "name": conversation.name,
-        "avatar": conversation.avatar,
+        "avatar": _group_avatar_url(conversation),
     })
 
 
@@ -1555,7 +1529,7 @@ def group_invite_candidates_view(request, conversation_id):
             reason_code = "pending_invitation"
             reason = "已经有待处理邀请的人"
         else:
-            privacy, _ = UserPrivacySettings.objects.get_or_create(user=user)
+            privacy = _privacy_settings_for(user)
             if privacy.who_can_add_me_to_groups == "nobody":
                 can_invite = False
                 reason_code = "not_allowed"
@@ -1631,7 +1605,7 @@ def pending_group_invitations_view(request):
                 "status": inv.status,
                 "group_id": inv.conversation_id,
                 "group_name": inv.conversation.name or f"Group #{inv.conversation_id}",
-                "group_avatar": inv.conversation.avatar,
+                "group_avatar": "",  # Pending invitees are not active members.
                 "group_initials": _initials(inv.conversation.name or "G"),
                 "group_avatar_color": _avatar_color(inv.conversation.name or "G"),
                 "inviter_id": inv.inviter_id,
@@ -1688,7 +1662,7 @@ def _group_invitation_push_payload(invitation):
         'invitation_id': invitation.id,
         'group_id': invitation.conversation_id,
         'group_name': conversation.name or f'Group #{invitation.conversation_id}',
-        'group_avatar': conversation.avatar,
+        'group_avatar': '',
         'group_initials': _initials(conversation.name or "G"),
         'group_avatar_color': _avatar_color(conversation.name or "G"),
         'inviter_id': invitation.inviter_id,
@@ -1796,8 +1770,21 @@ def _commit_group_membership_change(conversation, actor_id, member, change, *,
         member.status = status
         member.left_at = timezone.now()
         member.save(update_fields=['status', 'left_at'])
+    # Losing the last shared conversation can revoke visibility in both directions.
+    _invalidate_group_avatars(conversation, member)
     affected_id = member.user_id if member and change != 'group_dissolved' else None
     _publish_group_membership_change(conversation, actor_id, change, affected_id)
+
+
+def _invalidate_group_avatars(conversation, departed=None):
+    from accounts.avatar_events import invalidate_viewers
+
+    viewer_ids = set(ConversationMember.objects.filter(
+        conversation=conversation, status=ConversationMember.Status.ACTIVE,
+    ).values_list('user_id', flat=True))
+    if departed is not None:
+        viewer_ids.add(departed.user_id)
+    invalidate_viewers(viewer_ids)
 
 
 def _publish_group_membership_change(conversation, actor_id, change, affected_id):
@@ -2668,7 +2655,7 @@ def _privacy_field_metadata():
 @login_required(login_url='login')
 def privacy_settings_view(request):
     """Get or update privacy settings for the current user."""
-    ps, _ = UserPrivacySettings.objects.get_or_create(user=request.user)
+    ps = _privacy_settings_for(request.user)
 
     if request.method == 'GET':
         return JsonResponse({
@@ -3327,11 +3314,10 @@ def _file_chunk_dir(upload_id):
     return p
 
 
-def _file_storage_dir():
-    """Absolute path to merged encrypted file storage."""
-    p = django_settings.MEDIA_ROOT / 'uploads' / 'files'
-    p.mkdir(parents=True, exist_ok=True)
-    return p
+def _stored_upload_chunks(file):
+    chunks = file.chunks.exclude(storage_path__isnull=True).order_by('chunk_index')
+    return [chunk.chunk_index for chunk in chunks if chunk.storage_path
+            and (django_settings.MEDIA_ROOT / chunk.storage_path).is_file()]
 
 
 def _multipart_payload(request):
@@ -3375,6 +3361,7 @@ def _get_encrypted_file_or_error(file_id, user):
 # ── 5.1  Create upload session ────────────────────────────────────────────
 
 @login_required(login_url='login')
+@transaction.atomic
 def create_upload_session_view(request):
     if request.method != 'POST':
         return JsonResponse({'error': 'Method not allowed.'}, status=405)
@@ -3420,7 +3407,9 @@ def create_upload_session_view(request):
 
     # ── Validate size limits ──
     size_limit = _SIZE_LIMITS.get(message_kind, _MAX_FILE_SIZE_BYTES)
-    if total_size_bytes <= 0 or total_size_bytes > size_limit:
+    if total_size_bytes <= 0:
+        return JsonResponse({'error': 'invalid_file_metadata', 'detail': 'File size must be positive.'}, status=400)
+    if total_size_bytes > size_limit:
         return JsonResponse({
             'error': 'file_too_large',
             'detail': f'File size must be between 1 and {size_limit} bytes for {message_kind}.',
@@ -3462,7 +3451,10 @@ def create_upload_session_view(request):
                 return JsonResponse({'error': 'conversation_forbidden', 'detail': 'You have blocked this user. Unblock them first.'}, status=403)
 
     # ── Idempotency check ──
-    existing = EncryptedFile.objects.filter(
+    # Serialize upload allocation per account, including concurrent requests
+    # that retry the same client_file_id before the first response arrives.
+    get_user_model().objects.select_for_update().only('pk').get(pk=request.user.pk)
+    existing = EncryptedFile.objects.select_for_update().filter(
         owner=request.user, client_file_id=client_file_id,
     ).first()
     if existing:
@@ -3475,11 +3467,7 @@ def create_upload_session_view(request):
         if existing.status == EncryptedFile.Status.UPLOADING:
             if existing.expires_at and existing.expires_at <= timezone.now():
                 return JsonResponse({'error': 'upload_expired'}, status=410)
-            uploaded_chunks = list(
-                EncryptedFileChunk.objects.filter(file=existing)
-                .values_list('chunk_index', flat=True)
-                .order_by('chunk_index')
-            )
+            uploaded_chunks = _stored_upload_chunks(existing)
             return JsonResponse({
                 'upload_id': existing.upload_id,
                 'file_id': existing.id,
@@ -3490,11 +3478,13 @@ def create_upload_session_view(request):
                 'uploaded_chunks': uploaded_chunks,
             }, status=200)
         elif existing.status == EncryptedFile.Status.AVAILABLE:
+            _queue_upload_completion(existing)
             return JsonResponse({
                 'upload_id': existing.upload_id,
                 'file_id': existing.id,
                 'client_file_id': existing.client_file_id,
                 'status': 'available',
+                'expires_at': existing.expires_at.isoformat() if existing.expires_at else None,
             }, status=200)
         else:
             # failed or deleted
@@ -3504,9 +3494,10 @@ def create_upload_session_view(request):
             }, status=409)
 
     # ── Check concurrent upload limit ──
+    now = timezone.now()
     active_uploads = EncryptedFile.objects.filter(
         owner=request.user, status=EncryptedFile.Status.UPLOADING,
-    ).count()
+    ).filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now)).count()
     if active_uploads >= _MAX_CONCURRENT_UPLOADS:
         return JsonResponse({
             'error': 'upload_rate_limited',
@@ -3515,7 +3506,7 @@ def create_upload_session_view(request):
 
     # ── Create the file record ──
     upload_id = str(uuid_lib.uuid4())
-    expires_at = timezone.now() + timedelta(hours=_UPLOAD_EXPIRY_HOURS)
+    expires_at = now + timedelta(hours=_UPLOAD_EXPIRY_HOURS)
 
     ef = EncryptedFile.objects.create(
         upload_id=upload_id,
@@ -3550,13 +3541,14 @@ def create_upload_session_view(request):
 # ── 5.2  Upload chunk ─────────────────────────────────────────────────────
 
 @login_required(login_url='login')
+@transaction.atomic
 def upload_chunk_view(request, upload_id, chunk_index):
     if request.method != 'PUT':
         return JsonResponse({'error': 'Method not allowed.'}, status=405)
 
     # ── Fetch and validate upload session ──
     try:
-        ef = EncryptedFile.objects.select_related('conversation').get(upload_id=upload_id)
+        ef = EncryptedFile.objects.select_for_update().get(upload_id=upload_id)
     except EncryptedFile.DoesNotExist:
         return JsonResponse({'error': 'upload_forbidden'}, status=403)
 
@@ -3606,12 +3598,13 @@ def upload_chunk_view(request, upload_id, chunk_index):
     if existing_chunk:
         if existing_chunk.ciphertext_sha256 and ciphertext_sha256 and existing_chunk.ciphertext_sha256 != ciphertext_sha256:
             return JsonResponse({'error': 'chunk_conflict', 'detail': 'Chunk already uploaded with different hash.'}, status=409)
-        return JsonResponse({
-            'upload_id': ef.upload_id,
-            'file_id': ef.id,
-            'chunk_index': chunk_index,
-            'status': 'stored',
-        })
+        if existing_chunk.storage_path and (django_settings.MEDIA_ROOT / existing_chunk.storage_path).is_file():
+            return JsonResponse({
+                'upload_id': ef.upload_id,
+                'file_id': ef.id,
+                'chunk_index': chunk_index,
+                'status': 'stored',
+            })
 
     # ── Save chunk to disk ──
     chunk_dir = _file_chunk_dir(upload_id)
@@ -3638,15 +3631,13 @@ def upload_chunk_view(request, upload_id, chunk_index):
     # ── Compute offset ──
     offset_bytes = chunk_index * ef.chunk_size_bytes
 
-    EncryptedFileChunk.objects.create(
-        file=ef,
-        chunk_index=chunk_index,
-        size_bytes=actual_size,
-        offset_bytes=offset_bytes,
-        nonce=nonce,
-        auth_tag=auth_tag,
-        ciphertext_sha256=actual_hash,
-        storage_path=str(chunk_path.relative_to(django_settings.MEDIA_ROOT)),
+    EncryptedFileChunk.objects.update_or_create(
+        file=ef, chunk_index=chunk_index,
+        defaults={
+            'size_bytes': actual_size, 'offset_bytes': offset_bytes,
+            'nonce': nonce, 'auth_tag': auth_tag, 'ciphertext_sha256': actual_hash,
+            'storage_path': str(chunk_path.relative_to(django_settings.MEDIA_ROOT)),
+        },
     )
 
     uploaded_count = EncryptedFileChunk.objects.filter(file=ef).count()
@@ -3664,23 +3655,18 @@ def upload_chunk_view(request, upload_id, chunk_index):
 # ── 5.3  Query upload status ──────────────────────────────────────────────
 
 @login_required(login_url='login')
+@transaction.atomic
 def query_upload_view(request, upload_id):
     if request.method != 'GET':
         return JsonResponse({'error': 'Method not allowed.'}, status=405)
 
     try:
-        ef = EncryptedFile.objects.get(upload_id=upload_id)
+        ef = EncryptedFile.objects.select_for_update().get(upload_id=upload_id, owner=request.user)
     except EncryptedFile.DoesNotExist:
         return JsonResponse({'error': 'upload_forbidden'}, status=403)
 
-    if ef.owner_id != request.user.pk:
-        return JsonResponse({'error': 'upload_forbidden'}, status=403)
-
-    uploaded = list(
-        EncryptedFileChunk.objects.filter(file=ef)
-        .values_list('chunk_index', flat=True)
-        .order_by('chunk_index')
-    )
+    uploaded = (list(ef.chunks.order_by('chunk_index').values_list('chunk_index', flat=True))
+                if ef.status == EncryptedFile.Status.AVAILABLE else _stored_upload_chunks(ef))
     missing = [i for i in range(ef.chunk_count) if i not in uploaded]
 
     return JsonResponse({
@@ -3697,27 +3683,70 @@ def query_upload_view(request, upload_id):
 
 # ── 5.4  Complete upload ──────────────────────────────────────────────────
 
+@transaction.atomic
+def _publish_upload_completion(file_id):
+    # A resume and a complete retry can both register callbacks. Only one can
+    # publish and clear the marker at a time, after the merge has committed.
+    file = EncryptedFile.objects.select_for_update().filter(
+        pk=file_id, status=EncryptedFile.Status.AVAILABLE, completion_notification_pending=True,
+    ).first()
+    if file is None:
+        return
+    async_to_sync(get_channel_layer().group_send)(ChatConsumer.user_group(file.owner_id), {
+        'type': 'file.upload.completed',
+        'data': {
+            'file_id': file.pk,
+            'conversation_id': file.conversation_id,
+            'message_kind': file.message_kind,
+            'status': 'available',
+        },
+    })
+    file.completion_notification_pending = False
+    file.save(update_fields=['completion_notification_pending'])
+
+
+def _queue_upload_completion(file):
+    if file.completion_notification_pending:
+        file_id = file.pk
+        transaction.on_commit(lambda: _publish_upload_completion(file_id), robust=True)
+
+
+def _completed_upload_response(file):
+    return JsonResponse({
+        'file_id': file.id,
+        'client_file_id': file.client_file_id,
+        'status': 'available',
+        'created_at': file.created_at.isoformat(),
+        'expires_at': file.expires_at.isoformat() if file.expires_at else None,
+    })
+
+
 @login_required(login_url='login')
+@transaction.atomic
 def complete_upload_view(request, upload_id):
     if request.method != 'POST':
         return JsonResponse({'error': 'Method not allowed.'}, status=405)
 
     try:
-        ef = EncryptedFile.objects.select_related('conversation').get(upload_id=upload_id)
+        ef = EncryptedFile.objects.select_for_update().get(upload_id=upload_id)
     except EncryptedFile.DoesNotExist:
         return JsonResponse({'error': 'upload_forbidden'}, status=403)
 
     if ef.owner_id != request.user.pk:
         return JsonResponse({'error': 'upload_forbidden'}, status=403)
 
+    client_hash = str(_json_body(request).get('ciphertext_sha256', '')).strip()
+    if ef.status == EncryptedFile.Status.AVAILABLE:
+        if not client_hash or client_hash == ef.ciphertext_sha256:
+            _queue_upload_completion(ef)
+            return _completed_upload_response(ef)
+        return JsonResponse({'error': 'invalid_chunk_hash'}, status=400)
     if ef.status != EncryptedFile.Status.UPLOADING:
         return JsonResponse({'error': 'upload_forbidden', 'detail': 'Not in uploading state.'}, status=403)
+    if ef.expires_at and ef.expires_at <= timezone.now():
+        return JsonResponse({'error': 'upload_expired'}, status=410)
 
-    # ── Check all chunks present ──
-    uploaded_indices = set(
-        EncryptedFileChunk.objects.filter(file=ef)
-        .values_list('chunk_index', flat=True)
-    )
+    uploaded_indices = set(_stored_upload_chunks(ef))
     missing = [i for i in range(ef.chunk_count) if i not in uploaded_indices]
     if missing:
         return JsonResponse({
@@ -3725,85 +3754,58 @@ def complete_upload_view(request, upload_id):
             'detail': f'Missing chunks: {",".join(str(i) for i in missing[:10])}',
         }, status=409)
 
-    # ── Merge chunks in order ──
-    _file_storage_dir()
-    merged_path = django_settings.MEDIA_ROOT / 'uploads' / 'files' / f'{ef.id}.enc'
+    merged_path = django_settings.MEDIA_ROOT / ef.merged_storage_path
+    merged_path.parent.mkdir(parents=True, exist_ok=True)
     sha256 = hashlib.sha256()
-    chunks_qs = EncryptedFileChunk.objects.filter(file=ef).order_by('chunk_index')
-
-    with open(merged_path, 'wb') as dst:
-        for chunk in chunks_qs:
-            if chunk.storage_path:
-                chunk_path = django_settings.MEDIA_ROOT / chunk.storage_path
-                if chunk_path.exists():
-                    with open(chunk_path, 'rb') as src:
-                        data = src.read()
-                        dst.write(data)
-                        sha256.update(data)
-                else:
-                    return JsonResponse({
-                        'error': 'upload_incomplete',
-                        'detail': f'Chunk file missing for index {chunk.chunk_index}.',
-                    }, status=409)
-
-    computed_hash = sha256.hexdigest()
-
-    # ── Optional: verify full ciphertext hash ──
-    data = _json_body(request)
-    client_hash = str(data.get('ciphertext_sha256', '')).strip()
-    if client_hash and client_hash != computed_hash:
-        # Clean up the merged file on hash mismatch
-        if merged_path.exists():
-            merged_path.unlink()
-        return JsonResponse({
-            'error': 'invalid_chunk_hash',
-            'detail': 'Complete ciphertext SHA-256 does not match.',
-        }, status=400)
-
-    # ── Clean up temp chunks ──
-    chunk_dir = _file_chunk_dir(upload_id)
-    for chunk in chunks_qs:
-        if chunk.storage_path:
-            cp = django_settings.MEDIA_ROOT / chunk.storage_path
-            if cp.exists():
-                cp.unlink()
-        chunk.storage_path = None
-        chunk.save(update_fields=['storage_path'])
-
-    # Remove the (now empty) chunk directory
+    temporary_path = None
     try:
-        shutil.rmtree(chunk_dir)
-    except OSError:
-        pass
+        with tempfile.NamedTemporaryFile(
+            mode='wb', dir=merged_path.parent, prefix=f'.{ef.id}-', suffix='.part', delete=False,
+        ) as dst:
+            temporary_path = dst.name
+            for chunk in ef.chunks.order_by('chunk_index'):
+                chunk_path = django_settings.MEDIA_ROOT / chunk.storage_path
+                try:
+                    data = chunk_path.read_bytes()
+                except FileNotFoundError:
+                    return JsonResponse({'error': 'upload_incomplete'}, status=409)
+                if len(data) != chunk.size_bytes or (
+                    chunk.ciphertext_sha256 and hashlib.sha256(data).hexdigest() != chunk.ciphertext_sha256
+                ):
+                    return JsonResponse({'error': 'invalid_chunk_hash'}, status=400)
+                dst.write(data)
+                sha256.update(data)
+            computed_hash = sha256.hexdigest()
+            if client_hash and client_hash != computed_hash:
+                return JsonResponse({
+                    'error': 'invalid_chunk_hash',
+                    'detail': 'Complete ciphertext SHA-256 does not match.',
+                }, status=400)
+            dst.flush()
+            os.fsync(dst.fileno())
+        os.replace(temporary_path, merged_path)
+        temporary_path = None
+    finally:
+        if temporary_path:
+            try:
+                os.unlink(temporary_path)
+            except FileNotFoundError:
+                pass
 
-    # ── Update file record ──
-    ef.storage_path = f'uploads/files/{ef.id}.enc'
+    # Keep the source chunks until the file and its metadata are committed.
+    ef.storage_path = ef.merged_storage_path
     ef.ciphertext_sha256 = computed_hash
     ef.status = EncryptedFile.Status.AVAILABLE
     ef.expires_at = timezone.now() + timedelta(hours=_UPLOAD_EXPIRY_HOURS)
-    ef.save(update_fields=['storage_path', 'ciphertext_sha256', 'status', 'expires_at'])
+    ef.completion_notification_pending = True
+    ef.save(update_fields=['storage_path', 'ciphertext_sha256', 'status', 'expires_at',
+                           'completion_notification_pending'])
+    ef.chunks.update(storage_path=None)
+    chunk_dir = django_settings.MEDIA_ROOT / 'uploads' / 'chunks' / upload_id
+    transaction.on_commit(lambda: shutil.rmtree(chunk_dir, ignore_errors=True))
 
-    # ── Broadcast to uploader via WebSocket ──
-    channel_layer = get_channel_layer()
-    async_to_sync(channel_layer.group_send)(
-        ChatConsumer.user_group(request.user.pk),
-        {
-            'type': 'file.upload.completed',
-            'data': {
-                'file_id': ef.id,
-                'conversation_id': ef.conversation_id,
-                'message_kind': ef.message_kind,
-                'status': 'available',
-            },
-        },
-    )
-
-    return JsonResponse({
-        'file_id': ef.id,
-        'client_file_id': ef.client_file_id,
-        'status': 'available',
-        'created_at': ef.created_at.isoformat(),
-    })
+    _queue_upload_completion(ef)
+    return _completed_upload_response(ef)
 
 
 # ── 5.4  Conversation sync (missed-message catch-up, P4 T34/T35) ─────────
@@ -4340,12 +4342,13 @@ def download_chunk_view(request, file_id, chunk_index):
 # ── 5.9  Cancel upload ────────────────────────────────────────────────────
 
 @login_required(login_url='login')
+@transaction.atomic
 def cancel_upload_view(request, upload_id):
     if request.method != 'DELETE':
         return JsonResponse({'error': 'Method not allowed.'}, status=405)
 
     try:
-        ef = EncryptedFile.objects.get(upload_id=upload_id)
+        ef = EncryptedFile.objects.select_for_update().get(upload_id=upload_id)
     except EncryptedFile.DoesNotExist:
         return JsonResponse({'error': 'upload_forbidden'}, status=403)
 
@@ -4355,12 +4358,12 @@ def cancel_upload_view(request, upload_id):
     if ef.status != EncryptedFile.Status.UPLOADING:
         return JsonResponse({'error': 'upload_forbidden', 'detail': 'Not in uploading state.'}, status=403)
 
-    # Clean up chunk files
-    chunk_dir = _file_chunk_dir(upload_id)
-    try:
-        shutil.rmtree(chunk_dir)
-    except OSError:
-        pass
+    # A rolled-back merge can leave a file at the canonical path before
+    # storage_path is committed. Once cancelled, the upload cannot resume.
+    chunk_dir = django_settings.MEDIA_ROOT / 'uploads' / 'chunks' / upload_id
+    merged_path = django_settings.MEDIA_ROOT / ef.merged_storage_path
+    transaction.on_commit(lambda: shutil.rmtree(chunk_dir, ignore_errors=True))
+    transaction.on_commit(lambda: merged_path.unlink(missing_ok=True), robust=True)
 
     # Delete chunk records
     EncryptedFileChunk.objects.filter(file=ef).delete()

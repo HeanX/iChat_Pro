@@ -1,0 +1,15 @@
+R1 Django exit=0
+----------------------------------------------------------------------
+Ran 90 tests in 12.032s
+
+OK (skipped=1)
+Destroying test database for alias 'default'...
+
+Found 90 test(s).
+System check identified no issues (0 silenced).
+R1 peer exit=0
+WebSocket allow, delayed read, revoke, regrant, stale render and reconnect OK
+R1 profile exit=0
+touch reload discarded editor OK
+touch standalone group status recovery OK
+touch ended session ignored committed response OK

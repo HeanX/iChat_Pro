@@ -18,14 +18,14 @@
   <form id="profile-edit-form" method="POST" action="{% url 'api-profile-me' %}" enctype="multipart/form-data" class="profile-edit-form" data-ichat-onsubmit="submitProfileEditForm(event)" autocomplete="off">
     {% csrf_token %}
     <input type="hidden" name="_sidebar" value="1">
-    <input type="hidden" name="nickname" value="{{ form.nickname.value|default:request.user.profile.nickname }}">
+    <input type="hidden" name="nickname" value="{{ form.nickname.value|default:settings_profile_snapshot.nickname }}">
 
     <section class="profile-edit-hero">
-      <button type="button" class="profile-edit-avatar" data-ichat-onclick="document.getElementById('profile-avatar-input').click()" title="Change Avatar" data-i18n-title="change_avatar" style="background-color: {% if settings_avatar_url %}transparent{% else %}{{ settings_avatar_color|default:'#5c6bc0' }}{% endif %};">
+      <button type="button" data-profile-slot="editor" data-profile-owner="{{ request.user.pk }}" class="profile-edit-avatar" data-ichat-onclick="document.getElementById('profile-avatar-input').click()" title="Change Avatar" data-i18n-title="change_avatar" style="background-color: {% if settings_avatar_url %}transparent{% else %}{{ settings_avatar_color|default:'#5c6bc0' }}{% endif %};">
         {% if settings_avatar_url %}
-        <img src="{{ settings_avatar_url }}" alt="{{ request.user.username }}">
+        <img data-profile-content src="{{ settings_avatar_url }}" alt="{{ settings_profile_snapshot.user.username }}">
         {% else %}
-        <span>{{ settings_initials }}</span>
+        <span data-profile-content>{{ settings_initials }}</span>
         {% endif %}
         <span class="profile-edit-avatar-icon">
           <i data-lucide="camera" aria-hidden="true"></i>
@@ -38,42 +38,40 @@
     <section class="profile-edit-card">
       <label class="profile-edit-field">
         <span data-i18n="first_name">First Name</span>
-        <input type="text" name="first_name" value="{{ form.first_name.value|default:request.user.first_name }}" placeholder="First Name" data-i18n-placeholder="first_name" autocomplete="off">
+        <input type="text" name="first_name" value="{{ form.first_name.value|default:settings_profile_snapshot.user.first_name }}" placeholder=" " autocomplete="off">
       </label>
       {% if form.first_name.errors %}<p class="profile-edit-error">{{ form.first_name.errors.0 }}</p>{% endif %}
 
       <label class="profile-edit-field">
         <span data-i18n="last_name">Last Name</span>
-        <input type="text" name="last_name" value="{{ form.last_name.value|default:request.user.last_name }}" placeholder="Last Name" data-i18n-placeholder="last_name" autocomplete="off">
+        <input type="text" name="last_name" value="{{ form.last_name.value|default:settings_profile_snapshot.user.last_name }}" placeholder=" " autocomplete="off">
       </label>
       {% if form.last_name.errors %}<p class="profile-edit-error">{{ form.last_name.errors.0 }}</p>{% endif %}
 
       <label class="profile-edit-field profile-edit-field-large">
         <span data-i18n="bio">Bio (optional)</span>
-        <textarea name="bio" rows="2" placeholder="Bio (optional)" data-i18n-placeholder="bio">{{ form.bio.value|default:'' }}</textarea>
+        <textarea name="bio" rows="3" placeholder=" ">{{ form.bio.value|default:settings_profile_snapshot.bio }}</textarea>
       </label>
       {% if form.bio.errors %}<p class="profile-edit-error">{{ form.bio.errors.0 }}</p>{% endif %}
 
-      <input type="date" id="profile-birthday-input" name="birthday" value="{{ request.user.profile.birthday|date:'Y-m-d' }}" class="profile-edit-date-input">
+      <input type="date" id="profile-birthday-input" name="birthday" value="{{ settings_profile_snapshot.birthday|date:'Y-m-d' }}" class="profile-edit-date-input">
       <button type="button" class="profile-edit-row" data-ichat-onclick="openProfileBirthdayPicker()">
         <i data-lucide="gift" aria-hidden="true"></i>
-        <span id="profile-birthday-label">{% if request.user.profile.birthday %}{{ request.user.profile.birthday|date:'Y-m-d' }}{% else %}<span data-i18n="add_birthday">Add Birthday</span>{% endif %}</span>
+        <span id="profile-birthday-label">{% if settings_profile_snapshot.birthday %}{{ settings_profile_snapshot.birthday|date:'Y-m-d' }}{% else %}<span data-i18n="add_birthday">Add Birthday</span>{% endif %}</span>
       </button>
     </section>
 
-    <p class="profile-edit-help">
-      您可以在此输入任何有关您个人的信息，诸如：年龄、工作或居住城市。<br>
-      示例：23岁，来自旧金山的设计师。
+    <p class="profile-edit-help" data-i18n="profile_bio_help">
+      您可以在此输入任何有关您个人的信息，诸如：年龄、工作或居住城市。示例：23岁，来自旧金山的设计师。
     </p>
 
     <section class="profile-edit-card">
       <div class="profile-edit-section-title" data-i18n="username">Username</div>
-      <label class="profile-edit-field">
-        <span data-i18n="username_optional">Username (optional)</span>
+      <label class="profile-edit-field profile-edit-field-username">
+        <span class="profile-edit-at-prefix" aria-hidden="true">@</span>
         <input type="text" name="username" id="profile-username-input"
-          value="{{ form.username.value|default:request.user.username }}"
-          placeholder="Username (optional)"
-          data-i18n-placeholder="username_optional"
+          value="{{ form.username.value|default:settings_profile_snapshot.user.username }}"
+          placeholder="username"
           pattern="^[a-zA-Z0-9_]{5,}$"
           data-ichat-oninput="validateUsername()"
           autocomplete="off">
@@ -82,10 +80,10 @@
       {% if form.username.errors %}<p class="profile-edit-error">{{ form.username.errors.0 }}</p>{% endif %}
     </section>
 
-    <p class="profile-edit-help">
-      您可以在 Telegram 上设置一个用户名。设置后，别人可以通过此用户名找到您并与您联系，而不需要您的手机号。
+    <p class="profile-edit-help" data-i18n="profile_username_help1">
+      您可以在 iChat Pro 上设置一个用户名。设置后，别人可以通过此用户名找到您并与您联系，而不需要您的手机号。
     </p>
-    <p class="profile-edit-help">
+    <p class="profile-edit-help" data-i18n="profile_username_help2">
       您可以使用 a-z、A-Z、0-9 和下划线。最小长度为 5 个字符。
     </p>
 
@@ -99,47 +97,12 @@
   </form>
 </div>
 
+{% include 'components/profile_command.html' %}
+{% include 'pages/avatar_editor.html' %}
+<script src="{% static 'js/avatar-edit-flow.js' %}?v=r1b1" nonce="{{ request.csp_nonce }}"></script>
+<script src="{% static 'js/account-avatar.js' %}?v=v011-a1" nonce="{{ request.csp_nonce }}"></script>
 <script nonce="{{ request.csp_nonce }}">
-  // ── Avatar Editor Integration ──────────────────────────────────────────
-  function openAvatarEditor(input) {
-    if (!input.files || !input.files[0]) return;
-    var file = input.files[0];
-    var reader = new FileReader();
-    reader.onload = function(e) {
-      sessionStorage.setItem('ae_pending_image', e.target.result);
-      window.location.href = '/profile/avatar/edit/';
-    };
-    reader.readAsDataURL(file);
-    // Reset input so same file can be re-selected
-    input.value = '';
-  }
-
-  // After editor redirects back, check for updated avatar
-  window.addEventListener('pageshow', function checkAvatarEditorReturn() {
-    var updatedAvatar = sessionStorage.getItem('ae_updated_avatar');
-    if (!updatedAvatar) return;
-    sessionStorage.removeItem('ae_updated_avatar');
-    
-    // Add cache buster to the image URL to prevent browser caching of the avatar
-    var cleanUrl = updatedAvatar.split('?')[0];
-    var cacheBustUrl = cleanUrl + '?t=' + Date.now();
-    var fakeProfile = { avatar: cacheBustUrl };
-    
-    // Switch sidebar to settings-profile view
-    if (typeof navigateSidebar === 'function') {
-      navigateSidebar('settings-profile');
-    }
-    
-    // Sync UI with the new avatar
-    if (typeof syncProfileUi === 'function') {
-      syncProfileUi(fakeProfile);
-    }
-    
-    // Show toast message
-    if (typeof profileToast === 'function') {
-      profileToast('头像已更新');
-    }
-  });
+  window.addEventListener('pagehide', () => { profileGeneration++; });
 
   function validateUsername() {
     var input = document.getElementById('profile-username-input');
@@ -235,9 +198,9 @@
     var dateString = y + '-' + pad(m) + '-' + pad(d);
     
     var input = document.getElementById('profile-birthday-input');
-    var label = document.getElementById('profile-birthday-label');
+    if (profileSaving) return;
+    // Keep the confirmed label until the save succeeds. Retain the draft for retry.
     if (input) input.value = dateString;
-    if (label) label.textContent = dateString;
     
     window.closeBirthdayModal();
     
@@ -247,8 +210,7 @@
       var button = form.querySelector('.profile-edit-save');
       if (button) button.disabled = true;
       try {
-        var profile = await postProfileForm(form);
-        syncProfileUi(profile);
+        await postProfileForm(form, 'birthday');
         profileToast(currentLanguage === 'zh' ? '生日已更新' : 'Birthday updated');
       } catch (error) {
         profileToast(error.message || '更新失败');
@@ -258,117 +220,203 @@
     }
   };
 
-  function syncProfileUi(profile) {
-    if (!profile) return;
-    var displayName = profile.display_name || profile.username;
-    var initials = profile.initials || (displayName || '?').slice(0, 1).toUpperCase();
+  // The four legacy renderers stay in place. Group drafts never register here.
+  const personalAvatarTargets = [
+    { slot: 'menu', scope: '#main-menu-dropdown .main-menu-account-area', name: '.settings-display-name-sync' },
+    { slot: 'settings', scope: '#sidebar-view-settings-home', name: '.settings-template-name' },
+    { slot: 'editor', scope: '#profile-edit-form' },
+    { slot: 'drawer', scope: '#drawer-menu-content', name: '.settings-display-name-sync' }
+  ];
+  const profileOwner = '{{ request.user.pk|escapejs }}';
+  const profileWriteStats = { rejected: 0, errors: 0 };
+  let confirmedProfileRevision = Number('{{ settings_profile_snapshot.profile_revision|default:0 }}');
+  let confirmedAvatarRevision = Number('{{ settings_avatar_revision|default:0 }}');
+  let profileGeneration = 0;
+  let profileSaving = false;
 
-    document.querySelectorAll('.settings-template-name, .settings-display-name-sync').forEach(function(el) {
-      el.textContent = displayName;
-    });
-
-    var usernameInput = document.getElementById('profile-username-input');
-    if (usernameInput) usernameInput.value = profile.username || '';
-
-    var avatarButtons = document.querySelectorAll('.settings-template-avatar-wrap, .profile-edit-avatar, .drawer-avatar-wrap, .main-menu-avatar-wrap');
-    avatarButtons.forEach(function(el) {
-      var overlay = el.querySelector('.settings-template-avatar-overlay, .profile-edit-avatar-icon, .absolute.inset-0');
-      if (profile.avatar) {
-        el.querySelectorAll('img, .settings-template-avatar-fallback, .profile-edit-avatar > span:first-child').forEach(function(child) {
-          child.remove();
-        });
-        var img = document.createElement('img');
-        img.src = profile.avatar;
-        img.alt = displayName;
-        if (el.classList.contains('settings-template-avatar-wrap')) {
-          img.className = 'settings-template-avatar-image';
-        } else if (el.classList.contains('drawer-avatar-wrap')) {
-          img.className = 'w-full h-full object-cover';
-        } else if (el.classList.contains('main-menu-avatar-wrap')) {
-          img.className = 'w-full h-full object-cover';
-        }
-        
-        if (el.classList.contains('settings-template-avatar-wrap') || el.classList.contains('profile-edit-avatar') || el.classList.contains('drawer-avatar-wrap') || el.classList.contains('main-menu-avatar-wrap')) {
-          el.style.background = 'transparent';
-          el.style.backgroundColor = 'transparent';
-        }
-        
-        el.insertBefore(img, overlay || null);
-      } else {
-        var bgVal = profile.avatar_color || '#5c6bc0';
-        
-        // Remove existing img if any
-        el.querySelectorAll('img').forEach(function(child) {
-          child.remove();
-        });
-        
-        if (el.classList.contains('drawer-avatar-wrap')) {
-          el.style.backgroundColor = bgVal;
-          var fallback = el.querySelector('.settings-template-avatar-fallback');
-          if (fallback) {
-            fallback.textContent = initials;
-          } else {
-            fallback = document.createElement('span');
-            fallback.className = 'settings-template-avatar-fallback';
-            fallback.textContent = initials;
-            el.insertBefore(fallback, overlay || null);
-          }
-        } else if (el.classList.contains('main-menu-avatar-wrap')) {
-          el.style.backgroundColor = bgVal;
-          var fallback = el.querySelector('.settings-template-avatar-fallback');
-          if (fallback) {
-            fallback.textContent = initials;
-          } else {
-            fallback = document.createElement('span');
-            fallback.className = 'settings-template-avatar-fallback';
-            fallback.textContent = initials;
-            el.insertBefore(fallback, overlay || null);
-          }
-        } else if (el.classList.contains('settings-template-avatar-wrap')) {
-          el.style.background = bgVal;
-          el.style.backgroundColor = bgVal;
-          var fallback = el.querySelector('.settings-template-avatar-fallback');
-          if (fallback) fallback.textContent = initials;
-        } else if (el.classList.contains('profile-edit-avatar')) {
-          el.style.background = bgVal;
-          el.style.backgroundColor = bgVal;
-          var fallback = el.querySelector('.settings-template-avatar-fallback') || el.querySelector('.profile-edit-avatar > span:first-child');
-          if (fallback) fallback.textContent = initials;
-        } else {
-          var fallback = el.querySelector('.settings-template-avatar-fallback') || el.querySelector('.profile-edit-avatar > span:first-child');
-          if (fallback) fallback.textContent = initials;
-        }
-      }
-    });
+  function isProfileOwnerCurrent() {
+    return !!profileOwner && document.getElementById('ichat-key-manager-script')?.dataset.currentUserId === profileOwner
+      && typeof myUserId !== 'undefined' && String(myUserId) === profileOwner;
   }
 
-  async function postProfileForm(form) {
-    var response = await fetch(form.action, {
-      method: 'POST',
-      headers: {
-        'X-CSRFToken': getProfileCsrfToken(),
-        'X-Requested-With': 'XMLHttpRequest'
-      },
-      body: new FormData(form)
-    });
-    var data = await response.json().catch(function() { return {}; });
+  function findPersonalRoot(target) {
+    const scopes = document.querySelectorAll(target.scope);
+    const roots = document.querySelectorAll('[data-profile-slot="' + target.slot + '"]');
+    if (scopes.length !== 1 || roots.length !== 1 || !scopes[0].contains(roots[0])
+        || roots[0].dataset.profileOwner !== profileOwner) return null;
+    return roots[0];
+  }
+
+  document.addEventListener('DOMContentLoaded', function registerProfileRoots() {
+    for (const target of personalAvatarTargets) {
+      target.root = findPersonalRoot(target);
+    }
+  }, { once: true });
+
+  function renderPersonalAvatar(target, profile) {
+    const root = target.root;
+    const contents = root.querySelectorAll(':scope > [data-profile-content]');
+    if (contents.length > 1) throw new Error('Ambiguous profile content');
+    const previous = contents[0];
+    const image = !!profile.avatar;
+    const tag = image ? 'img' : 'span';
+    const node = previous?.localName === tag ? previous : document.createElement(tag);
+    node.setAttribute('data-profile-content', '');
+    if (image) {
+      node.className = target.slot === 'settings' ? 'settings-template-avatar-image'
+        : target.slot === 'editor' ? '' : 'w-full h-full object-cover';
+      node.alt = profile.display_name;
+      if (node.getAttribute('src') !== profile.avatar) node.src = profile.avatar;
+    } else {
+      node.className = target.slot === 'editor' ? '' : 'settings-template-avatar-fallback';
+      node.textContent = profile.initials;
+    }
+    if (!previous) root.prepend(node);
+    else if (previous !== node) previous.replaceWith(node);
+    root.style.backgroundColor = image ? 'transparent' : profile.avatar_color;
+    if (target.name) {
+      const labels = root.closest(target.scope).querySelectorAll(target.name);
+      if (labels.length === 1) labels[0].textContent = profile.display_name;
+    }
+  }
+
+  function reconcileProfileForm(form, profile, submitted) {
+    let conflict = false;
+    for (const key of ['first_name', 'last_name', 'bio', 'username', 'birthday']) {
+      const input = form.elements.namedItem(key);
+      if (!input) continue;
+      const value = profile[key].replace(/\r\n/g, '\n');
+      const original = input.defaultValue;
+      const expected = submitted?.get(key) ?? original;
+      if (input.value === expected) {
+        input.value = value;
+      } else if (value !== original && value !== input.value && value !== expected) {
+        conflict = true;
+      }
+      input.defaultValue = value;
+    }
+    const label = form.querySelector('#profile-birthday-label');
+    if (label) {
+      if (profile.birthday) label.textContent = profile.birthday;
+      else if (!label.querySelector('[data-i18n]')) label.textContent = 'Add Birthday';
+    }
+    return conflict;
+  }
+
+  function syncProfileUi(profile, generation = profileGeneration, submitted) {
+    const fields = ['avatar', 'display_name', 'username', 'initials', 'avatar_color',
+      'first_name', 'last_name', 'nickname', 'bio', 'birthday', 'phone_number', 'location'];
+    if (!isProfileOwnerCurrent() || generation !== profileGeneration
+        || String(profile?.user_id) !== profileOwner
+        || !fields.every(key => typeof profile[key] === 'string')
+        || !profile.username || !profile.display_name || !profile.initials || !profile.avatar_color) {
+      profileWriteStats.rejected++;
+      return false;
+    }
+    let conflict = false;
+    for (const target of personalAvatarTargets) {
+      try {
+        if (!target.root?.isConnected || findPersonalRoot(target) !== target.root) {
+          if (target.slot === 'menu' && target.root?.dataset.avatarComponent === 'v011')
+            window.iChatAccountAvatar?.neutralize?.();
+          profileWriteStats.rejected++;
+          continue;
+        }
+        const menuComponent = target.slot === 'menu' && target.root?.dataset.avatarComponent === 'v011';
+        if (menuComponent) {
+          if (!window.iChatAccountAvatar?.apply(profile, generation)) throw new Error('menu avatar rejected');
+        } else {
+          renderPersonalAvatar(target, profile);
+        }
+        if (target.slot === 'editor') {
+          conflict = reconcileProfileForm(target.root.closest('form'), profile, submitted);
+        }
+      } catch (error) {
+        profileWriteStats.errors++;
+        console.warn('Profile target update failed', target.slot, error.name);
+      }
+    }
+    if (conflict) {
+      profileToast(_t4('Profile changed. Your draft was kept. Reload to check before saving.',
+        '资料已变化，已保留草稿，请重新加载确认后再保存。',
+        '資料已變更，已保留草稿，請重新載入確認後再儲存。',
+        'プロフィールが変更されました。下書きを保持しました。再読み込みして確認してください。'));
+      return false;
+    }
+    return true;
+  }
+
+  async function postProfileForm(form, operation = 'profile') {
+    if (profileSaving) throw new Error('正在保存资料');
+    profileSaving = true;
+    try {
+      await window.recoverAvatarReceipt();
+      await saveCurrentProfile(form, operation);
+    } finally {
+      profileSaving = false;
+      window.dispatchEvent(new Event('ichat:profile-idle'));
+    }
+  }
+
+  async function saveCurrentProfile(form, operation) {
+    if (!window.profileLoginCurrent()) throw new Error('账号已变更，请重新加载');
+    const generation = ++profileGeneration;
+    const fields = new FormData();
+    const allowed = operation === 'birthday'
+      ? ['birthday']
+      : ['first_name', 'last_name', 'bio', 'username', 'birthday'];
+    for (const key of allowed) {
+      const input = form.elements.namedItem(key);
+      if (!input) continue;
+      if (operation === 'birthday' || input.value !== input.defaultValue) {
+        fields.append(key, input.value);
+      }
+    }
+    const sidebar = form.elements.namedItem('_sidebar');
+    if (sidebar) fields.append('_sidebar', sidebar.value);
+    const ticket = await profileCommands.begin(operation);
+    let response, data;
+    try {
+      if (generation !== profileGeneration || !window.profileLoginCurrent()) throw new Error();
+      response = await fetch(form.action, {
+        method: 'POST', redirect: 'error',
+        headers: {
+          'X-CSRFToken': getProfileCsrfToken(),
+          'X-iChat-E2EE-Cap': 'v3',
+          'X-Profile-Command': ticket,
+          'X-Profile-Document': profileCommands.proof(),
+          'X-Requested-With': 'XMLHttpRequest'
+        },
+        body: fields
+      });
+      data = await response.json();
+    } catch {
+      await profileCommands.settle();
+      throw new Error('请核对上次保存结果');
+    }
     if (!response.ok) {
+      await profileCommands.settle();
       var errors = data.errors || {};
       var firstKey = Object.keys(errors)[0];
       var message = firstKey ? errors[firstKey][0] : (data.error || '保存失败');
       throw new Error(message);
     }
-    return data.profile;
+    if (!window.profileLoginCurrent() || !data.document || !syncProfileUi(data.profile, generation, fields)) {
+      throw new Error('资料已变化，已保留输入，请重新加载确认');
+    }
+    confirmedProfileRevision = data.profile.profile_revision;
+    confirmedAvatarRevision = data.profile.avatar_revision;
+    profileCommands.complete(data.document);
   }
 
   async function submitProfileEditForm(event) {
     event.preventDefault();
+    if (profileSaving) return;
     var form = event.target;
     var button = form.querySelector('.profile-edit-save');
     if (button) button.disabled = true;
     try {
-      var profile = await postProfileForm(form);
-      syncProfileUi(profile);
+      await postProfileForm(form);
       profileToast('个人资料已保存');
     } catch (error) {
       profileToast(error.message || '保存失败');
@@ -379,20 +427,11 @@
 
   async function submitProfileAvatar(form) {
     try {
-      var profile = await postProfileForm(form);
-      syncProfileUi(profile);
+      await postProfileForm(form);
       profileToast('头像已更新');
     } catch (error) {
       profileToast(error.message || '头像更新失败');
     }
   }
 
-  (function initProfileBirthdayInput() {
-    var input = document.getElementById('profile-birthday-input');
-    var label = document.getElementById('profile-birthday-label');
-    if (!input || !label) return;
-    input.addEventListener('change', function() {
-      label.textContent = input.value || 'Add Birthday';
-    });
-  })();
 </script>

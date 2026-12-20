@@ -1,8 +1,9 @@
+{% load static %}
 {# sessions_shortcuts.html - P2 T08 Active Sessions, Language, Keyboard Shortcuts #}
 <div class="sessions-settings-view" id="sessions-shortcuts-root">
   
   <section class="sessions-card">
-    <h3 data-i18n="active_sessions">Active Sessions</h3>
+    <h3><span data-i18n="active_sessions">活跃会话</span> ({{ settings_active_sessions|length }})</h3>
     <div class="session-list">
       {% for session in settings_active_sessions %}
       <div class="session-item sessions-row">
@@ -11,113 +12,109 @@
             <i data-lucide="{% if session.is_current %}monitor{% else %}smartphone{% endif %}" style="width: 20px; height: 20px;"></i>
           </div>
           <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1;">
-            <div style="font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 6px; color: inherit;">
-              <span>Session {{ session.short_key }}</span>
+            <div style="font-size: 14.5px; font-weight: 600; display: flex; align-items: center; gap: 6px; color: inherit; min-width: 0;">
+              <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">设备会话 {{ session.short_key }}</span>
               {% if session.is_current %}
-              <span class="current-badge" data-i18n="current_session">Current</span>
+              <span class="current-badge" data-i18n="current_session">当前</span>
               {% endif %}
             </div>
             <div style="font-size: 13px; color: #707579; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">过期时间 {{ session.expires_at|date:"Y-m-d H:i" }}</div>
           </div>
         </div>
+        {% if not session.is_current %}
         <div>
-          {% if session.is_current %}
-          <button type="button" data-ichat-onclick="showToast(currentLanguage === 'zh' ? '无法终止当前会话' : 'Cannot terminate current session')" class="session-btn-terminate" data-i18n="terminate">
-            Terminate
-          </button>
-          {% else %}
           <button type="button" data-session-id="{{ session.session_index }}" data-ichat-onclick="terminateSession(this.dataset.sessionId)" class="session-btn-terminate" data-i18n="terminate">
             Terminate
           </button>
-          {% endif %}
         </div>
+        {% endif %}
       </div>
       {% empty %}
-      <div class="sessions-row" style="color: #707579; font-size: 16px; justify-content: center; width: 100%;">
-        No active sessions
+      <div class="sessions-row" style="color: #707579; font-size: 14px; justify-content: center; width: 100%;">
+        暂无活跃会话
       </div>
       {% endfor %}
     </div>
 
-    <button type="button" data-ichat-onclick="terminateOtherSessions()" class="terminate-all-btn">
-      Terminate All Other Sessions
+    <button type="button" data-ichat-onclick="terminateOtherSessions()" class="terminate-all-btn" data-i18n="terminate_other_sessions">
+      终止其他所有会话
     </button>
   </section>
 
-  <p class="sessions-hint">当前登录您账号的设备。</p>
+  <p class="sessions-hint" data-i18n="sessions_hint">当前登录您账号的设备。</p>
 
 
   <section class="sessions-card">
-    <h3>键盘快捷键</h3>
+    <h3 data-i18n="shortcuts_title">键盘快捷键</h3>
 
     <div class="shortcut-category" style="margin-top: 0;">
-      <div class="shortcut-category-title" style="margin-top: 0;">文本格式化</div>
+      <div class="shortcut-category-title" style="margin-top: 0;" data-i18n="shortcuts_cat_format">文本格式化</div>
       <div class="shortcut-row">
-        <span>粗体</span>
+        <span data-i18n="shortcut_bold">粗体</span>
         <kbd>Ctrl + B</kbd>
       </div>
       <div class="shortcut-row">
-        <span>斜体</span>
+        <span data-i18n="shortcut_italic">斜体</span>
         <kbd>Ctrl + I</kbd>
       </div>
       <div class="shortcut-row">
-        <span>下划线</span>
+        <span data-i18n="shortcut_underline">下划线</span>
         <kbd>Ctrl + U</kbd>
       </div>
       <div class="shortcut-row">
-        <span>删除线</span>
+        <span data-i18n="shortcut_strike">删除线</span>
         <kbd>Ctrl + Shift + X</kbd>
       </div>
       <div class="shortcut-row">
-        <span>等宽字体 / 代码</span>
+        <span data-i18n="shortcut_mono">等宽字体 / 代码</span>
         <kbd>Ctrl + Shift + M</kbd>
       </div>
       <div class="shortcut-row">
-        <span>剧透</span>
+        <span data-i18n="shortcut_spoiler">剧透</span>
         <kbd>Ctrl + Shift + H</kbd>
       </div>
       <div class="shortcut-row">
-        <span>引用</span>
+        <span data-i18n="shortcut_quote">引用</span>
         <kbd>Ctrl + Shift + 9</kbd>
       </div>
       <div class="shortcut-row">
-        <span>链接</span>
+        <span data-i18n="shortcut_link">链接</span>
         <kbd>Ctrl + K</kbd>
       </div>
     </div>
 
     <div class="shortcut-category">
-      <div class="shortcut-category-title">消息</div>
+      <div class="shortcut-category-title" data-i18n="shortcuts_cat_messages">消息</div>
       <div class="shortcut-row">
-        <span>编辑上一条消息</span>
+        <span data-i18n="shortcut_edit_last">编辑上一条消息</span>
         <kbd>↑</kbd>
       </div>
       <div class="shortcut-row">
-        <span>回复消息</span>
+        <span data-i18n="shortcut_reply">回复消息</span>
         <kbd>Ctrl + ↑</kbd>
       </div>
       <div class="shortcut-row">
-        <span>转发消息</span>
+        <span data-i18n="shortcut_forward">转发消息</span>
         <kbd>Ctrl + Shift + F</kbd>
       </div>
       <div class="shortcut-row">
-        <span>删除消息</span>
+        <span data-i18n="shortcut_delete">删除消息</span>
         <kbd>Ctrl + Delete</kbd>
       </div>
     </div>
 
     <div class="shortcut-category">
-      <div class="shortcut-category-title">会话导航</div>
+      <div class="shortcut-category-title" data-i18n="shortcuts_cat_nav">会话导航</div>
       <div class="shortcut-row">
-        <span>搜索会话</span>
+        <span data-i18n="shortcut_search_chats">搜索会话</span>
         <kbd>Ctrl + K</kbd>
       </div>
       <div class="shortcut-row">
-        <span>新建会话</span>
+        <span data-i18n="shortcut_new_chat">新建会话</span>
         <kbd>Ctrl + N</kbd>
       </div>
       <div class="shortcut-row">
-        <span>静音切换</span>
+        <span data-i18n="shortcut_toggle_mute">静音切换</span>
         <kbd>Ctrl + M</kbd>
       </div>
       <div class="shortcut-row">
@@ -427,72 +424,4 @@
 </style>
 
 {# ── Sessions & Shortcuts JavaScript ── #}
-<script nonce="{{ request.csp_nonce }}">
-  var SESSION_DEFAULTS = {
-    language: (window.currentLanguage || localStorage.getItem('ichat_lang') || 'en'),
-    show_translate: true
-  };
-
-  function loadSessionSettings() {
-    var saved = {};
-    try { saved = JSON.parse(localStorage.getItem('ichat_sessions') || '{}'); } catch(e) {}
-    return Object.assign({}, SESSION_DEFAULTS, saved);
-  }
-
-  function saveSessionSetting(key, value) {
-    var settings = loadSessionSettings();
-    settings[key] = value;
-    localStorage.setItem('ichat_sessions', JSON.stringify(settings));
-    applySessionSettingsUI(settings);
-  }
-
-  function applySessionSettingsUI(s) {
-    // (language UI now handled in language_settings.html)
-  }
-
-  function terminateSessionRequest(sessionId) {
-    return fetch('/api/sessions/terminate/', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-CSRFToken': getCookie('csrftoken')
-      },
-      body: JSON.stringify({ session_id: String(sessionId) })
-    })
-      .then(function(resp) { return resp.json().then(function(data) { return { ok: resp.ok, data: data }; }); })
-      .then(function(result) {
-        if (!result.ok) throw new Error(result.data && result.data.error ? result.data.error : 'Failed to terminate session');
-        return result.data;
-      });
-  }
-
-  function terminateSession(sessionId) {
-    terminateSessionRequest(sessionId)
-      .then(function() {
-        window.showToast(currentLanguage === 'zh' ? '会话已终止' : 'Session terminated');
-        window.location.reload();
-      })
-      .catch(function(err) {
-        window.showToast(err.message || (currentLanguage === 'zh' ? '终止会话失败' : 'Failed to terminate session'));
-      });
-  }
-
-  function terminateOtherSessions() {
-    var buttons = Array.prototype.slice.call(document.querySelectorAll('#sessions-shortcuts-root button[data-session-id]'));
-    var ids = buttons.map(function(button) { return button.dataset.sessionId; }).filter(Boolean);
-    if (!ids.length) {
-      window.showToast(currentLanguage === 'zh' ? '没有其他会话' : 'No other sessions');
-      return;
-    }
-    Promise.all(ids.map(terminateSessionRequest))
-      .then(function() {
-        window.showToast(currentLanguage === 'zh' ? '其他会话已终止' : 'Other sessions terminated');
-        window.location.reload();
-      })
-      .catch(function(err) {
-        window.showToast(err.message || (currentLanguage === 'zh' ? '终止会话失败' : 'Failed to terminate sessions'));
-      });
-  }
-
-  (function() { applySessionSettingsUI(loadSessionSettings()); })();
-</script>
+<script defer src="{% static 'js/settings/sessions-shortcuts-page.js' %}?v=20261220-r2"></script>

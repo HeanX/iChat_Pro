@@ -1,0 +1,527 @@
+/* Avatar Editor Modal Styles (extracted from templates/pages/avatar_editor.html) */
+    html[data-avatar-frozen] body > :not(#avatar-restore) { display: none !important; }
+    #avatar-restore::backdrop { background: var(--color-bg, #222); }
+    #avatar-restore { margin: auto; padding: 20px; border-radius: 16px; border: 0; }
+    #avatar-restore button { margin: 12px 8px 0 0; }
+    /* =====================================================================
+       Avatar Editor — Modal Styles
+       ===================================================================== */
+    :where(#avatar-editor, #avatar-editor *, #avatar-editor *::before, #avatar-editor *::after) { box-sizing: border-box; margin: 0; padding: 0; }
+
+    #avatar-editor[open] {
+      max-width: none; max-height: none; border: none; inset: 0;
+      overflow: hidden;
+      height: 100dvh;
+      width: 100dvw;
+      display: flex;
+      flex-direction: column;
+      background: #111111;
+      color: #f1f1f1;
+      font-family: var(--font-family);
+      user-select: none;
+    }
+
+    /* ── Top Bar ── */
+    .ae-topbar {
+      flex: 0 0 auto;
+      height: 56px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      background: #1a1a1a;
+      border-bottom: 1px solid rgba(255,255,255,0.07);
+      z-index: 20;
+    }
+
+    .ae-topbar-title {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.2px;
+      color: #f1f1f1;
+    }
+
+    .ae-topbar-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 36px;
+      height: 36px;
+      border: 0;
+      border-radius: 50%;
+      background: transparent;
+      color: #a0a0a0;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .ae-topbar-btn:hover {
+      background: rgba(255,255,255,0.08);
+      color: #f1f1f1;
+    }
+
+    .ae-topbar-btn svg { width: 20px; height: 20px; stroke-width: 2.2; }
+
+    /* ── Body Split ── */
+    .ae-body {
+      flex: 1 1 0;
+      display: flex;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    /* ── Canvas Area ── */
+    .ae-canvas-area {
+      flex: 1 1 0;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      background: #111111;
+    }
+
+    /* dark checkerboard for transparent areas */
+    .ae-canvas-area::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(45deg, #1c1c1c 25%, transparent 25%),
+        linear-gradient(-45deg, #1c1c1c 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #1c1c1c 75%),
+        linear-gradient(-45deg, transparent 75%, #1c1c1c 75%);
+      background-size: 20px 20px;
+      background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+      opacity: 0.3;
+      pointer-events: none;
+    }
+
+    /* ── Crop Stage ── */
+    .ae-stage {
+      position: relative;
+      cursor: grab;
+      touch-action: none;
+    }
+
+    .ae-stage.is-dragging { cursor: grabbing; }
+
+    /* The actual image inside the stage */
+    #ae-image {
+      display: block;
+      max-width: none;
+      max-height: none;
+      transform-origin: center center;
+      pointer-events: none;
+      will-change: transform;
+      transition: none;
+    }
+
+    /* ── Crop Mask Overlay ── */
+    .ae-crop-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+
+    /* ── Crop Box ── */
+    .ae-cropbox {
+      position: absolute;
+      border: 2px solid rgba(255,255,255,0.85);
+      box-shadow:
+        0 0 0 9999px rgba(0,0,0,0.55),
+        0 0 0 2px rgba(255,255,255,0.85);
+      box-sizing: border-box;
+    }
+
+    .ae-cropbox.is-circle {
+      border-radius: 50%;
+      box-shadow:
+        0 0 0 9999px rgba(0,0,0,0.55),
+        0 0 0 2px rgba(255,255,255,0.85);
+    }
+
+    /* crop handle corners */
+    .ae-cropbox-corner {
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      border-color: #ffffff;
+      border-style: solid;
+      pointer-events: all;
+      cursor: nwse-resize;
+    }
+
+    .ae-cropbox-corner.tl { top: -4px; left: -4px; border-width: 4px 0 0 4px; cursor: nwse-resize; }
+    .ae-cropbox-corner.tr { top: -4px; right: -4px; border-width: 4px 4px 0 0; cursor: nesw-resize; }
+    .ae-cropbox-corner.bl { bottom: -4px; left: -4px; border-width: 0 0 4px 4px; cursor: nesw-resize; }
+    .ae-cropbox-corner.br { bottom: -4px; right: -4px; border-width: 0 4px 4px 0; cursor: nwse-resize; }
+
+    .ae-cropbox-corner {
+      width: 24px;
+      height: 24px;
+      /* invisible hit-area padding */
+      padding: 6px;
+      box-sizing: content-box;
+      transition: border-color 0.12s;
+    }
+    .ae-cropbox-corner:hover { border-color: var(--color-primary, #3390ec); }
+
+    /* Grid lines inside crop box */
+    .ae-cropbox-grid {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+
+    .ae-cropbox-grid::before,
+    .ae-cropbox-grid::after {
+      content: '';
+      position: absolute;
+      background: rgba(255,255,255,0.22);
+    }
+
+    .ae-cropbox-grid::before {
+      width: 1px;
+      height: 100%;
+      left: 33.33%;
+      top: 0;
+      box-shadow: calc(33.33% + 1px) 0 0 rgba(255,255,255,0.22);
+    }
+
+    .ae-cropbox-grid::after {
+      width: 100%;
+      height: 1px;
+      left: 0;
+      top: 33.33%;
+      box-shadow: 0 calc(33.33% + 1px) 0 rgba(255,255,255,0.22);
+    }
+
+    /* ── Rotation Ruler ── */
+    .ae-ruler-wrap {
+      width: 100%;
+      flex: 0 0 auto;
+      padding: 12px 0 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      z-index: 5;
+    }
+
+    .ae-ruler-reset {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 0;
+      background: rgba(255,255,255,0.08);
+      color: #c0c0c0;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+      flex: 0 0 auto;
+    }
+
+    .ae-ruler-reset:hover { background: rgba(255,255,255,0.16); color: #fff; }
+    .ae-ruler-reset svg { width: 16px; height: 16px; stroke-width: 2.3; }
+
+    .ae-ruler {
+      position: relative;
+      width: 320px;
+      min-width: 0;
+      height: 34px;
+      overflow: hidden;
+      cursor: ew-resize;
+      flex: 0 1 320px;
+    }
+
+    .ae-ruler-track {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      display: flex;
+      align-items: center;
+      gap: 0;
+      will-change: transform;
+    }
+
+    .ae-ruler-tick {
+      width: 1px;
+      flex: 0 0 1px;
+      background: rgba(255,255,255,0.25);
+      transition: none;
+    }
+
+    .ae-ruler-tick.major { background: rgba(255,255,255,0.55); }
+
+    .ae-ruler-label {
+      position: absolute;
+      bottom: 0;
+      font-size: 10px;
+      color: rgba(255,255,255,0.4);
+      transform: translateX(-50%);
+      pointer-events: none;
+      line-height: 1;
+    }
+
+    .ae-ruler-center-marker {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: 2px;
+      height: 28px;
+      background: var(--color-primary, #3390ec);
+      border-radius: 2px;
+      pointer-events: none;
+    }
+
+    .ae-angle-display {
+      min-width: 40px;
+      text-align: center;
+      font-size: 13px;
+      color: rgba(255,255,255,0.65);
+      letter-spacing: -0.2px;
+      flex: 0 0 auto;
+    }
+
+    .ae-flip-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 0;
+      background: rgba(255,255,255,0.08);
+      color: #c0c0c0;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+      flex: 0 0 auto;
+    }
+
+    .ae-flip-btn:hover { background: rgba(255,255,255,0.16); color: #fff; }
+    .ae-flip-btn svg { width: 17px; height: 17px; stroke-width: 2.1; }
+
+    /* ── Right Panel ── */
+    .ae-panel {
+      width: 280px;
+      flex: 0 0 280px;
+      background: #1e1e1e;
+      border-left: 1px solid rgba(255,255,255,0.06);
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      overflow-x: hidden;
+    }
+
+    /* Panel header tabs */
+    .ae-panel-tabs {
+      display: flex;
+      align-items: center;
+      gap: 0;
+      padding: 0 8px;
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+      flex: 0 0 auto;
+      height: 48px;
+    }
+
+    .ae-panel-tab {
+      flex: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 48px;
+      border: 0;
+      background: transparent;
+      color: #707070;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 500;
+      border-bottom: 2px solid transparent;
+      transition: color 0.15s, border-color 0.15s;
+      gap: 6px;
+    }
+
+    .ae-panel-tab:hover { color: #c0c0c0; }
+
+    .ae-panel-tab.is-active {
+      color: var(--color-primary, #3390ec);
+      border-bottom-color: var(--color-primary, #3390ec);
+    }
+
+    .ae-panel-tab svg { width: 18px; height: 18px; stroke-width: 2.1; }
+
+    /* Panel sections */
+    .ae-panel-section {
+      padding: 16px 16px 0;
+      display: none;
+    }
+
+    .ae-panel-section.is-active { display: block; }
+
+    .ae-section-label {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+      color: #606060;
+      margin-bottom: 10px;
+    }
+
+    /* ── Aspect Ratio Grid ── */
+    .ae-ratio-option {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      padding: 10px 12px;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      color: #c0c0c0;
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 400;
+      transition: background 0.12s, color 0.12s;
+      margin-bottom: 2px;
+    }
+
+    .ae-ratio-option:hover { background: rgba(255,255,255,0.06); color: #f1f1f1; }
+
+    .ae-ratio-option.is-active {
+      background: rgba(51,144,236,0.15);
+      color: var(--color-primary, #3390ec);
+      font-weight: 600;
+    }
+
+    [data-theme="dark"] .ae-ratio-option.is-active {
+      background: rgba(135,116,225,0.15);
+      color: var(--color-primary, #8774e1);
+    }
+
+    .ae-ratio-icon {
+      width: 20px;
+      height: 20px;
+      border: 2px solid currentColor;
+      border-radius: 3px;
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .ae-ratio-icon.circle { border-radius: 50%; }
+    .ae-ratio-icon.wide { width: 26px; height: 17px; }
+    .ae-ratio-icon.tall { width: 17px; height: 26px; }
+    .ae-ratio-icon.free { border-style: dashed; border-color: currentColor; }
+
+    .ae-ratio-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 2px;
+    }
+
+    /* ── Zoom Slider ── */
+    .ae-zoom-wrap {
+      padding: 16px;
+      border-top: 1px solid rgba(255,255,255,0.06);
+      flex: 0 0 auto;
+    }
+
+    .ae-zoom-label-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      font-size: 12px;
+      color: #707070;
+    }
+
+    .ae-zoom-value {
+      font-size: 12px;
+      color: #a0a0a0;
+      font-weight: 600;
+    }
+
+    .ae-zoom-slider {
+      width: 100%;
+      -webkit-appearance: none;
+      appearance: none;
+      height: 4px;
+      border-radius: 4px;
+      background: rgba(255,255,255,0.12);
+      outline: none;
+      cursor: pointer;
+    }
+
+    .ae-zoom-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--color-primary, #3390ec);
+      cursor: pointer;
+      box-shadow: 0 1px 4px rgba(51,144,236,0.4);
+    }
+
+    .ae-zoom-slider::-moz-range-thumb {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--color-primary, #3390ec);
+      cursor: pointer;
+      border: 0;
+    }
+
+    /* ── Confirm FAB ── */
+    .ae-confirm-btn {
+      position: fixed;
+      bottom: 28px;
+      right: 300px; /* right of panel */
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      border: 0;
+      background: var(--color-primary, #3390ec);
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 6px 20px rgba(51,144,236,0.45);
+      transition: background 0.15s, transform 0.15s, box-shadow 0.15s;
+      z-index: 50;
+    }
+
+    .ae-confirm-btn:hover {
+      background: var(--color-primary-hover, #2d8adf);
+      transform: scale(1.06);
+      box-shadow: 0 8px 24px rgba(51,144,236,0.55);
+    }
+
+    .ae-confirm-btn:active { transform: scale(0.96); }
+    .ae-confirm-btn svg { width: 24px; height: 24px; stroke-width: 2.5; }
+
+    /* loading state */
+    .ae-confirm-btn.is-loading { pointer-events: none; opacity: 0.75; }
+
+    @keyframes ae-spin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    .ae-confirm-btn.is-loading svg {
+      animation: ae-spin 0.9s linear infinite;
+    }
+
+    /* ── Responsive: hide panel on narrow screens ── */
+    @media (max-width: 600px) {
+      .ae-panel { display: none; }
+      .ae-ruler-wrap { gap: 6px; padding-inline: 8px; }
+      .ae-confirm-btn { right: 20px; bottom: 64px; }
+    }

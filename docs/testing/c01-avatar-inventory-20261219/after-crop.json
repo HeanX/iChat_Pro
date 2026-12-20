@@ -1,0 +1,61 @@
+{
+  "djangoRequestFactory": [
+    {
+      "kind": "profile",
+      "status": 400,
+      "errors": [
+        "username"
+      ],
+      "birthdayStored": false,
+      "usernameUnchanged": true
+    },
+    {
+      "kind": "birthday",
+      "status": 400,
+      "errors": [
+        "username"
+      ],
+      "birthdayStored": false,
+      "usernameUnchanged": true
+    },
+    {
+      "kind": "omit-control",
+      "status": 200,
+      "errors": [],
+      "birthdayStored": true,
+      "usernameUnchanged": true
+    }
+  ],
+  "chromium": "143.0.7499.4",
+  "fixture": "<form id=\"profile-edit-form\"><input name=\"username\" id=\"profile-username-input\" value=\"sample\" pattern=\"^[a-zA-Z0-9_]{5,}$\"><input id=\"profile-birthday-input\" name=\"birthday\" type=\"hidden\"><button class=\"profile-edit-save\"></button></form><span id=\"profile-birthday-label\"></span><input id=\"birthday-day\" value=\"1\"><input id=\"birthday-month\" value=\"1\"><input id=\"birthday-year\" value=\"2001\"><div class=\"main-menu-avatar-wrap\"></div>",
+  "source": "profile_edit_sidebar.html 213-259 + 261-378",
+  "sha256": "31f4e1ac2ca66de4462f969b87a272fe43611b8273ad4ab1c17b33d85a1b05d8",
+  "replayed400": [
+    {
+      "kind": "profile",
+      "posts": 1,
+      "subsequentSync": 0,
+      "toasts": 1,
+      "alt": "undefined",
+      "valid": true,
+      "usernamePresent": true,
+      "usernameEmpty": true,
+      "submittedBirthday": false,
+      "labelChanged": false,
+      "buttonEnabled": true
+    },
+    {
+      "kind": "birthday",
+      "posts": 1,
+      "subsequentSync": 0,
+      "toasts": 1,
+      "alt": "undefined",
+      "valid": true,
+      "usernamePresent": true,
+      "usernameEmpty": true,
+      "submittedBirthday": true,
+      "labelChanged": true,
+      "buttonEnabled": true
+    }
+  ]
+}

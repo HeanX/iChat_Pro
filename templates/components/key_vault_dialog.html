@@ -1,5 +1,5 @@
 {% load static %}
-<link rel="stylesheet" href="{% static 'css/key-vault.css' %}?v=20261215-sync5">
+<link rel="stylesheet" href="{% static 'css/key-vault.css' %}?v=20261220-k1">
 <link rel="stylesheet" href="{% static 'css/auth.css' %}?v=20261203-auth-v8">
 <dialog id="key-vault-dialog" class="key-vault-dialog" aria-labelledby="key-vault-title"
         data-online-sync="{{ e2ee_online_sync|yesno:'true,false' }}"
@@ -122,10 +122,11 @@
       <div class="vault-sync-card" data-vault-compat-status role="status" hidden>
         <div class="vault-sync-main">
           <span class="vault-sync-icon" aria-hidden="true">
-            <i data-lucide="cloud"></i>
+            <i data-lucide="shield-check"></i>
           </span>
           <div class="vault-sync-copy">
             <strong data-vault-sync-summary></strong>
+            <p class="vault-sync-desc" data-vault-sync-desc></p>
           </div>
         </div>
         <div class="vault-gap-banner" data-vault-history-gap hidden></div>

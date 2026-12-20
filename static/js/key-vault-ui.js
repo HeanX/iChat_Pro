@@ -254,11 +254,17 @@
     if (el.hidden) return;
     el.dataset.synced = String(info.hasActiveRoamingKey);
     find('[data-vault-sync-summary]').textContent = info.hasActiveRoamingKey
-      ? t('compat_synced', info.activeKeyVersion)
-      : t('compat_unsynced', info.activeKeyVersion);
+      ? t('compat_synced')
+      : t('compat_unsynced');
+    const desc = find('[data-vault-sync-desc]');
+    if (desc) {
+      desc.textContent = info.hasActiveRoamingKey
+        ? t('compat_synced_desc')
+        : t('compat_unsynced_desc');
+    }
     const gap = find('[data-vault-history-gap]');
     gap.hidden = !client.missingVersions?.length;
-    gap.textContent = gap.hidden ? '' : t('history_gap', client.missingVersions.map(v => 'v' + v).join(', '));
+    gap.textContent = gap.hidden ? '' : t('history_gap');
   }
 
   function syncRoamingCompat() {
@@ -726,6 +732,7 @@
       if (!window.confirm(t(otherActive ? 'logout_unlock' : 'logout_single'))) return;
     }
     signingOut = true;
+    window.dispatchEvent(new Event('ichat:session-leaving'));
     vault.cancelVaultUpdate();
     try {
       const csrf = /(?:^|;\s*)csrftoken=([^;]+)/.exec(document.cookie);
@@ -740,6 +747,7 @@
       const result = await response.json();
       if ((response.status === 409 && result.error === 'session_mismatch') ||
           (response.status === 403 && result.error === 'device_revoked')) {
+        window.dispatchEvent(new Event('ichat:session-ended'));
         clearInputs();
         vault.stopChat?.();
         await client.discardRevokedSession();
@@ -747,6 +755,7 @@
         return;
       }
       if (!response.ok || !result.redirect_url) throw new vault.VaultError('logout_failed');
+      window.dispatchEvent(new Event('ichat:session-ended'));
       try {
         await client.logout(mode);
         if (mode === 'public') markPending(false);
@@ -756,6 +765,7 @@
       }
     } catch (error) {
       signingOut = false;
+      window.dispatchEvent(new Event('ichat:session-kept'));
       throw error;
     }
   }
@@ -1079,11 +1089,25 @@
 
   vault.renderSyncStatus = (subtitle, label) => {
     if (!online || client.state !== 'unlocked') return;
-    const { activeKeyVersion, hasActiveRoamingKey } = client.compatSyncStatus();
+    const { hasActiveRoamingKey } = client.compatSyncStatus();
+    const hasGap = Boolean(client.missingVersions?.length);
     if (subtitle) subtitle.textContent = t('manage_vault');
-    if (label) label.textContent = client.missingVersions.length
-      ? t('history_gap', client.missingVersions.map(v => 'v' + v).join(', '))
-      : t(hasActiveRoamingKey ? 'compat_synced' : 'compat_unsynced', activeKeyVersion);
+    if (label) label.textContent = t(hasActiveRoamingKey ? 'compat_synced' : 'compat_unsynced');
+    const historyNote = document.getElementById('key-history-note');
+    if (historyNote) {
+      historyNote.hidden = !hasGap;
+      historyNote.textContent = hasGap ? t('history_gap') : '';
+    }
+    const syncPill = document.getElementById('key-sync-state-display');
+    if (syncPill) {
+      const stateKey = !hasActiveRoamingKey
+        ? 'privacy_sync_pending'
+        : hasGap
+          ? 'privacy_sync_partial'
+          : 'privacy_sync_ok';
+      syncPill.textContent = window.t?.(stateKey) || (hasActiveRoamingKey ? 'Synced' : 'Update needed');
+      syncPill.dataset.state = !hasActiveRoamingKey ? 'warn' : hasGap ? 'partial' : 'ok';
+    }
   };
   vault.sessionState = () => ({
     ready: connected, unlocked: client.state === 'unlocked', managed: vault.managed(manager.accountId()),
@@ -1117,6 +1141,7 @@
     if (resetting) { revokeDeferred = { scope }; return; }
     if (signingOut) return;
     signingOut = true;
+    window.dispatchEvent(new Event('ichat:session-ended'));
     vault.cancelVaultUpdate();
     clearInputs();
     view('retry', t('revoked'));

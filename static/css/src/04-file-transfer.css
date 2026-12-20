@@ -1,0 +1,629 @@
+/* ── Upload progress bar ─────────────────────────────────────────────── */
+
+.file-upload-progress-layer {
+  position: absolute;
+  top: 92px;
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  z-index: 25;
+  width: min(520px, calc(100% - 48px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.file-upload-progress {
+  width: 100%;
+  padding: 11px 18px 12px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  border-radius: 999px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.13), 0 1px 2px rgba(15, 23, 42, 0.06);
+  pointer-events: auto;
+}
+
+.file-upload-progress-info {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 7px;
+  font-size: 13px;
+  line-height: 1.1;
+}
+
+.file-upload-progress-name {
+  color: var(--color-text-main, #111827);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.file-upload-progress-pct {
+  color: var(--color-text-secondary, #707579);
+  font-weight: 700;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.file-upload-progress-track {
+  height: 3px;
+  background: rgba(112, 117, 121, 0.14);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.file-upload-progress-bar {
+  height: 100%;
+  background: #3390ec;
+  border-radius: 999px;
+  transition: width 0.24s ease;
+}
+
+[data-theme="dark"] .file-upload-progress {
+  background: rgba(34, 34, 34, 0.94);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+/* ── File message bubble ─────────────────────────────────────────────── */
+
+.file-bubble {
+  min-width: 200px;
+  max-width: 320px;
+}
+
+.file-bubble-content {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 0;
+}
+
+.file-bubble-icon {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: var(--bg-search, #e8e8e8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary, #888);
+}
+
+.file-bubble-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.file-bubble-kind {
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--text-main, #222);
+  margin-bottom: 2px;
+}
+
+.file-bubble-size {
+  font-size: 12px;
+  color: var(--text-secondary, #999);
+  margin-bottom: 6px;
+}
+
+.file-download-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: 400;
+  color: #3390ec;
+  background: rgba(51, 144, 236, 0.08);
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.file-download-btn:hover {
+  background: rgba(51, 144, 236, 0.16);
+}
+
+/* P4 T19: opens a file this session saved. Matches the download button so the
+   two actions read as one control in the file bubble. */
+.file-open-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: 400;
+  color: #3390ec;
+  background: rgba(51, 144, 236, 0.08);
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.file-open-btn:hover {
+  background: rgba(51, 144, 236, 0.16);
+}
+
+.file-open-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.file-download-btn.downloading {
+  color: #999;
+  background: rgba(153, 153, 153, 0.08);
+  pointer-events: none;
+}
+
+.file-download-btn.downloaded {
+  color: #4caf50;
+  background: rgba(76, 175, 80, 0.08);
+}
+
+/* ── File preview (decrypted image) ──────────────────────────────────── */
+
+.file-bubble-preview {
+  margin-top: 8px;
+  border-radius: 8px;
+  overflow: hidden;
+  max-width: 280px;
+}
+
+.file-bubble-preview:not(.hidden) {
+  display: block;
+}
+
+.file-bubble-preview img {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 8px;
+}
+
+.file-image-bubble {
+  min-width: 88px;
+  max-width: min(60%, 420px);
+  padding: 8px 10px 7px !important;
+  overflow: visible;
+}
+
+.file-image-frame {
+  width: fit-content;
+  max-width: 100%;
+  min-height: 120px;
+  max-height: 330px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 12px;
+  background: rgba(112, 117, 121, 0.14);
+  cursor: pointer;
+}
+
+.file-image-frame.is-loading,
+.file-image-frame.is-error {
+  height: 180px;
+}
+
+.file-image-preview-img {
+  display: block;
+  max-width: 100%;
+  max-height: 330px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 12px;
+}
+
+.file-image-frame.is-loaded {
+  min-height: 0;
+}
+
+.file-image-loading {
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  background: rgba(0, 0, 0, 0.36);
+}
+
+.file-image-retry {
+  border: 0;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 14px;
+  color: #ffffff;
+  background: rgba(0, 0, 0, 0.42);
+  font-size: 13px;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.file-image-bubble .file-bubble-caption {
+  padding: 8px 4px 0;
+  margin-top: 0;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+
+.file-image-meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  padding: 3px 4px 0;
+  color: #8b969e;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.bubble-self .file-image-meta {
+  color: #6fa463;
+}
+
+[data-theme="dark"] .bubble-self .file-image-meta {
+  color: rgba(255, 255, 255, 0.65);
+}
+
+.image-preview-open {
+  overflow: hidden;
+}
+
+.image-preview-viewer.hidden {
+  display: none;
+}
+
+.image-preview-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 220;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.image-preview-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.78);
+  backdrop-filter: blur(2px);
+}
+
+.image-preview-toolbar {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.image-preview-action {
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.78);
+  background: transparent;
+  cursor: pointer;
+  transition: color 0.16s ease, background 0.16s ease, transform 0.16s ease;
+}
+
+.image-preview-action:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.image-preview-action:active {
+  transform: scale(0.94);
+}
+
+.image-preview-stage {
+  position: relative;
+  z-index: 1;
+  width: var(--image-viewer-width, 100vw);
+  height: 100%;
+  margin-left: var(--image-viewer-left, 0px);
+  margin-right: auto;
+  padding: 72px 56px 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+}
+
+.image-preview-full {
+  max-width: min(92vw, 980px);
+  max-height: calc(100vh - 120px);
+  object-fit: contain;
+  transform-origin: center center;
+  transition: transform 0.18s ease;
+  user-select: none;
+  touch-action: none;
+  cursor: grab;
+  box-shadow: 0 18px 70px rgba(0, 0, 0, 0.38);
+}
+
+.image-preview-viewer.is-panning .image-preview-full {
+  cursor: grabbing;
+  transition: none;
+}
+
+.image-preview-viewer.is-zoomed .image-preview-stage {
+  align-items: center;
+}
+
+.image-preview-zoom-panel.hidden {
+  display: none;
+}
+
+.image-preview-zoom-panel {
+  position: absolute;
+  left: var(--image-viewer-center-x, 50vw);
+  bottom: 34px;
+  z-index: 3;
+  transform: translateX(-50%);
+  min-width: 274px;
+  height: 52px;
+  padding: 0 18px;
+  border-radius: 18px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: rgba(255, 255, 255, 0.92);
+  background: rgba(12, 12, 12, 0.86);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
+  backdrop-filter: blur(10px);
+}
+
+.image-preview-zoom-range {
+  width: 178px;
+  height: 18px;
+  appearance: none;
+  background: transparent;
+  outline: none;
+  cursor: pointer;
+}
+
+.image-preview-zoom-range::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.image-preview-zoom-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6.5px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+}
+
+.image-preview-zoom-range::-moz-range-track {
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.image-preview-zoom-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+}
+
+.file-bubble-caption {
+  margin-top: 8px;
+  color: var(--text-main, #222);
+  font-size: inherit;
+  line-height: inherit;
+  overflow-wrap: anywhere;
+}
+
+.file-bubble-caption p {
+  margin: 0;
+}
+
+/* Image upload preview modal */
+.image-upload-modal.hidden {
+  display: none;
+}
+
+.image-upload-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.image-upload-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(1px);
+}
+
+.image-upload-panel {
+  position: relative;
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  background: var(--color-bgSidebar, #ffffff);
+  border: 1px solid var(--color-border, #d9e0e7);
+  border-radius: 18px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+}
+
+.image-upload-header {
+  height: 56px;
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+  padding: 0 10px;
+}
+
+.image-upload-title {
+  color: var(--color-text-main, #111827);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 24px;
+  text-align: center;
+}
+
+.image-upload-icon-btn,
+.image-upload-send {
+  border: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.image-upload-icon-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-text-secondary, #707579);
+}
+
+.image-upload-icon-btn:hover {
+  background: rgba(112, 117, 121, 0.12);
+}
+
+.image-upload-body {
+  padding: 0 24px 14px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.image-upload-preview {
+  max-width: 100%;
+  max-height: min(58vh, 520px);
+  display: block;
+  object-fit: contain;
+  border-radius: 12px;
+  background: #111;
+}
+
+.image-upload-file-meta {
+  margin-top: 10px;
+  color: var(--color-text-secondary, #707579);
+  font-size: 13px;
+  line-height: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.image-upload-footer {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 12px 14px 16px;
+  border-top: 1px solid var(--color-border, #d9e0e7);
+}
+
+.image-upload-caption {
+  flex: 1;
+  min-height: 42px;
+  max-height: 120px;
+  resize: none;
+  border: 0;
+  outline: none;
+  border-radius: 21px;
+  padding: 11px 14px;
+  background: var(--color-bgSearch, #f4f4f5);
+  color: var(--color-text-main, #111827);
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.image-upload-send {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: #3390ec;
+  color: #ffffff;
+  box-shadow: 0 6px 16px rgba(51, 144, 236, 0.28);
+}
+
+.image-upload-send:hover {
+  background: #2a83d8;
+}
+
+/* ── Attachment preview (pre-upload) ─────────────────────────────────── */
+
+.file-attachment-preview {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 16px 8px;
+  padding: 8px 12px;
+  background: var(--bg-bubble-peer, #f0f0f0);
+  border-radius: 10px;
+  max-width: 400px;
+  font-size: 13px;
+}
+
+.file-attachment-preview .remove-attachment {
+  margin-left: auto;
+  cursor: pointer;
+  color: var(--text-secondary, #999);
+  padding: 2px;
+}
+
+.file-attachment-preview .remove-attachment:hover {
+  color: #ef5350;
+}
+
+/* Standalone pages redesign styles */
+.standalone-content-card {
+  background-color: rgba(255, 255, 255, 0.85);
+  border: 1px solid var(--color-border);
+}
+[data-theme="dark"] .standalone-content-card {
+  background-color: rgba(33, 33, 33, 0.85);
+  border: 1px solid var(--color-border);
+}

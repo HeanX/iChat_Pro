@@ -7,7 +7,14 @@ const vm = require('node:vm');
 const { test: nodeTest } = require('node:test');
 const test = (name, run) => nodeTest(name, { timeout: 5000 }, run);
 const root = path.resolve(__dirname, '../../..');
-const source = fs.readFileSync(path.join(root, 'static/js/chat.js'), 'utf8').replace(/\r\n/g, '\n');
+const source = [
+  'static/js/chat.js',
+  'static/js/services/drafts.js',
+  'static/js/services/chat-sync.js',
+  'static/js/services/chat-send.js',
+  'static/js/components/conversation-list.js',
+  'static/js/components/chat-bubbles.js',
+].map((p) => fs.readFileSync(path.join(root, p), 'utf8').replace(/\r\n/g, '\n')).join('\n');
 const settingsSource = fs.readFileSync(path.join(root, 'templates/pages/notifications.html'), 'utf8')
   .match(/<script[^>]*>([\s\S]*?)<\/script>/)[1];
 const ChatNotifications = require('../../../static/js/chat-notifications');
@@ -392,6 +399,7 @@ test('switching conversations clears the old message DOM before asynchronous his
   h.state.chatSelectionVersion = 1;
   Object.assign(h.state, {
     replyToMessage: null, draftHydration: Promise.resolve(), e2eeKeyReady: true,
+    filePreviewCache: new Map([['previous', {}]]), activeImageViewer: null,
     updateMarkdownPreview() { preview = input.value; },
     setConversationDraft: (id, text) => { drafts[id] = text; },
     refreshConversationDraftPreview() {}, chatInput: input,
@@ -406,6 +414,7 @@ test('switching conversations clears the old message DOM before asynchronous his
   const loading = h.context.selectChat('7');
   assert.equal(h.state.activeChatId, 7);
   assert.deepEqual(timeline, []);
+  assert.equal(h.state.filePreviewCache.size, 0);
   assert.equal(input.value, '');
   assert.equal(input.readOnly, true);
   assert.equal(preview, '');

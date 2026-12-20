@@ -275,7 +275,7 @@ test('a full cache still requires one live authorized chunk per call', async () 
   server.opts[103] = { failStatus: { 0: 403, 1: 403, 2: 403 } };
   await assert.rejects(
     api.download(103, file.meta, file.authenticatedHash, HEADERS_A),
-    err => err.code === 'download_resume_failed' && err.details.cause.code === 'download_chunk_http_403',
+    err => err.code === 'download_chunk_http_403' && err.status === 403,
   );
 
   // Authorization restored: only chunk 0 is re-validated live (call 1

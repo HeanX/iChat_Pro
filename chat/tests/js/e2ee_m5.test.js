@@ -8,7 +8,11 @@ const { webcrypto } = require('node:crypto');
 const root = path.resolve(__dirname, '../../..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const uiSource = read('static/js/key-vault-ui.js');
-const chatSource = read('static/js/chat.js');
+const chatSource = read('static/js/chat.js')
+  + '\n' + read('static/js/services/drafts.js')
+  + '\n' + read('static/js/services/chat-sync.js')
+  + '\n' + read('static/js/services/chat-send.js')
+  + '\n' + read('static/js/components/chat-bubbles.js');
 const markup = read('templates/components/key_vault_dialog.html');
 const translations = read('static/js/translations_data.js');
 const PIN = 'passphrase_pin';

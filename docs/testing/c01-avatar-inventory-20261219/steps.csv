@@ -1,0 +1,133 @@
+﻿端,步骤,操作,本人被监测函数调用,对端被监测函数调用,请求状态,存储事件,同步实际目标,群预览ID存在,占位ID存在,文件已选,群变量非空,用户名为空,设置名为空,直接写入,对端详情命中及缓存匹配,图片,对端主动重绘指令（单独计数）
+desk,01,登录无头像演示用户，首页加载完成,renderRightPanelMembers×2,0,0,self getItem ae_updated_avatar 未命中×1,0,True,True,False,False,False,False,未计,未计,,—
+desk,02,打开主菜单,0,0,0,0,0,True,True,False,False,False,False,未计,未计,,—
+desk,03,关闭菜单并导航到资料编辑,0,0,0,0,0,True,True,False,False,False,False,未计,未计,,—
+desk,04,编辑页向隐藏群输入放入蓝色样图,previewGroupAvatar×1,0,0,0,0,True,True,True,True,False,False,未计,未计,,—
+desk,05,无个人头像，点击资料保存,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,/api/profile/me/ 200×1,0,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,True,True,True,False,False,未计,未计,,—
+desk,06,重载首页,renderRightPanelMembers×2,0,0,self getItem ae_updated_avatar 未命中×1,0,True,True,False,False,False,False,未计,未计,,—
+desk,07,直接重置建群流程,resetGroupCreationFlow×1,0,0,0,0,True,True,False,False,False,False,未计,未计,,—
+desk,08,选择个人图进入裁剪,openAvatarEditor×1,0,0,self setItem ae_pending_image×1 / self getItem ae_pending_image 命中×1,0,False,False,False,False,False,False,未计,未计,,—
+desk,09,关闭裁剪返回,renderRightPanelMembers×2,0,0,self removeItem ae_pending_image×1 / self getItem ae_updated_avatar 未命中×1,0,True,True,False,False,False,False,未计,未计,,—
+desk,10,第二浏览器登录联系人，选中私聊,0,renderRightPanelMembers×2,0,peer getItem ae_updated_avatar 未命中×1,0,True,True,False,False,False,False,未计,未计,,—
+desk,11,选择个人图进入裁剪,openAvatarEditor×1,0,0,self setItem ae_pending_image×1 / self getItem ae_pending_image 命中×1,0,False,False,False,False,False,False,未计,未计,,—
+desk,12,确认蓝色裁剪，返回后等候,syncProfileUi×1 / renderRightPanelMembers×2,handleProfileUpdatedEvent×1,/api/profile/avatar/crop/ 200×1,self setItem ae_updated_avatar×1 / self removeItem ae_pending_image×1 / self getItem ae_updated_avatar 命中×1 / self removeItem ae_updated_avatar×1,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,False,False,False,True,True,未计,未计,,—
+desk,13,合成 pageshow，模拟已消费后的重放,0,0,0,self getItem ae_updated_avatar 未命中×1,0,False,False,False,False,True,True,未计,未计,,—
+desk,14,重载首页,renderRightPanelMembers×2,0,0,self getItem ae_updated_avatar 未命中×1,0,True,True,False,False,False,False,未计,未计,,—
+desk,15,资料页向隐藏群输入放入样图,previewGroupAvatar×1,0,0,0,0,True,True,True,True,False,False,未计,未计,,—
+desk,16,已有头像，点击资料保存,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,/api/profile/me/ 200×1,0,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,False,True,True,False,False,未计,未计,,—
+desk,17,直接导航建群末页,0,0,0,0,0,False,False,True,True,False,False,未计,未计,,—
+desk,18,重载并尝试选择成员，未进入末页,renderRightPanelMembers×2,0,0,self getItem ae_updated_avatar 未命中×1,0,True,True,False,False,False,False,未计,未计,,—
+desk,19,隐藏群输入选图,previewGroupAvatar×1,0,0,0,0,True,True,True,True,False,False,未计,未计,,—
+desk,20,导航个人编辑,0,0,0,0,0,True,True,True,True,False,False,未计,未计,,—
+desk,21,点击资料保存,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,/api/profile/me/ 200×1,0,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,False,True,True,False,False,未计,未计,,—
+desk,22,直接导航建群末页,0,0,0,0,0,False,False,True,True,False,False,未计,未计,,—
+desk,23,重复设置同一文件，未观测 change 回调,0,0,0,0,0,False,False,True,True,False,False,未计,未计,,—
+desk,24,直接重置建群流程,resetGroupCreationFlow×1,0,0,0,0,False,False,False,False,False,False,未计,未计,,—
+desk,25,重载，打开生日弹层并保存演示日期,renderRightPanelMembers×2 / saveBirthdayFromModal×1 / postProfileForm×1 / syncProfileUi×1,0,/api/profile/me/ 200×1,self getItem ae_updated_avatar 未命中×1,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,False,False,False,False,False,未计,未计,,—
+desk,26,重载，直接导航建群末页,renderRightPanelMembers×2,0,0,self getItem ae_updated_avatar 未命中×1,0,True,True,False,False,False,False,未计,未计,,—
+desk,27,直接调用空图同步，合成字段,syncProfileUi×1,0,0,0,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,True,False,False,True,False,未计,未计,,—
+desk,28,重载后打开个人编辑,renderRightPanelMembers×2,0,0,self getItem ae_updated_avatar 未命中×1,0,True,True,False,False,False,False,未计,未计,,—
+desk,29,点击资料保存,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,/api/profile/me/ 200×1,0,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,False,False,False,False,False,未计,未计,,—
+desk,30,启动建群并尝试选择成员，末页未显示,resetGroupCreationFlow×1,0,0,0,0,False,False,False,False,False,False,未计,未计,,—
+desk,31,隐藏群输入选橙色图,previewGroupAvatar×1,0,0,0,0,False,False,True,True,False,False,未计,未计,,—
+desk,32,对端准备详情监听，本端选橙色个人图,openAvatarEditor×1,0,0,self setItem ae_pending_image×1 / self getItem ae_pending_image 命中×1,0,False,False,False,False,False,False,未计,未计,,—
+desk,33,确认裁剪返回，观察对端,syncProfileUi×1 / renderRightPanelMembers×2,handleProfileUpdatedEvent×1,/api/profile/avatar/crop/ 200×1,self setItem ae_updated_avatar×1 / self removeItem ae_pending_image×1 / self getItem ae_updated_avatar 命中×1 / self removeItem ae_updated_avatar×1,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,False,True,False,True,True,未计,未计,,—
+desk,34,启动建群，末页未显示,resetGroupCreationFlow×1,0,0,0,0,False,False,False,False,True,True,未计,未计,,—
+desk,35,隐藏群输入选绿色图,previewGroupAvatar×1,0,0,0,0,False,False,True,True,True,True,未计,未计,,—
+desk,36,重载并导航编辑,renderRightPanelMembers×2,0,0,self getItem ae_updated_avatar 未命中×1,0,True,True,False,False,False,False,未计,未计,,—
+desk,37,合成 pageshow，无结果重放,0,0,0,self getItem ae_updated_avatar 未命中×1,0,True,True,False,False,False,False,未计,未计,,—
+desk,38,重载并程序选成员，末页未显示,renderRightPanelMembers×2 / resetGroupCreationFlow×1,0,0,self getItem ae_updated_avatar 未命中×1,0,True,True,False,False,False,False,未计,未计,,—
+desk,39,隐藏群输入选图,previewGroupAvatar×1,0,0,0,0,True,True,True,True,False,False,未计,未计,,—
+desk,40,导航编辑并保存,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,/api/profile/me/ 200×1,0,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,False,True,True,False,False,未计,未计,,—
+desk,41,再启动建群，末页未显示,resetGroupCreationFlow×1,0,0,0,0,False,False,False,False,False,False,未计,未计,,—
+desk,42,隐藏群输入选图,previewGroupAvatar×1,0,0,0,0,False,False,True,True,False,False,未计,未计,,—
+desk,43,直接导航建群末页,0,0,0,0,0,False,False,True,True,False,False,未计,未计,,—
+desk,44,重载，启动建群，选择末行成员并点下一步,renderRightPanelMembers×2 / resetGroupCreationFlow×1,0,0,self getItem ae_updated_avatar 未命中×1,0,True,True,False,False,False,False,未计,未计,desk/44.png,—
+desk,45,群输入选绿色样图,previewGroupAvatar×1,0,0,0,0,True,True,True,True,False,False,未计,未计,desk/45.png,—
+desk,46,导航编辑并保存，未另选个人图,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,/api/profile/me/ 200×1,0,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,False,True,True,False,False,未计,未计,,—
+desk,47,重新启动建群，选择末行成员并点下一步,resetGroupCreationFlow×1,0,0,0,0,False,False,False,False,False,False,未计,未计,desk/47.png,—
+desk,48,重新选绿色群图,previewGroupAvatar×1,0,0,0,0,False,False,True,True,False,False,未计,未计,desk/48.png,—
+desk,49,改选紫色群图,previewGroupAvatar×1,0,0,0,0,False,False,True,True,False,False,未计,未计,desk/49.png,—
+desk,50,重载并打开个人资料,renderRightPanelMembers×2,0,0,self getItem ae_updated_avatar 未命中×1,0,True,True,False,False,False,False,未计,未计,,—
+desk,51,对端建立新一轮详情观察,0,0,0,0,0,True,True,False,False,False,False,未计,未计,,—
+desk,52,选择紫色个人图,openAvatarEditor×1,0,0,self setItem ae_pending_image×1 / self getItem ae_pending_image 命中×1,0,False,False,False,False,False,False,未计,未计,,—
+desk,53,确认裁剪，观察对端,syncProfileUi×1 / renderRightPanelMembers×2,handleProfileUpdatedEvent×1,/api/profile/avatar/crop/ 200×1,self setItem ae_updated_avatar×1 / self removeItem ae_pending_image×1 / self getItem ae_updated_avatar 命中×1 / self removeItem ae_updated_avatar×1,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,False,False,False,True,True,未计,未计,,—
+desk,54,检查同步后的头像子节点,0,0,0,0,0,False,False,False,False,True,True,未计,未计,,—
+desk,55,直接调用合成空头像同步，对照回退,syncProfileUi×1,0,0,0,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,False,False,False,False,False,未计,未计,,—
+desk,56,对端直接调用 updateDetailsPanelRich,0,被监测函数 0，直接重绘函数未包裹,0,0,0,False,False,False,False,False,False,未计,未计,,updateDetailsPanelRich×1
+desk,57,重载主页,renderRightPanelMembers×2,0,0,self getItem ae_updated_avatar 未命中×1,0,True,True,False,False,False,False,未计,未计,,—
+desk,58,编辑页保存，记录直接删除和插入,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,/api/profile/me/ 200×1,0,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,False,False,False,False,False,menu.remove.img.other×1 / menu.insertBefore.img.other×1 / settings.remove.img.other×1 / settings.insertBefore.img.other×1 / edit.remove.img.other×1 / edit.insertBefore.img.other×1 / group.remove.span.placeholder×1 / group.remove.img.preview×1 / group.insertBefore.img.other×1 / drawer.remove.img.other×1 / drawer.insertBefore.img.other×1,未计,,—
+desk,59,设置与编辑往返后再次保存,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,/api/profile/me/ 200×1,0,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,False,False,False,False,False,menu.remove.img.other×1 / menu.insertBefore.img.other×1 / settings.remove.img.other×1 / settings.insertBefore.img.other×1 / edit.remove.img.other×1 / edit.insertBefore.img.other×1 / group.remove.img.other×1 / group.insertBefore.img.other×1 / drawer.remove.img.other×1 / drawer.insertBefore.img.other×1,未计,,—
+desk,60,保存生日，记录直接写入,saveBirthdayFromModal×1 / postProfileForm×1 / syncProfileUi×1,0,/api/profile/me/ 200×1,0,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,False,False,False,False,False,menu.remove.img.other×1 / menu.insertBefore.img.other×1 / settings.remove.img.other×1 / settings.insertBefore.img.other×1 / edit.remove.img.other×1 / edit.insertBefore.img.other×1 / group.remove.img.other×1 / group.insertBefore.img.other×1 / drawer.remove.img.other×1 / drawer.insertBefore.img.other×1,未计,,—
+desk,61,合成 pageshow，检查重放,0,0,0,self getItem ae_updated_avatar 未命中×1,0,False,False,False,False,False,False,0,未计,,—
+desk,62,重载后编辑保存，重新装载计数器,renderRightPanelMembers×2 / submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,/api/profile/me/ 200×1,self getItem ae_updated_avatar 未命中×1,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,False,False,False,False,False,menu.remove.img.other×1 / menu.insertBefore.img.other×1 / settings.remove.img.other×1 / settings.insertBefore.img.other×1 / edit.remove.img.other×1 / edit.insertBefore.img.other×1 / group.remove.span.placeholder×1 / group.remove.img.preview×1 / group.insertBefore.img.other×1 / drawer.remove.img.other×1 / drawer.insertBefore.img.other×1,未计,,—
+desk,63,确认对端右栏可见并命中真实头像,0,0,0,0,0,False,False,False,False,False,False,未计,"{'w': 112, 'h': 112, 'hit': True, 'loaded': True, 'matched': True}",desk/63-chat-header-avatar.png desk/63-details-avatar.png,—
+desk,64,选择绿色个人图,openAvatarEditor×1,0,0,self setItem ae_pending_image×1 / self getItem ae_pending_image 命中×1,0,False,False,False,False,False,False,未计,未计,,—
+desk,65,确认裁剪返回，再查对端右栏,syncProfileUi×1 / renderRightPanelMembers×2,handleProfileUpdatedEvent×1,/api/profile/avatar/crop/ 200×1,self setItem ae_updated_avatar×1 / self removeItem ae_pending_image×1 / self getItem ae_updated_avatar 命中×1 / self removeItem ae_updated_avatar×1,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,False,False,False,True,True,未计,"{'w': 112, 'h': 112, 'hit': True, 'loaded': True, 'matched': False}",desk/65-chat-header-avatar.png desk/65-details-avatar.png,—
+desk,66,对端直接重绘详情再查,0,被监测函数 0，直接重绘函数未包裹,0,0,0,False,False,False,False,True,True,未计,"{'w': 112, 'h': 112, 'hit': True, 'loaded': True, 'matched': True}",desk/66-chat-header-avatar.png desk/66-details-avatar.png,updateDetailsPanelRich×1
+mobile,01,登录无头像演示用户，首页加载完成,0,0,0,self getItem ae_updated_avatar 未命中×1,0,True,True,False,False,False,False,未计,未计,,—
+mobile,02,打开主菜单,0,0,0,0,0,True,True,False,False,False,False,未计,未计,,—
+mobile,03,关闭菜单并导航到资料编辑,0,0,0,0,0,True,True,False,False,False,False,未计,未计,,—
+mobile,04,编辑页向隐藏群输入放入蓝色样图,previewGroupAvatar×1,0,0,0,0,True,True,True,True,False,False,未计,未计,,—
+mobile,05,无个人头像，点击资料保存,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,/api/profile/me/ 200×1,0,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,True,True,True,False,False,未计,未计,,—
+mobile,06,重载首页,0,0,0,self getItem ae_updated_avatar 未命中×1,0,True,True,False,False,False,False,未计,未计,,—
+mobile,07,直接重置建群流程,resetGroupCreationFlow×1,0,0,0,0,True,True,False,False,False,False,未计,未计,,—
+mobile,08,选择个人图进入裁剪,openAvatarEditor×1,0,0,self setItem ae_pending_image×1 / self getItem ae_pending_image 命中×1,0,False,False,False,False,False,False,未计,未计,,—
+mobile,09,关闭裁剪返回,0,0,0,self removeItem ae_pending_image×1 / self getItem ae_updated_avatar 未命中×1,0,True,True,False,False,False,False,未计,未计,,—
+mobile,10,第二浏览器登录联系人，选中私聊,0,renderRightPanelMembers×2,0,peer getItem ae_updated_avatar 未命中×1,0,True,True,False,False,False,False,未计,未计,,—
+mobile,11,选择个人图进入裁剪,openAvatarEditor×1,0,0,self setItem ae_pending_image×1 / self getItem ae_pending_image 命中×1,0,False,False,False,False,False,False,未计,未计,,—
+mobile,12,确认蓝色裁剪，返回后等候,syncProfileUi×1,handleProfileUpdatedEvent×1,/api/profile/avatar/crop/ 200×1,self setItem ae_updated_avatar×1 / self removeItem ae_pending_image×1 / self getItem ae_updated_avatar 命中×1 / self removeItem ae_updated_avatar×1,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,False,False,False,True,True,未计,未计,,—
+mobile,13,合成 pageshow，模拟已消费后的重放,0,0,0,self getItem ae_updated_avatar 未命中×1,0,False,False,False,False,True,True,未计,未计,,—
+mobile,14,重载首页,0,0,0,self getItem ae_updated_avatar 未命中×1,0,True,True,False,False,False,False,未计,未计,,—
+mobile,15,资料页向隐藏群输入放入样图,previewGroupAvatar×1,0,0,0,0,True,True,True,True,False,False,未计,未计,,—
+mobile,16,已有头像，点击资料保存,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,/api/profile/me/ 200×1,0,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,False,True,True,False,False,未计,未计,,—
+mobile,17,直接导航建群末页,0,0,0,0,0,False,False,True,True,False,False,未计,未计,,—
+mobile,18,重载并尝试选择成员，未进入末页,0,0,0,self getItem ae_updated_avatar 未命中×1,0,True,True,False,False,False,False,未计,未计,,—
+mobile,19,隐藏群输入选图,previewGroupAvatar×1,0,0,0,0,True,True,True,True,False,False,未计,未计,,—
+mobile,20,导航个人编辑,0,0,0,0,0,True,True,True,True,False,False,未计,未计,,—
+mobile,21,点击资料保存,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,/api/profile/me/ 200×1,0,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,False,True,True,False,False,未计,未计,,—
+mobile,22,直接导航建群末页,0,0,0,0,0,False,False,True,True,False,False,未计,未计,,—
+mobile,23,重复设置同一文件，未观测 change 回调,0,0,0,0,0,False,False,True,True,False,False,未计,未计,,—
+mobile,24,直接重置建群流程,resetGroupCreationFlow×1,0,0,0,0,False,False,False,False,False,False,未计,未计,,—
+mobile,25,重载，打开生日弹层并保存演示日期,saveBirthdayFromModal×1 / postProfileForm×1 / syncProfileUi×1,0,/api/profile/me/ 200×1,self getItem ae_updated_avatar 未命中×1,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,False,False,False,False,False,未计,未计,,—
+mobile,26,重载，直接导航建群末页,0,0,0,self getItem ae_updated_avatar 未命中×1,0,True,True,False,False,False,False,未计,未计,,—
+mobile,27,直接调用空图同步，合成字段,syncProfileUi×1,0,0,0,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,True,False,False,True,False,未计,未计,,—
+mobile,28,重载后打开个人编辑,0,0,0,self getItem ae_updated_avatar 未命中×1,0,True,True,False,False,False,False,未计,未计,,—
+mobile,29,点击资料保存,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,/api/profile/me/ 200×1,0,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,False,False,False,False,False,未计,未计,,—
+mobile,30,启动建群并尝试选择成员，末页未显示,resetGroupCreationFlow×1,0,0,0,0,False,False,False,False,False,False,未计,未计,,—
+mobile,31,隐藏群输入选橙色图,previewGroupAvatar×1,0,0,0,0,False,False,True,True,False,False,未计,未计,,—
+mobile,32,对端准备详情监听，本端选橙色个人图,openAvatarEditor×1,0,0,self setItem ae_pending_image×1 / self getItem ae_pending_image 命中×1,0,False,False,False,False,False,False,未计,未计,,—
+mobile,33,确认裁剪返回，观察对端,syncProfileUi×1,handleProfileUpdatedEvent×1,/api/profile/avatar/crop/ 200×1,self setItem ae_updated_avatar×1 / self removeItem ae_pending_image×1 / self getItem ae_updated_avatar 命中×1 / self removeItem ae_updated_avatar×1,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,False,True,False,True,True,未计,未计,,—
+mobile,34,启动建群，末页未显示,resetGroupCreationFlow×1,0,0,0,0,False,False,False,False,True,True,未计,未计,,—
+mobile,35,隐藏群输入选绿色图,previewGroupAvatar×1,0,0,0,0,False,False,True,True,True,True,未计,未计,,—
+mobile,36,重载并导航编辑,0,0,0,self getItem ae_updated_avatar 未命中×1,0,True,True,False,False,False,False,未计,未计,,—
+mobile,37,合成 pageshow，无结果重放,0,0,0,self getItem ae_updated_avatar 未命中×1,0,True,True,False,False,False,False,未计,未计,,—
+mobile,38,重载并程序选成员，末页未显示,resetGroupCreationFlow×1,0,0,self getItem ae_updated_avatar 未命中×1,0,True,True,False,False,False,False,未计,未计,,—
+mobile,39,隐藏群输入选图,previewGroupAvatar×1,0,0,0,0,True,True,True,True,False,False,未计,未计,,—
+mobile,40,导航编辑并保存,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,/api/profile/me/ 200×1,0,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,False,True,True,False,False,未计,未计,,—
+mobile,41,再启动建群，末页未显示,resetGroupCreationFlow×1,0,0,0,0,False,False,False,False,False,False,未计,未计,,—
+mobile,42,隐藏群输入选图,previewGroupAvatar×1,0,0,0,0,False,False,True,True,False,False,未计,未计,,—
+mobile,43,直接导航建群末页,0,0,0,0,0,False,False,True,True,False,False,未计,未计,,—
+mobile,44,重载，启动建群，选择末行成员并点下一步,resetGroupCreationFlow×1,0,0,self getItem ae_updated_avatar 未命中×1,0,True,True,False,False,False,False,未计,未计,mobile/44.png,—
+mobile,45,群输入选绿色样图,previewGroupAvatar×1,0,0,0,0,True,True,True,True,False,False,未计,未计,mobile/45.png,—
+mobile,46,导航编辑并保存，未另选个人图,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,/api/profile/me/ 200×1,0,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,False,True,True,False,False,未计,未计,,—
+mobile,47,重新启动建群，选择末行成员并点下一步,resetGroupCreationFlow×1,0,0,0,0,False,False,False,False,False,False,未计,未计,mobile/47.png,—
+mobile,48,重新选绿色群图,previewGroupAvatar×1,0,0,0,0,False,False,True,True,False,False,未计,未计,mobile/48.png,—
+mobile,49,改选紫色群图,previewGroupAvatar×1,0,0,0,0,False,False,True,True,False,False,未计,未计,mobile/49.png,—
+mobile,50,重载并打开个人资料,0,0,0,self getItem ae_updated_avatar 未命中×1,0,True,True,False,False,False,False,未计,未计,,—
+mobile,51,对端建立新一轮详情观察,0,0,0,0,0,True,True,False,False,False,False,未计,未计,,—
+mobile,52,选择紫色个人图,openAvatarEditor×1,0,0,self setItem ae_pending_image×1 / self getItem ae_pending_image 命中×1,0,False,False,False,False,False,False,未计,未计,,—
+mobile,53,确认裁剪，观察对端,syncProfileUi×1,handleProfileUpdatedEvent×1,/api/profile/avatar/crop/ 200×1,self setItem ae_updated_avatar×1 / self removeItem ae_pending_image×1 / self getItem ae_updated_avatar 命中×1 / self removeItem ae_updated_avatar×1,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,False,False,False,True,True,未计,未计,,—
+mobile,54,检查同步后的头像子节点,0,0,0,0,0,False,False,False,False,True,True,未计,未计,,—
+mobile,55,直接调用合成空头像同步，对照回退,syncProfileUi×1,0,0,0,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,False,False,False,False,False,未计,未计,,—
+mobile,56,对端直接调用 updateDetailsPanelRich,0,被监测函数 0，直接重绘函数未包裹,0,0,0,False,False,False,False,False,False,未计,未计,,updateDetailsPanelRich×1
+mobile,57,重载主页,0,0,0,self getItem ae_updated_avatar 未命中×1,0,True,True,False,False,False,False,未计,未计,,—
+mobile,58,编辑页保存，记录直接删除和插入,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,/api/profile/me/ 200×1,0,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,False,False,False,False,False,menu.remove.img.other×1 / menu.insertBefore.img.other×1 / settings.remove.img.other×1 / settings.insertBefore.img.other×1 / edit.remove.img.other×1 / edit.insertBefore.img.other×1 / group.remove.span.placeholder×1 / group.remove.img.preview×1 / group.insertBefore.img.other×1 / drawer.remove.img.other×1 / drawer.insertBefore.img.other×1,未计,,—
+mobile,59,设置与编辑往返后再次保存,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,/api/profile/me/ 200×1,0,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,False,False,False,False,False,menu.remove.img.other×1 / menu.insertBefore.img.other×1 / settings.remove.img.other×1 / settings.insertBefore.img.other×1 / edit.remove.img.other×1 / edit.insertBefore.img.other×1 / group.remove.img.other×1 / group.insertBefore.img.other×1 / drawer.remove.img.other×1 / drawer.insertBefore.img.other×1,未计,,—
+mobile,60,保存生日，记录直接写入,saveBirthdayFromModal×1 / postProfileForm×1 / syncProfileUi×1,0,/api/profile/me/ 200×1,0,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,False,False,False,False,False,menu.remove.img.other×1 / menu.insertBefore.img.other×1 / settings.remove.img.other×1 / settings.insertBefore.img.other×1 / edit.remove.img.other×1 / edit.insertBefore.img.other×1 / group.remove.img.other×1 / group.insertBefore.img.other×1 / drawer.remove.img.other×1 / drawer.insertBefore.img.other×1,未计,,—
+mobile,61,合成 pageshow，检查重放,0,0,0,self getItem ae_updated_avatar 未命中×1,0,False,False,False,False,False,False,0,未计,,—
+mobile,62,重载后编辑保存，重新装载计数器,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,/api/profile/me/ 200×1,self getItem ae_updated_avatar 未命中×1,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,False,False,False,False,False,menu.remove.img.other×1 / menu.insertBefore.img.other×1 / settings.remove.img.other×1 / settings.insertBefore.img.other×1 / edit.remove.img.other×1 / edit.insertBefore.img.other×1 / group.remove.span.placeholder×1 / group.remove.img.preview×1 / group.insertBefore.img.other×1 / drawer.remove.img.other×1 / drawer.insertBefore.img.other×1,未计,,—
+mobile,63,确认对端右栏可见并命中真实头像,0,0,0,0,0,False,False,False,False,False,False,未计,"{'w': 112, 'h': 112, 'hit': True, 'loaded': True, 'matched': True}",mobile/63-chat-header-avatar.png mobile/63-details-avatar.png,—
+mobile,64,选择绿色个人图,openAvatarEditor×1,0,0,self setItem ae_pending_image×1 / self getItem ae_pending_image 命中×1,0,False,False,False,False,False,False,未计,未计,,—
+mobile,65,确认裁剪返回，再查对端右栏,syncProfileUi×1,handleProfileUpdatedEvent×1,/api/profile/avatar/crop/ 200×1,self setItem ae_updated_avatar×1 / self removeItem ae_pending_image×1 / self getItem ae_updated_avatar 命中×1 / self removeItem ae_updated_avatar×1,"[['menu', 'settings', 'edit', 'group', 'drawer']]",False,False,False,False,True,True,未计,"{'w': 112, 'h': 112, 'hit': True, 'loaded': True, 'matched': False}",mobile/65-chat-header-avatar.png mobile/65-details-avatar.png,—
+mobile,66,对端直接重绘详情再查,0,被监测函数 0，直接重绘函数未包裹,0,0,0,False,False,False,False,True,True,未计,"{'w': 112, 'h': 112, 'hit': True, 'loaded': True, 'matched': True}",mobile/66-chat-header-avatar.png mobile/66-details-avatar.png,updateDetailsPanelRich×1

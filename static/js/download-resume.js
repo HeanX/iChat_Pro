@@ -368,9 +368,11 @@
                 const body = await resp.json();
                 detail = body.error || body.detail || '';
             } catch (_) { /* non-JSON error body */ }
-            throw resumeError('download_chunk_http_' + status,
+            const error = resumeError('download_chunk_http_' + status,
                 'Chunk ' + chunkMeta.chunk_index + ' download failed (HTTP ' + status + ').',
                 { chunkIndex: chunkMeta.chunk_index, status, error: detail });
+            error.status = status;
+            throw error;
         }
         const bytes = new Uint8Array(await resp.arrayBuffer());
         const headerSha = resp.headers && typeof resp.headers.get === 'function'
@@ -486,6 +488,7 @@
                     await purgeGroup(db, prefix).catch(() => {});
                     throw err;
                 }
+                if ([401, 403, 404, 410].includes(err?.status)) throw err;
                 throw resumeError(RESUME_CODE,
                     'Chunk ' + liveIndex + ' download failed: ' + (err && err.message ? err.message : err),
                     { chunkIndex: liveIndex, cachedChunks, cause: err });
@@ -500,6 +503,7 @@
                         await purgeGroup(db, prefix).catch(() => {});
                         throw err;
                     }
+                    if ([401, 403, 404, 410].includes(err?.status)) throw err;
                     throw resumeError(RESUME_CODE,
                         'Chunk ' + index + ' download failed: ' + (err && err.message ? err.message : err),
                         { chunkIndex: index, cachedChunks: plan.chunks.length - missing.length, cause: err });

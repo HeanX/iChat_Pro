@@ -5,6 +5,7 @@
 | 想核对的内容 | 记录与证据 | 适用范围 |
 | --- | --- | --- |
 | 项目介绍、跨端实测和加密原理 | [主报告](ichat-progress-20261215.md) · [阅读版 PDF](ichat-progress-20261215.pdf) · [截图](project-20261215/) | Windows 打包程序和 Android 16 实体手机使用隔离服务。V2 有真机截图，V3 依据源码与自动化测试 |
+| Android P1 联调 | [小米真机通知、文件与横屏](android-apollo-p1-20261215.md) | Windows 回传哈希、延迟断线与兼容性矩阵，含未验条件 |
 | 平台存储与切网 | [小米真机和 Windows 联合验收](android-apollo-p0-20261215.md) | #153、#156、#166，覆盖原生存储、备份迁移、双向切网及日志采样 |
 | 同账号设备配对 | [真机报告](android-real-device-20261215.md) · [配对专项](../phase4/android-key-sync-qa-20261215.md) | 生产环境 Android 与 Windows Chrome，记录版本 `90347e6` |
 | 演示复现 | [演示步骤](stage-20261215.md) · [双浏览器原报告](ichat-progress-20261215-previous.md) | 本地脚本和真机联调分开记录 |

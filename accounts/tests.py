@@ -1089,6 +1089,15 @@ class ContactViewTests(TestCase):
 # ─── Profile ──────────────────────────────────────────────────────────
 
 
+def _profile_ticket(client, operation):
+    document = client.get(reverse('api-profile-me')).json()['document']
+    response = client.post(reverse('profile-command'), {
+        'action': 'begin', 'operation': operation, 'document': document,
+    })
+    client.defaults['HTTP_X_PROFILE_DOCUMENT'] = document
+    return response.json()['ticket']
+
+
 class ProfileEditTests(TestCase):
     """Test profile editing."""
 
@@ -1120,6 +1129,7 @@ class ProfileEditTests(TestCase):
             UserProfile.objects.filter(user=self.alice).exists(),
         )
         self.client.post(self.PROFILE_EDIT_URL, {
+            '_profile_command': _profile_ticket(self.client, 'standalone'),
             'username': 'alice',
             'nickname': 'Ally',
             'bio': 'Hello world',
@@ -1137,6 +1147,7 @@ class ProfileEditTests(TestCase):
         self.alice.profile.nickname = 'Old'
         self.alice.profile.save()
         self.client.post(self.PROFILE_EDIT_URL, {
+            '_profile_command': _profile_ticket(self.client, 'standalone'),
             'username': 'alice',
             'nickname': 'NewName',
             'bio': '',
@@ -1146,6 +1157,7 @@ class ProfileEditTests(TestCase):
 
     def test_profile_edit_success_redirect(self):
         response = self.client.post(self.PROFILE_EDIT_URL, {
+            '_profile_command': _profile_ticket(self.client, 'standalone'),
             'username': 'alice',
             'nickname': 'Ally',
             'bio': 'Hi',
@@ -1156,6 +1168,7 @@ class ProfileEditTests(TestCase):
         new_username = 'alice_new'
         self.assertNotEqual(self.alice.username, new_username)
         self.client.post(self.PROFILE_EDIT_URL, {
+            '_profile_command': _profile_ticket(self.client, 'standalone'),
             'username': new_username,
             'nickname': 'Ally',
             'bio': 'Hi',
@@ -1166,6 +1179,7 @@ class ProfileEditTests(TestCase):
     def test_profile_edit_username_duplicate(self):
         User.objects.create_user(username='bob', password='bobpass')
         response = self.client.post(self.PROFILE_EDIT_URL, {
+            '_profile_command': _profile_ticket(self.client, 'standalone'),
             'username': 'bob',
             'nickname': 'Ally',
             'bio': 'Hi',
@@ -1176,6 +1190,7 @@ class ProfileEditTests(TestCase):
 
     def test_profile_edit_username_too_short(self):
         response = self.client.post(self.PROFILE_EDIT_URL, {
+            '_profile_command': _profile_ticket(self.client, 'standalone'),
             'username': 'ab',
             'nickname': 'Ally',
             'bio': 'Hi',
@@ -1186,6 +1201,7 @@ class ProfileEditTests(TestCase):
 
     def test_profile_edit_sidebar_mode_renders_sidebar_template(self):
         response = self.client.post(self.PROFILE_EDIT_URL, {
+            '_profile_command': _profile_ticket(self.client, 'standalone'),
             '_sidebar': '1',
             'username': '---invalid---',
             'nickname': 'x',
@@ -1215,6 +1231,7 @@ class ProfileEditTests(TestCase):
     def test_profile_me_api_put_updates_profile(self):
         response = self.client.put(
             reverse('api-profile-me'),
+            HTTP_X_PROFILE_COMMAND=_profile_ticket(self.client, 'profile'),
             data=json.dumps({
                 'username': 'alice_new',
                 'first_name': 'Alice',
@@ -1238,6 +1255,7 @@ class ProfileEditTests(TestCase):
 
     def test_profile_me_api_post_accepts_sidebar_form_data(self):
         response = self.client.post(reverse('api-profile-me'), {
+            '_profile_command': _profile_ticket(self.client, 'profile'),
             'username': 'alice',
             'first_name': 'Alice',
             'last_name': 'Form',
@@ -1327,7 +1345,8 @@ class GroupViewTests(TestCase):
         self.assertEqual(response.status_code, 302)
 
     def test_create_group(self):
-        self.client.post(reverse('group_create'), {'name': 'Alpha'})
+        from chat.tests.group_requests import standalone_document
+        self.client.post(reverse('group_create'), {'name': 'Alpha', '_group_document': standalone_document(self.client)})
         self.assertTrue(
             Conversation.objects.filter(
                 name='Alpha', type=Conversation.Type.GROUP,
@@ -1341,7 +1360,9 @@ class GroupViewTests(TestCase):
         )
 
     def test_create_group_empty_name(self):
-        self.client.post(reverse('group_create'), {'name': ''})
+        from chat.tests.group_requests import standalone_document
+        result = self.client.post(reverse('group_create'), {'name': '', '_group_document': standalone_document(self.client)})
+        self.assertEqual(result.status_code, 400)
         self.assertFalse(
             Conversation.objects.filter(type=Conversation.Type.GROUP).exists(),
         )
@@ -1657,7 +1678,8 @@ class AvatarAndProfilePrivacyTests(TestCase):
 
     def test_avatar_crop_rejects_non_image_payload(self):
         payload = 'data:image/png;base64,' + base64.b64encode(b'<script>alert(1)</script>').decode()
-        resp = self.client.post('/api/profile/avatar/crop/', {'cropped_data': payload})
+        resp = self.client.post('/api/profile/avatar/crop/', {'cropped_data': payload},
+                                HTTP_X_PROFILE_COMMAND=_profile_ticket(self.client, 'avatar'))
         self.assertEqual(resp.status_code, 400)
         self.assertEqual(resp.json()['error'], 'invalid_image')
 
@@ -1665,7 +1687,8 @@ class AvatarAndProfilePrivacyTests(TestCase):
         buffer = io.BytesIO()
         Image.new('RGB', (4, 4), color='red').save(buffer, format='PNG')
         payload = 'data:image/png;base64,' + base64.b64encode(buffer.getvalue()).decode()
-        resp = self.client.post('/api/profile/avatar/crop/', {'cropped_data': payload})
+        resp = self.client.post('/api/profile/avatar/crop/', {'cropped_data': payload},
+                                HTTP_X_PROFILE_COMMAND=_profile_ticket(self.client, 'avatar'))
         self.assertEqual(resp.status_code, 200)
 
     def test_profile_updates_only_include_self_and_contacts(self):

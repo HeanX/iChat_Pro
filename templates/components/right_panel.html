@@ -1,5 +1,5 @@
 <!-- right_panel.html - Right side details panel for iChat Pro -->
-<div id="right-panel" class="details-panel collapsed chat-details-panel flex flex-col h-full bg-bgSidebar border-l border-borderColor w-[320px] md:w-[380px] flex-shrink-0 select-none z-30 max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-50 max-lg:shadow-2xl">
+<div id="right-panel" class="details-panel collapsed chat-details-panel flex flex-col h-full bg-bgSidebar border-l border-borderColor w-[320px] md:w-[344px] flex-shrink-0 select-none z-30">
 
   <header class="chat-details-header">
     <h3 id="right-panel-title" class="chat-details-title" data-i18n="chat_info_title">聊天信息</h3>
@@ -22,7 +22,7 @@
         <i data-lucide="at-sign"></i>
         <div class="chat-details-info-main">
           <div id="right-panel-username" class="chat-details-info-value">--</div>
-          <div id="right-panel-username-label" class="chat-details-info-label">用户名</div>
+          <div id="right-panel-username-label" class="chat-details-info-label" data-i18n="right_username">用户名</div>
         </div>
         <button id="right-panel-qr-btn" class="chat-details-icon-btn" type="button" title="QR">
           <i data-lucide="qr-code"></i>
@@ -33,7 +33,7 @@
         <i data-lucide="info"></i>
         <div class="chat-details-info-main">
           <div id="right-panel-bio" class="chat-details-info-value">--</div>
-          <div id="right-panel-bio-label" class="chat-details-info-label">个人简介</div>
+          <div id="right-panel-bio-label" class="chat-details-info-label" data-i18n="right_bio">个人简介</div>
         </div>
       </div>
 
@@ -41,7 +41,7 @@
         <i data-lucide="mail"></i>
         <div class="chat-details-info-main">
           <div id="right-panel-email" class="chat-details-info-value">--</div>
-          <div class="chat-details-info-label">邮箱</div>
+          <div class="chat-details-info-label" data-i18n="right_email">邮箱</div>
         </div>
       </div>
 
@@ -49,7 +49,7 @@
         <i data-lucide="phone"></i>
         <div class="chat-details-info-main">
           <div id="right-panel-phone" class="chat-details-info-value">--</div>
-          <div class="chat-details-info-label">手机号</div>
+          <div class="chat-details-info-label" data-i18n="right_phone">手机号</div>
         </div>
       </div>
 
@@ -57,7 +57,7 @@
         <i data-lucide="map-pin"></i>
         <div class="chat-details-info-main">
           <div id="right-panel-location" class="chat-details-info-value">--</div>
-          <div class="chat-details-info-label">位置</div>
+          <div class="chat-details-info-label" data-i18n="right_location">位置</div>
         </div>
       </div>
 
@@ -65,7 +65,7 @@
         <i data-lucide="link"></i>
         <div class="chat-details-info-main">
           <div id="right-panel-link" class="chat-details-info-value">--</div>
-          <div class="chat-details-info-label">链接</div>
+          <div class="chat-details-info-label" data-i18n="right_link">链接</div>
         </div>
         <button class="chat-details-icon-btn" type="button" title="QR">
           <i data-lucide="qr-code"></i>
@@ -75,7 +75,7 @@
       <div id="right-panel-notify-row" class="chat-details-info-row">
         <i data-lucide="bell"></i>
         <div class="chat-details-info-main">
-          <div class="chat-details-info-value">通知</div>
+          <div class="chat-details-info-value" data-i18n="right_notifications">通知</div>
         </div>
         <button id="right-panel-notify-toggle" class="chat-details-switch is-on" type="button" aria-label="Toggle notifications">
           <span></span>
@@ -86,23 +86,23 @@
     <section id="right-panel-actions-card" class="chat-details-actions">
       <button id="right-panel-action-search" type="button">
         <i data-lucide="search"></i>
-        <span>搜索</span>
+        <span data-i18n="right_action_search">搜索</span>
       </button>
       <button id="right-panel-action-media" type="button">
         <i data-lucide="image"></i>
-        <span>媒体</span>
+        <span data-i18n="right_action_media">媒体</span>
       </button>
       <button id="right-panel-action-files" type="button">
         <i data-lucide="file-text"></i>
-        <span>文件</span>
+        <span data-i18n="right_action_files">文件</span>
       </button>
     </section>
 
     <section id="right-panel-ai-settings-card" class="chat-details-card chat-details-ai-settings hidden">
-      <h5 class="chat-details-section-title">模型设置</h5>
+      <h5 class="chat-details-section-title" data-i18n="ai_model_settings">模型设置</h5>
       <div class="ai-model-settings-form">
         <label class="ai-model-setting-field" for="ai-model-endpoint">
-          <span>请求地址</span>
+          <span data-i18n="ai_endpoint_label">请求地址</span>
           <div class="ai-endpoint-combobox">
             <input id="ai-model-endpoint" type="url" spellcheck="false" autocomplete="off" placeholder="https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions">
             <button id="ai-model-endpoint-toggle" class="ai-endpoint-combobox-toggle" type="button" aria-label="选择请求地址">
@@ -113,10 +113,15 @@
         </label>
         <label class="ai-model-setting-field" for="ai-model-api-key">
           <span>API Key</span>
-          <input id="ai-model-api-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-...">
+          <div class="ai-secret-input-wrap">
+            <input id="ai-model-api-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-...">
+            <button id="ai-model-api-key-toggle" class="ai-secret-toggle-btn" type="button" aria-label="Toggle API Key visibility">
+              <i data-lucide="eye"></i>
+            </button>
+          </div>
         </label>
         <label class="ai-model-setting-field" for="ai-model-name">
-          <span>模型名称</span>
+          <span data-i18n="ai_model_name_label">模型名称</span>
           <select id="ai-model-name">
             <optgroup label="Qwen">
               <option value="qwen-plus">qwen-plus</option>
@@ -141,11 +146,11 @@
         <div class="ai-model-settings-actions">
           <button id="ai-model-save-settings" type="button" data-ichat-onclick="saveAiModelSettings()">
             <i data-lucide="save"></i>
-            <span>保存设置</span>
+            <span data-i18n="ai_save_settings">保存设置</span>
           </button>
           <button id="ai-model-clear-settings" type="button" data-ichat-onclick="clearAiModelSettings()">
             <i data-lucide="rotate-ccw"></i>
-            <span>清空</span>
+            <span data-i18n="ai_clear_settings">清空</span>
           </button>
         </div>
         <p id="ai-model-settings-status" role="status" class="ai-model-settings-status"></p>
@@ -153,45 +158,57 @@
     </section>
 
     <section id="right-panel-encryption-card" class="chat-details-card chat-details-encryption">
-      <h5 class="chat-details-section-title" data-i18n="encryption_details">加密详情</h5>
-      <div class="chat-details-security-box">
-        <div class="chat-details-mini-row">
-          <span data-i18n="protocol">加密协议</span>
-          <strong id="right-panel-protocol">ECDH + HKDF + AES-GCM</strong>
+      <details id="right-panel-encryption-accordion" class="chat-details-e2ee-accordion">
+        <summary class="chat-details-e2ee-summary">
+          <span class="chat-details-e2ee-icon" aria-hidden="true">
+            <i data-lucide="lock"></i>
+          </span>
+          <span class="chat-details-e2ee-copy">
+            <span class="chat-details-section-title" data-i18n="encryption_details">加密详情</span>
+            <span id="right-panel-e2ee-subtitle" class="chat-details-e2ee-sub">ECDH + HKDF + AES-GCM</span>
+          </span>
+          <span id="right-panel-e2ee-badge" class="chat-details-e2ee-badge is-protected"></span>
+          <i data-lucide="chevron-down" class="chat-details-e2ee-chevron"></i>
+        </summary>
+        <div class="chat-details-security-box">
+          <div class="chat-details-mini-row">
+            <span data-i18n="protocol">加密协议</span>
+            <strong id="right-panel-protocol">ECDH + HKDF + AES-GCM</strong>
+          </div>
+          <div id="right-panel-verification-row" class="chat-details-mini-row hidden">
+            <span data-i18n="verification">验证状态</span>
+            <strong id="right-panel-verification-status" class="chat-details-verification"></strong>
+          </div>
+          <div id="right-panel-fingerprint-wrapper" class="chat-details-fingerprint-wrap">
+            <span data-i18n="cryptographic_fingerprint">安全密钥</span>
+            <code id="details-fingerprint">Loading real fingerprint...</code>
+            <button data-ichat-onclick="showFingerprintModal()" class="chat-details-verify-btn" title="Verify Fingerprint keys" data-i18n-title="verify_fingerprint_btn">
+              <i data-lucide="shield-check"></i>
+              <span data-i18n="verify_fingerprint_btn">安全验证</span>
+            </button>
+            <button id="right-panel-reset-key-btn" data-ichat-onclick="resetIdentityKeyFromPanel()" class="chat-details-reset-btn" title="Reset local encryption identity">
+              <i data-lucide="rotate-cw"></i>
+              <span data-i18n="reset_key_btn">重置密钥</span>
+            </button>
+          </div>
         </div>
-        <div id="right-panel-verification-row" class="chat-details-mini-row hidden">
-          <span data-i18n="verification">验证状态</span>
-          <strong id="right-panel-verification-status" class="chat-details-verification"></strong>
-        </div>
-        <div id="right-panel-fingerprint-wrapper" class="chat-details-fingerprint-wrap">
-          <span data-i18n="cryptographic_fingerprint">安全密钥</span>
-          <code id="details-fingerprint">Loading real fingerprint...</code>
-          <button data-ichat-onclick="showFingerprintModal()" class="chat-details-verify-btn" title="Verify Fingerprint keys" data-i18n-title="verify_fingerprint_btn">
-            <i data-lucide="shield-check"></i>
-            <span data-i18n="verify_fingerprint_btn">安全验证</span>
-          </button>
-          <button id="right-panel-reset-key-btn" data-ichat-onclick="resetIdentityKeyFromPanel()" class="chat-details-reset-btn" title="Reset local encryption identity">
-            <i data-lucide="rotate-cw"></i>
-            <span data-i18n="reset_key_btn">重置密钥</span>
-          </button>
-        </div>
-      </div>
+      </details>
     </section>
 
     <section id="right-panel-group-section" class="chat-details-group hidden">
       <div class="chat-details-tabs" role="tablist">
-        <button class="is-active" type="button" data-details-tab="members">成员</button>
-        <button type="button" data-details-tab="media">媒体</button>
-        <button type="button" data-details-tab="links">链接</button>
+        <button class="is-active" type="button" data-details-tab="members" data-i18n="right_tab_members">成员</button>
+        <button type="button" data-details-tab="media" data-i18n="right_tab_media">媒体</button>
+        <button type="button" data-details-tab="links" data-i18n="right_tab_links">链接</button>
       </div>
 
       <div class="chat-details-card chat-details-members-card">
         <div class="chat-details-card-header">
           <h5 id="right-panel-members-count">群组成员</h5>
-          <button id="right-panel-invite-group-btn" data-ichat-onclick="if(activeChatId) openGroupInviteFromDetails(activeChatId)" type="button">
+          <button id="right-panel-invite-group-btn" data-ichat-onclick="if(activeChatId) openGroupInviteFromDetails(activeChatId)" type="button" data-i18n="right_invite">
             邀请
           </button>
-          <button id="right-panel-manage-group-btn" data-ichat-onclick="if(activeChatId) navigateToGroupManage(activeChatId)" type="button">
+          <button id="right-panel-manage-group-btn" data-ichat-onclick="if(activeChatId) navigateToGroupManage(activeChatId)" type="button" data-i18n="right_manage">
             管理
           </button>
         </div>

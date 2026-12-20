@@ -694,6 +694,39 @@
     openInfoDialog('ichat-help-modal', _tx('Help & Keyboard Shortcuts', '帮助与快捷键指南'), _tx('Quick reference for iChat Pro', '常用操作与快捷方式速查'), body);
   };
 
+  // ── 8. Desktop Compose Pencil FAB Mini Menu (New Group / New Private Chat) ─
+  function closeSidebarComposeMenu() {
+    var menu = document.getElementById('sidebar-compose-menu');
+    if (menu) menu.classList.add('hidden');
+  }
+
+  function toggleSidebarComposeMenu(e) {
+    if (e) e.stopPropagation();
+    var menu = document.getElementById('sidebar-compose-menu');
+    if (!menu) {
+      if (typeof window.navigateSidebar === 'function') window.navigateSidebar('contacts');
+      return;
+    }
+    var willOpen = menu.classList.contains('hidden');
+    if (willOpen) {
+      menu.classList.remove('hidden');
+      if (window.lucide) window.lucide.createIcons();
+    } else {
+      menu.classList.add('hidden');
+    }
+  }
+
+  window.closeSidebarComposeMenu = closeSidebarComposeMenu;
+  window.toggleSidebarComposeMenu = toggleSidebarComposeMenu;
+
+  document.addEventListener('click', function (ev) {
+    var menu = document.getElementById('sidebar-compose-menu');
+    if (!menu || menu.classList.contains('hidden')) return;
+    if (!ev.target.closest('#sidebar-compose-menu') && !ev.target.closest('#sidebar-compose-fab')) {
+      menu.classList.add('hidden');
+    }
+  });
+
   function init() {
     syncNightModeSwitch();
     bindRightPanelSharedActions();

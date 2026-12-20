@@ -12,11 +12,11 @@
           <i data-lucide="menu" class="w-5 h-5"></i>
         </button>
         
-        <!-- Main Menu Dropdown Floating Card -->
-        <div id="main-menu-dropdown" class="main-menu-dropdown hidden absolute left-0 mt-1.5 bg-bgSidebar/90 dark:bg-bgSidebar/95 backdrop-blur-lg border border-borderColor/60 rounded-[22px] shadow-xl z-50 py-1.5 animate-fadeIn select-none">
-          <!-- User Account info section -->
+        <!-- Main Menu Dropdown Floating Card (Exact 2026 Telegram Web K Minimal Layout) -->
+        <div id="main-menu-dropdown" class="main-menu-dropdown hidden absolute left-0 mt-1.5 bg-bgSidebar/90 dark:bg-bgSidebar/95 backdrop-blur-lg border border-borderColor/60 rounded-[16px] shadow-xl z-50 py-1 animate-fadeIn select-none">
+          <!-- Compact Account Row -->
           <div data-ichat-onclick="triggerMyProfileFromInfo(event)" class="main-menu-account-area">
-            <div data-profile-slot="menu" data-avatar-component="{% if v011_account_avatar_enabled %}v011{% else %}legacy{% endif %}" data-avatar-revision="{{ settings_avatar_revision }}" data-profile-owner="{{ request.user.pk }}" class="main-menu-avatar-wrap w-10 h-10 rounded-full text-white flex items-center justify-center font-bold text-base shadow-sm overflow-hidden flex-shrink-0" style="background-color: {% if settings_avatar_url %}transparent{% else %}{{ settings_avatar_color|default:'#5c6bc0' }}{% endif %};">
+            <div data-profile-slot="menu" data-avatar-component="{% if v011_account_avatar_enabled %}v011{% else %}legacy{% endif %}" data-avatar-revision="{{ settings_avatar_revision }}" data-profile-owner="{{ request.user.pk }}" class="main-menu-avatar-wrap w-8 h-8 rounded-full text-white flex items-center justify-center font-bold text-sm shadow-sm overflow-hidden flex-shrink-0" style="background-color: {% if settings_avatar_url %}transparent{% else %}{{ settings_avatar_color|default:'#5c6bc0' }}{% endif %};">
               {% if settings_avatar_url %}
                 <img data-profile-content src="{{ settings_avatar_url }}" alt="{{ settings_display_name }}" class="w-full h-full object-cover">
               {% else %}
@@ -24,94 +24,82 @@
               {% endif %}
             </div>
             <div class="leading-tight min-w-0 flex-1">
-              <div class="text-sm font-bold text-textMain truncate settings-display-name-sync">{{ settings_display_name }}</div>
-              <div class="text-[10px] text-textSecondary truncate">{{ settings_email|default:"user@ichat.pro" }}</div>
+              <div class="text-sm font-semibold text-textMain truncate settings-display-name-sync">{{ settings_display_name }}</div>
             </div>
           </div>
-          
-          <!-- Menu Items -->
-          <div class="py-1">
-            <!-- Add Account -->
-            <button data-ichat-onclick="navigateSidebar('accounts-switcher'); toggleMainMenu(event);" class="main-menu-item-custom">
-              <i data-lucide="plus"></i>
-              <span data-i18n="menu_add_account">Add Account</span>
+
+          <!-- Add Account -->
+          <button data-ichat-onclick="navigateSidebar('accounts-switcher'); toggleMainMenu(event);" class="main-menu-item-custom">
+            <i data-lucide="plus"></i>
+            <span data-i18n="menu_add_account">Add Account</span>
+          </button>
+
+          <div class="main-menu-divider"></div>
+
+          <!-- Core Telegram Web K Items -->
+          <button data-ichat-onclick="openSavedMessagesNotes(event); toggleMainMenu(event);" class="main-menu-item-custom">
+            <i data-lucide="bookmark"></i>
+            <span data-i18n="menu_saved_messages">Saved Messages</span>
+          </button>
+
+          <a href="{% url 'contacts' %}" data-ichat-onclick="navigateSidebar('contacts'); toggleMainMenu(event); return false;" class="main-menu-item-custom">
+            <i data-lucide="user"></i>
+            <span data-i18n="menu_contacts">Contacts</span>
+          </a>
+
+          <button id="menu-settings-btn" data-ichat-onclick="navigateSidebar('settings-home'); toggleMainMenu(event);" class="main-menu-item-custom">
+            <i data-lucide="settings"></i>
+            <span data-i18n="menu_settings">Settings</span>
+          </button>
+
+          <button type="button" id="main-menu-night-mode-btn" data-ichat-onclick="toggleNightModeQuick(event)" class="main-menu-item-custom">
+            <i data-lucide="moon"></i>
+            <span data-i18n="dark_mode">夜间模式</span>
+            <span id="main-menu-night-switch" class="main-menu-toggle-track ml-auto" aria-hidden="true"></span>
+          </button>
+
+          <div class="main-menu-divider"></div>
+
+          <!-- More Submenu -->
+          <div class="relative">
+            <button id="menu-more-btn" data-ichat-onclick="toggleMoreSubmenu(event)" class="main-menu-item-custom">
+              <i data-lucide="more-horizontal"></i>
+              <span data-i18n="menu_more">More</span>
+              <i data-lucide="chevron-right" class="ml-auto w-4 h-4"></i>
             </button>
 
-            <!-- Saved Messages -->
-            <button data-ichat-onclick="openSavedMessagesNotes(event); toggleMainMenu(event);" class="main-menu-item-custom">
-              <i data-lucide="bookmark"></i>
-              <span data-i18n="menu_saved_messages">Saved Messages</span>
-            </button>
-            <!-- Contacts -->
-            <a href="{% url 'contacts' %}" data-ichat-onclick="navigateSidebar('contacts'); toggleMainMenu(event); return false;" class="main-menu-item-custom">
-              <i data-lucide="users"></i>
-              <span data-i18n="menu_contacts">Contacts</span>
-            </a>
-            <!-- Groups -->
-            <a href="{% url 'groups' %}" class="main-menu-item-custom" data-ichat-onclick="navigateSidebar('groups'); toggleMainMenu(event); return false;">
-              <i data-lucide="users-round"></i>
-              <span data-i18n="groups">Groups</span>
-            </a>
-            <!-- New Group (Telegram Web K top-level action) -->
-            <button id="menu-new-group-btn" data-ichat-onclick="toggleMainMenu(event);" class="main-menu-item-custom">
-              <i data-lucide="user-plus"></i>
-              <span data-i18n="menu_new_group">New Group</span>
-            </button>
-            <!-- AI Assistant -->
-            <button data-ichat-onclick="openAiAssistant(); toggleMainMenu(event);" class="main-menu-item-custom">
-              <i data-lucide="sparkles" class="text-brand-light dark:text-brand-dark"></i>
-              <span data-i18n="menu_ai_assistant">AI Assistant</span>
-            </button>
-            <!-- Night Mode quick switch (Telegram Web K signature control) -->
-            <button type="button" id="main-menu-night-mode-btn" data-ichat-onclick="toggleNightModeQuick(event)" class="main-menu-item-custom">
-              <i data-lucide="moon"></i>
-              <span data-i18n="dark_mode">夜间模式</span>
-              <span id="main-menu-night-switch" class="main-menu-toggle-track ml-auto" aria-hidden="true"></span>
-            </button>
-            <!-- Settings -->
-            <button id="menu-settings-btn" data-ichat-onclick="navigateSidebar('settings-home'); toggleMainMenu(event);" class="main-menu-item-custom">
-              <i data-lucide="settings"></i>
-              <span data-i18n="menu_settings">Settings</span>
-            </button>
-            
-            <!-- Divider -->
-            <div class="h-px bg-borderColor/50 my-1"></div>
-            
-            <!-- More Submenu (click) -->
-            <div class="relative">
-              <button id="menu-more-btn" data-ichat-onclick="toggleMoreSubmenu(event)" class="main-menu-item-custom">
-                <i data-lucide="more-horizontal"></i>
-                <span data-i18n="menu_more">More</span>
-                <i data-lucide="chevron-right" class="ml-auto w-4 h-4"></i>
+            <!-- Submenu overlay -->
+            <div id="main-menu-more-submenu" class="main-menu-more-submenu hidden absolute left-full top-0 ml-1.5 w-[196px] bg-bgSidebar border border-borderColor/60 rounded-[16px] shadow-xl z-50 py-1 animate-fadeIn">
+              <a href="{% url 'groups' %}" class="menu-item-custom" data-ichat-onclick="navigateSidebar('groups'); toggleMainMenu(event); return false;">
+                <i data-lucide="users-round"></i>
+                <span data-i18n="groups">Groups</span>
+              </a>
+              <button id="menu-new-group-btn" data-ichat-onclick="toggleMainMenu(event);" class="menu-item-custom">
+                <i data-lucide="user-plus"></i>
+                <span data-i18n="menu_new_group">New Group</span>
               </button>
-              
-              <!-- Submenu overlay -->
-              <div id="main-menu-more-submenu" class="main-menu-more-submenu hidden absolute left-full top-0 ml-1.5 w-[190px] bg-bgSidebar border border-borderColor/60 rounded-[18px] shadow-xl z-50 py-1.5 animate-fadeIn">
-                <!-- About iChat Pro -->
-                <button data-ichat-onclick="showAboutInfo(event)" class="menu-item-custom">
-                  <i data-lucide="info"></i>
-                  <span data-i18n="menu_about">About iChat Pro</span>
-                </button>
-                <!-- Help & FAQ -->
-                <button data-ichat-onclick="showHelpFeedback(event)" class="menu-item-custom">
-                  <i data-lucide="help-circle"></i>
-                  <span data-i18n="menu_help">Help & FAQ</span>
-                </button>
-                <!-- Check Updates -->
-                <button data-ichat-onclick="checkForUpdates(event)" class="menu-item-custom">
-                  <i data-lucide="refresh-cw"></i>
-                  <span data-i18n="menu_updates">Check Updates</span>
-                </button>
-                <div class="h-px bg-borderColor/50 my-1"></div>
-                <!-- Sign Out -->
-                <a data-key-vault-logout="normal" href="{% url 'logout' %}" class="menu-item-custom danger">
-                  <i data-lucide="log-out"></i>
-                  <span data-i18n="menu_logout">Sign Out</span>
-                </a>
-              </div>
+              <div class="main-menu-divider"></div>
+              <button data-ichat-onclick="showAboutInfo(event)" class="menu-item-custom">
+                <i data-lucide="info"></i>
+                <span data-i18n="menu_about">About iChat Pro</span>
+              </button>
+              <button data-ichat-onclick="showHelpFeedback(event)" class="menu-item-custom">
+                <i data-lucide="help-circle"></i>
+                <span data-i18n="menu_help">Help & FAQ</span>
+              </button>
+              <button data-ichat-onclick="checkForUpdates(event)" class="menu-item-custom">
+                <i data-lucide="refresh-cw"></i>
+                <span data-i18n="menu_updates">Check Updates</span>
+              </button>
+              <div class="main-menu-divider"></div>
+              <a data-key-vault-logout="normal" href="{% url 'logout' %}" class="menu-item-custom danger">
+                <i data-lucide="log-out"></i>
+                <span data-i18n="menu_logout">Sign Out</span>
+              </a>
             </div>
-            
           </div>
+
+          <div class="main-menu-version-footer">iChat Pro Web K 2.1</div>
         </div>
       </div>
       
@@ -195,8 +183,18 @@
       {% endif %}
     </div>
 
-    <!-- Desktop Telegram Web K Floating Compose FAB -->
-    <button type="button" id="sidebar-compose-fab" data-ichat-onclick="navigateSidebar('contacts')" class="sidebar-compose-fab" title="新建对话" data-i18n-title="new_private_chat_menu" aria-label="New Chat">
+    <!-- Desktop Telegram Web K Floating Compose FAB + Quick Compose Menu -->
+    <div id="sidebar-compose-menu" class="sidebar-compose-menu hidden" role="menu">
+      <button type="button" data-ichat-onclick="startGroupCreationFromGroups(); closeSidebarComposeMenu();" class="menu-item-custom">
+        <i data-lucide="users"></i>
+        <span data-i18n="menu_new_group">新建群组</span>
+      </button>
+      <button type="button" data-ichat-onclick="navigateSidebar('contacts'); closeSidebarComposeMenu();" class="menu-item-custom">
+        <i data-lucide="user-plus"></i>
+        <span data-i18n="new_private_chat_menu">新建私聊</span>
+      </button>
+    </div>
+    <button type="button" id="sidebar-compose-fab" data-ichat-onclick="toggleSidebarComposeMenu(event)" class="sidebar-compose-fab" title="新建对话" data-i18n-title="new_private_chat_menu" aria-label="New Chat">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
         <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1.003 1.003 0 0 0 0-1.42l-2.34-2.34a1.003 1.003 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 1.84-1.82z"/>
       </svg>

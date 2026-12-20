@@ -1,0 +1,1086 @@
+/* ============================================================================
+ * iChat Pro · Official 2026 Telegram Web K (morethanwords/tweb) Component Craft
+ * Ports authentic tweb component tokens & micro-interactions across EVERY view:
+ *   1. Message Bubble SVG Tails, Reply Quotes, Document Dog-Ear Cards & Scroll FAB
+ *   2. 2-Stop Luminous Avatar Gradients (base.scss)
+ *   3. Frosted Glass Dropdown & Context Menus (_button.scss)
+ *   4. Emoji Picker (_emojiDropdown.scss), Popups (_popup.scss) & Toasts (_chatToast.scss)
+ *   5. Official 2026 Outlined-Off / Filled-On Toggle Switches (_checkbox.scss)
+ *   6. Settings Subviews, Profile, Search & Right Details Panel (_section/_row/_profile)
+ * ============================================================================ */
+
+/* ── 1. Official tweb 2-Stop Luminous Avatar Gradients (base.scss) ────────── */
+.telegram-chat-avatar:not(:has(img)),
+.chat-header-avatar:not(:has(img)),
+.chat-details-avatar:not(:has(img)),
+.settings-template-avatar-wrap:not(:has(img)),
+.profile-edit-avatar:not(:has(img)),
+.main-menu-avatar-wrap:not(:has(img)),
+.message-avatar:not(:has(img)) {
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.26) 0%,
+    rgba(255, 255, 255, 0.04) 48%,
+    rgba(0, 0, 0, 0.09) 100%
+  ) !important;
+}
+
+/* ── 2. Authentic Telegram Web K Curved SVG Bubble Tails (_chatBubble.scss) ─ */
+.message-bubble-custom {
+  position: relative;
+}
+
+.message-row-self.message-row-group-last .bubble-self:not(.file-image-bubble) {
+  border-bottom-right-radius: 3px !important;
+}
+
+.message-row-peer.message-row-group-last .bubble-peer:not(.file-image-bubble) {
+  border-bottom-left-radius: 3px !important;
+}
+
+.message-row-self.message-row-group-last .bubble-self:not(.file-image-bubble)::before,
+.message-row-peer.message-row-group-last .bubble-peer:not(.file-image-bubble)::before {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: 11px;
+  height: 20px;
+  background-color: inherit;
+  pointer-events: none;
+  z-index: 0;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: 11px 20px;
+  mask-size: 11px 20px;
+}
+
+.message-row-self.message-row-group-last .bubble-self:not(.file-image-bubble)::before {
+  right: -8.5px;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='20' viewBox='0 0 11 20'%3E%3Cpath d='M0 0v20h11C5.2 19.3 1.4 13.8 1.4 0H0z' fill='%23000'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='20' viewBox='0 0 11 20'%3E%3Cpath d='M0 0v20h11C5.2 19.3 1.4 13.8 1.4 0H0z' fill='%23000'/%3E%3C/svg%3E");
+}
+
+.message-row-peer.message-row-group-last .bubble-peer:not(.file-image-bubble)::before {
+  left: -8.5px;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='20' viewBox='0 0 11 20'%3E%3Cpath d='M11 0v20H0c5.8-.7 9.6-6.2 9.6-20H11z' fill='%23000'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='20' viewBox='0 0 11 20'%3E%3Cpath d='M11 0v20H0c5.8-.7 9.6-6.2 9.6-20H11z' fill='%23000'/%3E%3C/svg%3E");
+}
+
+/* ── 3. Official tweb Reply Quotes Inside Bubbles (_quote.scss) ───────────── */
+.bubble-peer .message-reply-quote {
+  border-radius: 6px !important;
+  background: rgba(51, 144, 236, 0.10) !important;
+  border-left: 3px solid #3390ec !important;
+  padding: 4px 8px 4px 9px !important;
+  transition: background-color 0.15s ease;
+}
+
+.bubble-peer .message-reply-quote:hover {
+  background: rgba(51, 144, 236, 0.16) !important;
+}
+
+.bubble-self .message-reply-quote {
+  border-radius: 6px !important;
+  background: rgba(92, 168, 83, 0.14) !important;
+  border-left: 3px solid #5ca853 !important;
+  padding: 4px 8px 4px 9px !important;
+  transition: background-color 0.15s ease;
+}
+
+.bubble-self .message-reply-quote:hover {
+  background: rgba(92, 168, 83, 0.22) !important;
+}
+
+.bubble-peer .message-reply-sender {
+  color: #3390ec !important;
+  font-weight: 600 !important;
+}
+
+.bubble-self .message-reply-sender {
+  color: #3b8a36 !important;
+  font-weight: 600 !important;
+}
+
+[data-theme="dark"] .bubble-peer .message-reply-quote {
+  background: rgba(135, 116, 225, 0.16) !important;
+  border-left-color: #8774e1 !important;
+}
+
+[data-theme="dark"] .bubble-peer .message-reply-sender {
+  color: #a99bf2 !important;
+}
+
+[data-theme="dark"] .bubble-self .message-reply-quote {
+  background: rgba(255, 255, 255, 0.16) !important;
+  border-left-color: rgba(255, 255, 255, 0.9) !important;
+}
+
+[data-theme="dark"] .bubble-self .message-reply-sender {
+  color: #ffffff !important;
+}
+
+/* ── 4. Official tweb Document / File Cards with Dog-Ear Fold (_document.scss) */
+.file-bubble-icon {
+  position: relative;
+  width: 44px !important;
+  height: 46px !important;
+  border-radius: 7px !important;
+  background: #3390ec !important;
+  color: #ffffff !important;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.file-bubble-icon::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  border-style: solid;
+  border-width: 7px;
+  border-bottom-left-radius: 3px;
+  border-left-color: rgba(0, 0, 0, 0.22);
+  border-bottom-color: rgba(0, 0, 0, 0.22);
+  border-top-color: #ffffff;
+  border-right-color: #ffffff;
+}
+
+.bubble-self .file-bubble-icon {
+  background: #5ca853 !important;
+}
+
+.bubble-self .file-bubble-icon::after {
+  border-top-color: #eeffde;
+  border-right-color: #eeffde;
+}
+
+[data-theme="dark"] .bubble-peer .file-bubble-icon {
+  background: #8774e1 !important;
+}
+
+[data-theme="dark"] .bubble-peer .file-bubble-icon::after {
+  border-top-color: #212121;
+  border-right-color: #212121;
+}
+
+[data-theme="dark"] .bubble-self .file-bubble-icon {
+  background: rgba(255, 255, 255, 0.22) !important;
+}
+
+[data-theme="dark"] .bubble-self .file-bubble-icon::after {
+  border-top-color: #766ac8;
+  border-right-color: #766ac8;
+}
+
+.file-download-btn,
+.file-open-btn {
+  border-radius: 999px !important;
+  font-weight: 600 !important;
+  font-size: 12.5px !important;
+}
+
+[data-theme="dark"] .file-download-btn:not(.downloaded) {
+  background: #8774e1 !important;
+  color: #ffffff !important;
+}
+
+/* ── 5. Official tweb Scroll-to-Bottom Button + Top Unread Badge (_chat.scss) */
+.chat-scroll-bottom-btn {
+  width: 48px !important;
+  height: 48px !important;
+  border: 0 !important;
+  background: #ffffff !important;
+  color: #707579 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.16), 0 1px 3px rgba(0, 0, 0, 0.08) !important;
+}
+
+.chat-scroll-bottom-btn:hover {
+  background: #f4f4f5 !important;
+  color: #000000 !important;
+}
+
+[data-theme="dark"] .chat-scroll-bottom-btn {
+  background: #212121 !important;
+  color: #aaaaaa !important;
+  border: 1px solid rgba(255, 255, 255, 0.06) !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.48) !important;
+}
+
+[data-theme="dark"] .chat-scroll-bottom-btn:hover {
+  background: #2b2b2b !important;
+  color: #ffffff !important;
+}
+
+.chat-scroll-bottom-badge {
+  top: -10px !important;
+  left: 50% !important;
+  right: auto !important;
+  transform: translateX(-50%) !important;
+  min-width: 22px !important;
+  height: 22px !important;
+  padding: 0 7px !important;
+  background: #3390ec !important;
+  color: #ffffff !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  box-shadow: 0 2px 6px rgba(51, 144, 236, 0.36) !important;
+}
+
+[data-theme="dark"] .chat-scroll-bottom-badge {
+  background: #8774e1 !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.42) !important;
+}
+
+/* ── 6. Official tweb Frosted Glass Dropdown & Context Menus (_button.scss) ─ */
+#main-menu-dropdown,
+#main-menu-more-submenu,
+#chat-header-more-dropdown,
+#ai-header-more-dropdown,
+#contacts-fab-menu,
+#context-menu,
+.context-menu {
+  background: rgba(255, 255, 255, 0.88) !important;
+  backdrop-filter: blur(24px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
+  border: 1px solid rgba(0, 0, 0, 0.06) !important;
+  border-radius: 16px !important;
+  padding: 4px !important;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.16), 0 1px 4px rgba(0, 0, 0, 0.06) !important;
+}
+
+[data-theme="dark"] #main-menu-dropdown,
+[data-theme="dark"] #main-menu-more-submenu,
+[data-theme="dark"] #chat-header-more-dropdown,
+[data-theme="dark"] #ai-header-more-dropdown,
+[data-theme="dark"] #contacts-fab-menu,
+[data-theme="dark"] #context-menu,
+[data-theme="dark"] .context-menu {
+  background: rgba(33, 33, 33, 0.86) !important;
+  backdrop-filter: blur(24px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.54) !important;
+}
+
+.main-menu-account-area {
+  border-radius: 12px !important;
+  margin: 2px 2px 4px !important;
+  padding: 8px 10px !important;
+  transition: background-color 0.12s ease !important;
+}
+
+.main-menu-account-area:hover {
+  background: rgba(0, 0, 0, 0.045) !important;
+}
+
+[data-theme="dark"] .main-menu-account-area:hover {
+  background: rgba(255, 255, 255, 0.07) !important;
+}
+
+.main-menu-item-custom,
+.menu-item-custom,
+.context-menu-item {
+  min-height: 36px !important;
+  padding: 7px 12px !important;
+  border-radius: 10px !important;
+  margin: 1px 0 !important;
+  gap: 14px !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  color: #000000 !important;
+  transition: background-color 0.12s ease, transform 0.1s ease !important;
+}
+
+[data-theme="dark"] .main-menu-item-custom,
+[data-theme="dark"] .menu-item-custom,
+[data-theme="dark"] .context-menu-item {
+  color: #ffffff !important;
+}
+
+.main-menu-item-custom:hover,
+.menu-item-custom:hover,
+.context-menu-item:hover,
+.context-menu-item.focused {
+  background: rgba(0, 0, 0, 0.05) !important;
+}
+
+[data-theme="dark"] .main-menu-item-custom:hover,
+[data-theme="dark"] .menu-item-custom:hover,
+[data-theme="dark"] .context-menu-item:hover,
+[data-theme="dark"] .context-menu-item.focused {
+  background: rgba(255, 255, 255, 0.08) !important;
+}
+
+.main-menu-item-custom:active,
+.menu-item-custom:active,
+.context-menu-item:active {
+  transform: scale(0.975) !important;
+}
+
+.main-menu-item-custom svg,
+.menu-item-custom svg,
+.context-menu-item svg {
+  width: 19px !important;
+  height: 19px !important;
+  color: #707579;
+  flex-shrink: 0;
+}
+
+[data-theme="dark"] .main-menu-item-custom svg,
+[data-theme="dark"] .menu-item-custom svg,
+[data-theme="dark"] .context-menu-item svg {
+  color: #aaaaaa;
+}
+
+.main-menu-item-custom.danger,
+.menu-item-custom.danger,
+.context-menu-item.danger {
+  color: #df3f40 !important;
+}
+
+.main-menu-item-custom.danger svg,
+.menu-item-custom.danger svg,
+.context-menu-item.danger svg {
+  color: #df3f40 !important;
+}
+
+[data-theme="dark"] .main-menu-item-custom.danger,
+[data-theme="dark"] .menu-item-custom.danger,
+[data-theme="dark"] .context-menu-item.danger,
+[data-theme="dark"] .main-menu-item-custom.danger svg,
+[data-theme="dark"] .menu-item-custom.danger svg,
+[data-theme="dark"] .context-menu-item.danger svg {
+  color: #ff595a !important;
+}
+
+.main-menu-item-custom.danger:hover,
+.menu-item-custom.danger:hover,
+.context-menu-item.danger:hover {
+  background: rgba(223, 63, 64, 0.10) !important;
+}
+
+/* ── 7. Official tweb Emoji Picker (_emojiDropdown.scss) ──────────────────── */
+#emoji-picker {
+  width: min(356px, calc(100vw - 24px)) !important;
+  padding: 0 !important;
+  border-radius: 20px !important;
+  background: #ffffff !important;
+  border: 1px solid rgba(0, 0, 0, 0.06) !important;
+  box-shadow: 0 5px 18px 2px rgba(16, 35, 47, 0.16) !important;
+  overflow: hidden !important;
+}
+
+[data-theme="dark"] #emoji-picker {
+  background: #212121 !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.54) !important;
+}
+
+#emoji-picker .emoji-picker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 46px;
+  padding: 0 10px 0 16px !important;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+[data-theme="dark"] #emoji-picker .emoji-picker-header {
+  border-bottom-color: rgba(255, 255, 255, 0.07);
+}
+
+#emoji-picker .emoji-picker-title {
+  font-size: 14px !important;
+  font-weight: 600 !important;
+  color: #000000 !important;
+  white-space: nowrap;
+}
+
+[data-theme="dark"] #emoji-picker .emoji-picker-title {
+  color: #ffffff !important;
+}
+
+#emoji-picker .emoji-picker-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 100%;
+  padding: 0;
+  border-bottom: 0;
+  background: transparent;
+}
+
+#emoji-picker .emoji-tab-btn {
+  position: relative;
+  height: 100%;
+  width: 38px;
+  flex: 0 0 38px;
+  border: 0;
+  background: transparent;
+  border-radius: 0;
+  font-size: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0.62;
+  transition: opacity 0.14s ease, background-color 0.14s ease;
+}
+
+#emoji-picker .emoji-tab-btn:hover:not(:disabled) {
+  opacity: 0.92;
+  background: rgba(0, 0, 0, 0.035);
+}
+
+[data-theme="dark"] #emoji-picker .emoji-tab-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+#emoji-picker .emoji-tab-btn.is-active {
+  opacity: 1;
+}
+
+#emoji-picker .emoji-tab-btn.is-active::after {
+  content: "";
+  position: absolute;
+  left: 16%;
+  right: 16%;
+  bottom: 0;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: #3390ec;
+}
+
+[data-theme="dark"] #emoji-picker .emoji-tab-btn.is-active::after {
+  background: #8774e1;
+}
+
+#emoji-picker .emoji-picker-grid {
+  display: grid !important;
+  grid-template-columns: repeat(8, 1fr) !important;
+  gap: 2px !important;
+  padding: 8px !important;
+  max-height: 270px !important;
+  overflow-y: auto !important;
+}
+
+#emoji-picker .emoji-cell-btn {
+  width: 100% !important;
+  height: 38px !important;
+  border-radius: 10px !important;
+  font-size: 22px !important;
+  border: 0 !important;
+  background: transparent !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.1s ease, transform 0.1s ease;
+}
+
+#emoji-picker .emoji-cell-btn:hover {
+  background: #f4f4f5 !important;
+  transform: scale(1.12);
+}
+
+[data-theme="dark"] #emoji-picker .emoji-cell-btn:hover {
+  background: rgba(255, 255, 255, 0.08) !important;
+}
+
+/* ── 8. Official tweb Popups / Modals (_popup.scss) & Toasts (_chatToast.scss) */
+.saved-notes-card,
+#qr-modal > div,
+#fingerprint-modal > div,
+#create-group-modal > div,
+#add-contact-modal > div {
+  border-radius: 24px !important;
+  background: #ffffff !important;
+  border: 1px solid rgba(0, 0, 0, 0.05) !important;
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.22) !important;
+}
+
+[data-theme="dark"] .saved-notes-card,
+[data-theme="dark"] #qr-modal > div,
+[data-theme="dark"] #fingerprint-modal > div,
+[data-theme="dark"] #create-group-modal > div,
+[data-theme="dark"] #add-contact-modal > div {
+  background: #212121 !important;
+  color: #ffffff !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.58) !important;
+}
+
+[data-theme="dark"] .saved-notes-form button {
+  background: #8774e1 !important;
+}
+
+[data-theme="dark"] .saved-note-actions button:not(.danger) {
+  color: #a99bf2 !important;
+}
+
+#toast-container > div {
+  border-radius: 14px !important;
+  background: rgba(33, 33, 33, 0.90) !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28) !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+}
+
+/* ── 9. Official 2026 tweb Outlined-Off / Filled-On Pill Switch (_checkbox.scss) */
+.telegram-data-storage .storage-check,
+.telegram-privacy .privacy-switch,
+.telegram-switch,
+.stickers-switch,
+.lang-switch,
+.chat-details-switch {
+  width: 40px !important;
+  height: 22px !important;
+  border-radius: 999px !important;
+  background: transparent !important;
+  border: 2px solid #c4c9cc !important;
+  box-sizing: border-box !important;
+  position: relative !important;
+  transition: background-color 0.16s ease, border-color 0.16s ease !important;
+}
+
+[data-theme="dark"] .telegram-data-storage .storage-check,
+[data-theme="dark"] .telegram-privacy .privacy-switch,
+[data-theme="dark"] .telegram-switch,
+[data-theme="dark"] .stickers-switch,
+[data-theme="dark"] .lang-switch,
+[data-theme="dark"] .chat-details-switch {
+  border-color: #707579 !important;
+}
+
+.telegram-data-storage .storage-check::before,
+.telegram-privacy .privacy-switch::after,
+.telegram-switch::before,
+.stickers-switch::before,
+.lang-switch::before,
+.chat-details-switch > span {
+  width: 14px !important;
+  height: 14px !important;
+  top: 2px !important;
+  left: 2px !important;
+  border-radius: 999px !important;
+  background: #c4c9cc !important;
+  box-shadow: none !important;
+  transform: translateX(0) scale(0.84) !important;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease !important;
+}
+
+[data-theme="dark"] .telegram-data-storage .storage-check::before,
+[data-theme="dark"] .telegram-privacy .privacy-switch::after,
+[data-theme="dark"] .telegram-switch::before,
+[data-theme="dark"] .stickers-switch::before,
+[data-theme="dark"] .lang-switch::before,
+[data-theme="dark"] .chat-details-switch > span {
+  background: #707579 !important;
+}
+
+/* ON state: solid Telegram accent fill + pure white crisp knob */
+.telegram-data-storage .storage-check[aria-checked="true"],
+.telegram-privacy .privacy-switch.is-on,
+.notification-row input:checked + .telegram-switch,
+.stickers-row input:checked + .stickers-switch,
+.lang-toggle-row input:checked + .lang-switch,
+.chat-details-switch.is-on {
+  background: #3390ec !important;
+  border-color: #3390ec !important;
+}
+
+[data-theme="dark"] .telegram-data-storage .storage-check[aria-checked="true"],
+[data-theme="dark"] .telegram-privacy .privacy-switch.is-on,
+[data-theme="dark"] .notification-row input:checked + .telegram-switch,
+[data-theme="dark"] .stickers-row input:checked + .stickers-switch,
+[data-theme="dark"] .lang-toggle-row input:checked + .lang-switch,
+[data-theme="dark"] .chat-details-switch.is-on {
+  background: #8774e1 !important;
+  border-color: #8774e1 !important;
+}
+
+.telegram-data-storage .storage-check[aria-checked="true"]::before,
+.telegram-privacy .privacy-switch.is-on::after,
+.notification-row input:checked + .telegram-switch::before,
+.stickers-row input:checked + .stickers-switch::before,
+.lang-toggle-row input:checked + .lang-switch::before,
+.chat-details-switch.is-on > span {
+  background: #ffffff !important;
+  transform: translateX(18px) scale(1) !important;
+}
+
+/* Main Menu Night Mode inline switch matches tweb outlined-off / filled-on style */
+.main-menu-toggle-track {
+  width: 34px !important;
+  height: 19px !important;
+  background: transparent !important;
+  border: 2px solid #c4c9cc !important;
+  box-sizing: border-box !important;
+}
+
+[data-theme="dark"] .main-menu-toggle-track {
+  border-color: #707579 !important;
+}
+
+.main-menu-toggle-track::after {
+  width: 11px !important;
+  height: 11px !important;
+  top: 2px !important;
+  left: 2px !important;
+  background: #c4c9cc !important;
+  box-shadow: none !important;
+}
+
+.main-menu-toggle-track.is-on {
+  background: #8774e1 !important;
+  border-color: #8774e1 !important;
+}
+
+.main-menu-toggle-track.is-on::after {
+  background: #ffffff !important;
+  transform: translateX(15px) !important;
+}
+
+/* ── 10. Official tweb Settings Subviews, Cards, Rows, Sliders & Inputs ───── */
+@media (min-width: 768px) {
+  #sidebar-container > .sidebar-view:not(#sidebar-chat-view) {
+    background: #f4f4f5 !important;
+    overflow: hidden !important;
+  }
+
+  [data-theme="dark"] #sidebar-container > .sidebar-view:not(#sidebar-chat-view) {
+    background: #181818 !important;
+  }
+
+  /* Keep Settings subview sticky headers crisp white / #212121 at 56px */
+  #sidebar-container .settings-template-header,
+  #sidebar-container > .sidebar-view > .sidebar-header,
+  #sidebar-container > .sidebar-view > header {
+    min-height: 56px !important;
+    height: 56px !important;
+    background: #ffffff !important;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.06) !important;
+    padding: 0 12px !important;
+  }
+
+  [data-theme="dark"] #sidebar-container .settings-template-header,
+  [data-theme="dark"] #sidebar-container > .sidebar-view > .sidebar-header,
+  [data-theme="dark"] #sidebar-container > .sidebar-view > header {
+    background: #212121 !important;
+    border-bottom-color: rgba(255, 255, 255, 0.06) !important;
+  }
+
+  #sidebar-container .settings-template-header h2 {
+    font-size: 18px !important;
+    font-weight: 600 !important;
+    color: #000000 !important;
+  }
+
+  [data-theme="dark"] #sidebar-container .settings-template-header h2 {
+    color: #ffffff !important;
+  }
+
+  /* Official tweb .sidebar-left-section floating white / #212121 cards */
+  #sidebar-container .settings-template-card,
+  #sidebar-container .general-card,
+  #sidebar-container .notification-card,
+  #sidebar-container .privacy-card,
+  #sidebar-container .storage-card,
+  #sidebar-container .folders-card,
+  #sidebar-container .sessions-card,
+  #sidebar-container .stickers-card,
+  #sidebar-container .lang-card,
+  #sidebar-container .crypto-card,
+  #sidebar-container .contacts-card {
+    background: #ffffff !important;
+    border-radius: 16px !important;
+    border: 0 !important;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06) !important;
+  }
+
+  [data-theme="dark"] #sidebar-container .settings-template-card,
+  [data-theme="dark"] #sidebar-container .general-card,
+  [data-theme="dark"] #sidebar-container .notification-card,
+  [data-theme="dark"] #sidebar-container .privacy-card,
+  [data-theme="dark"] #sidebar-container .storage-card,
+  [data-theme="dark"] #sidebar-container .folders-card,
+  [data-theme="dark"] #sidebar-container .sessions-card,
+  [data-theme="dark"] #sidebar-container .stickers-card,
+  [data-theme="dark"] #sidebar-container .lang-card,
+  [data-theme="dark"] #sidebar-container .crypto-card,
+  [data-theme="dark"] #sidebar-container .contacts-card {
+    background: #212121 !important;
+    border: 1px solid rgba(255, 255, 255, 0.05) !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28) !important;
+  }
+
+  /* Keep settings-home scroll area cleanly tinted #f4f4f5 / #181818 so cards pop */
+  #sidebar-container > .sidebar-view.settings-template-view > .flex-1,
+  #sidebar-container .settings-template-panel {
+    background: #f4f4f5 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+  }
+
+  [data-theme="dark"] #sidebar-container > .sidebar-view.settings-template-view > .flex-1,
+  [data-theme="dark"] #sidebar-container .settings-template-panel {
+    background: #181818 !important;
+  }
+}
+
+/* Official tweb accent section titles & sliders */
+.general-section-title,
+.privacy-section-title,
+.storage-section-title,
+.folders-section-title,
+.notification-card > h3,
+.sessions-card > h3,
+.chat-details-section-title {
+  color: #3390ec !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
+}
+
+[data-theme="dark"] .general-section-title,
+[data-theme="dark"] .privacy-section-title,
+[data-theme="dark"] .storage-section-title,
+[data-theme="dark"] .folders-section-title,
+[data-theme="dark"] .notification-card > h3,
+[data-theme="dark"] .sessions-card > h3,
+[data-theme="dark"] .chat-details-section-title {
+  color: #8774e1 !important;
+}
+
+input[type="range"] {
+  accent-color: #3390ec;
+}
+
+[data-theme="dark"] input[type="range"] {
+  accent-color: #8774e1;
+}
+
+/* Crisp tweb .row hover rhythm inside settings cards */
+.settings-template-row:not(.is-static):hover,
+.privacy-row:hover,
+.storage-row:hover,
+.notification-row:hover,
+.stickers-row:hover,
+.lang-radio-row:hover,
+.lang-toggle-row:hover {
+  background: rgba(0, 0, 0, 0.035) !important;
+}
+
+[data-theme="dark"] .settings-template-row:not(.is-static):hover,
+[data-theme="dark"] .privacy-row:hover,
+[data-theme="dark"] .storage-row:hover,
+[data-theme="dark"] .notification-row:hover,
+[data-theme="dark"] .stickers-row:hover,
+[data-theme="dark"] .lang-radio-row:hover,
+[data-theme="dark"] .lang-toggle-row:hover {
+  background: rgba(255, 255, 255, 0.055) !important;
+}
+
+/* Outlined tweb inputs (Profile Edit, Contacts, AI Settings) */
+.profile-edit-field input,
+.profile-edit-field textarea,
+.contacts-add-input,
+.ai-model-setting-field input,
+.ai-model-setting-field select {
+  border-radius: 12px !important;
+  border: 1px solid #dfe1e5 !important;
+  background: #ffffff !important;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease !important;
+}
+
+.profile-edit-field input:focus,
+.profile-edit-field textarea:focus,
+.contacts-add-input:focus,
+.ai-model-setting-field input:focus,
+.ai-model-setting-field select:focus {
+  border-color: #3390ec !important;
+  box-shadow: 0 0 0 1px #3390ec !important;
+  outline: none !important;
+}
+
+[data-theme="dark"] .profile-edit-field input,
+[data-theme="dark"] .profile-edit-field textarea,
+[data-theme="dark"] .contacts-add-input,
+[data-theme="dark"] .ai-model-setting-field input,
+[data-theme="dark"] .ai-model-setting-field select {
+  background: #181818 !important;
+  border-color: #2f2f2f !important;
+  color: #ffffff !important;
+}
+
+[data-theme="dark"] .profile-edit-field input:focus,
+[data-theme="dark"] .profile-edit-field textarea:focus,
+[data-theme="dark"] .contacts-add-input:focus,
+[data-theme="dark"] .ai-model-setting-field input:focus,
+[data-theme="dark"] .ai-model-setting-field select:focus {
+  border-color: #8774e1 !important;
+  box-shadow: 0 0 0 1px #8774e1 !important;
+}
+
+/* ── 11. Official tweb Right Details Panel & Underlined Tabs (_profile.scss) */
+#right-panel .chat-details-header {
+  height: 56px !important;
+  min-height: 56px !important;
+  padding: 0 10px 0 18px !important;
+  background: #ffffff !important;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06) !important;
+}
+
+[data-theme="dark"] #right-panel .chat-details-header {
+  background: #212121 !important;
+  border-bottom-color: rgba(255, 255, 255, 0.06) !important;
+}
+
+#right-panel .chat-details-title {
+  font-size: 18px !important;
+  font-weight: 600 !important;
+  color: #000000 !important;
+}
+
+[data-theme="dark"] #right-panel .chat-details-title {
+  color: #ffffff !important;
+}
+
+#right-panel .chat-details-close {
+  width: 40px !important;
+  height: 40px !important;
+  border-radius: 999px !important;
+  color: #707579 !important;
+}
+
+#right-panel .chat-details-close:hover {
+  background: rgba(0, 0, 0, 0.05) !important;
+}
+
+[data-theme="dark"] #right-panel .chat-details-close {
+  color: #aaaaaa !important;
+}
+
+[data-theme="dark"] #right-panel .chat-details-close:hover {
+  background: rgba(255, 255, 255, 0.08) !important;
+}
+
+#right-panel-main-view {
+  background: #f4f4f5 !important;
+}
+
+[data-theme="dark"] #right-panel-main-view {
+  background: #181818 !important;
+}
+
+#right-panel .chat-details-hero {
+  background: #ffffff !important;
+  border-radius: 16px !important;
+  padding: 18px 16px 16px !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06) !important;
+}
+
+[data-theme="dark"] #right-panel .chat-details-hero {
+  background: #212121 !important;
+  border: 1px solid rgba(255, 255, 255, 0.05) !important;
+}
+
+#right-panel .chat-details-card,
+#right-panel .chat-details-actions,
+#right-panel .chat-details-tabs {
+  background: #ffffff !important;
+  border-radius: 16px !important;
+  border: 0 !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06) !important;
+}
+
+[data-theme="dark"] #right-panel .chat-details-card,
+[data-theme="dark"] #right-panel .chat-details-actions,
+[data-theme="dark"] #right-panel .chat-details-tabs {
+  background: #212121 !important;
+  border: 1px solid rgba(255, 255, 255, 0.05) !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28) !important;
+}
+
+#right-panel .chat-details-actions button {
+  border-radius: 12px !important;
+  color: #3390ec !important;
+  transition: background-color 0.14s ease !important;
+}
+
+#right-panel .chat-details-actions button:hover {
+  background: rgba(51, 144, 236, 0.08) !important;
+}
+
+[data-theme="dark"] #right-panel .chat-details-actions button {
+  color: #8774e1 !important;
+}
+
+[data-theme="dark"] #right-panel .chat-details-actions button:hover {
+  background: rgba(135, 116, 225, 0.12) !important;
+}
+
+/* Official tweb Underlined Horizontal Tab Strip (Right Details + Shared Media + Search) */
+#right-panel .chat-details-tabs,
+.shared-browser-tabs {
+  padding: 0 8px !important;
+  gap: 4px !important;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06) !important;
+}
+
+[data-theme="dark"] #right-panel .chat-details-tabs,
+[data-theme="dark"] .shared-browser-tabs {
+  border-bottom-color: rgba(255, 255, 255, 0.07) !important;
+}
+
+#right-panel .chat-details-tabs button,
+.shared-browser-tab {
+  position: relative !important;
+  height: 44px !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: #707579 !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  box-shadow: none !important;
+}
+
+#right-panel .chat-details-tabs button:hover,
+.shared-browser-tab:hover {
+  background: rgba(0, 0, 0, 0.03) !important;
+  color: #000000 !important;
+}
+
+[data-theme="dark"] #right-panel .chat-details-tabs button,
+[data-theme="dark"] .shared-browser-tab {
+  color: #aaaaaa !important;
+}
+
+[data-theme="dark"] #right-panel .chat-details-tabs button:hover,
+[data-theme="dark"] .shared-browser-tab:hover {
+  background: rgba(255, 255, 255, 0.05) !important;
+  color: #ffffff !important;
+}
+
+#right-panel .chat-details-tabs button.is-active,
+.shared-browser-tab.is-active {
+  background: transparent !important;
+  color: #3390ec !important;
+  font-weight: 600 !important;
+}
+
+[data-theme="dark"] #right-panel .chat-details-tabs button.is-active,
+[data-theme="dark"] .shared-browser-tab.is-active {
+  color: #8774e1 !important;
+}
+
+#right-panel .chat-details-tabs button.is-active::after,
+.shared-browser-tab.is-active::after {
+  content: "";
+  position: absolute;
+  left: 14%;
+  right: 14%;
+  bottom: 0;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: #3390ec;
+}
+
+[data-theme="dark"] #right-panel .chat-details-tabs button.is-active::after,
+[data-theme="dark"] .shared-browser-tab.is-active::after {
+  background: #8774e1;
+}
+
+/* Keep ECDH + HKDF + AES-GCM crisp single-line in both Light and Dark #right-panel */
+#right-panel .chat-details-mini-row strong {
+  font-size: 12px !important;
+  letter-spacing: -0.01em;
+}
+
+/* Search Sidebar tweb Underlined Tabs & Clean Surface */
+#sidebar-view-search .search-tabs,
+#sidebar-view-search .sidebar-search-tabs {
+  background: #ffffff !important;
+  border-radius: 0 !important;
+  margin: 0 !important;
+  padding: 0 12px !important;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06) !important;
+  box-shadow: none !important;
+}
+
+[data-theme="dark"] #sidebar-view-search .search-tabs,
+[data-theme="dark"] #sidebar-view-search .sidebar-search-tabs {
+  background: #212121 !important;
+  border-bottom-color: rgba(255, 255, 255, 0.07) !important;
+}
+
+#sidebar-view-search .search-tab-btn,
+#sidebar-view-search .sidebar-search-tab {
+  position: relative !important;
+  height: 42px !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: #707579 !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  box-shadow: none !important;
+}
+
+#sidebar-view-search .search-tab-btn.active,
+#sidebar-view-search .sidebar-search-tab.is-active,
+#sidebar-view-search .sidebar-search-tab.active {
+  background: transparent !important;
+  color: #3390ec !important;
+  font-weight: 600 !important;
+}
+
+[data-theme="dark"] #sidebar-view-search .search-tab-btn,
+[data-theme="dark"] #sidebar-view-search .sidebar-search-tab {
+  color: #aaaaaa !important;
+}
+
+[data-theme="dark"] #sidebar-view-search .search-tab-btn.active,
+[data-theme="dark"] #sidebar-view-search .sidebar-search-tab.is-active,
+[data-theme="dark"] #sidebar-view-search .sidebar-search-tab.active {
+  color: #8774e1 !important;
+}
+
+#sidebar-view-search .search-tab-btn.active::after,
+#sidebar-view-search .sidebar-search-tab.is-active::after,
+#sidebar-view-search .sidebar-search-tab.active::after {
+  content: "";
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  bottom: 0;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: #3390ec;
+}
+
+[data-theme="dark"] #sidebar-view-search .search-tab-btn.active::after,
+[data-theme="dark"] #sidebar-view-search .sidebar-search-tab.is-active::after,
+[data-theme="dark"] #sidebar-view-search .sidebar-search-tab.active::after {
+  background: #8774e1;
+}
+
+/* Dark Mode Accent Consistency across Verify/Save/Primary Buttons */
+[data-theme="dark"] .chat-details-verify-btn,
+[data-theme="dark"] #ai-model-save-settings,
+[data-theme="dark"] .profile-edit-save-btn {
+  background: #8774e1 !important;
+  color: #ffffff !important;
+}
+
+[data-theme="dark"] .chat-details-verify-btn:hover,
+[data-theme="dark"] #ai-model-save-settings:hover,
+[data-theme="dark"] .profile-edit-save-btn:hover {
+  background: #766ac8 !important;
+}

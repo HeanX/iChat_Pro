@@ -1,5 +1,5 @@
 <!-- right_panel.html - Right side details panel for iChat Pro -->
-<div id="right-panel" class="details-panel collapsed chat-details-panel flex flex-col h-full bg-bgSidebar border-l border-borderColor w-[320px] md:w-[380px] flex-shrink-0 select-none z-30 max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-50 max-lg:shadow-2xl">
+<div id="right-panel" class="details-panel collapsed chat-details-panel flex flex-col h-full bg-bgSidebar border-l border-borderColor w-[320px] md:w-[344px] flex-shrink-0 select-none z-30">
 
   <header class="chat-details-header">
     <h3 id="right-panel-title" class="chat-details-title" data-i18n="chat_info_title">聊天信息</h3>
@@ -113,7 +113,12 @@
         </label>
         <label class="ai-model-setting-field" for="ai-model-api-key">
           <span>API Key</span>
-          <input id="ai-model-api-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-...">
+          <div class="ai-secret-input-wrap">
+            <input id="ai-model-api-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-...">
+            <button id="ai-model-api-key-toggle" class="ai-secret-toggle-btn" type="button" aria-label="Toggle API Key visibility">
+              <i data-lucide="eye"></i>
+            </button>
+          </div>
         </label>
         <label class="ai-model-setting-field" for="ai-model-name">
           <span data-i18n="ai_model_name_label">模型名称</span>
@@ -153,29 +158,41 @@
     </section>
 
     <section id="right-panel-encryption-card" class="chat-details-card chat-details-encryption">
-      <h5 class="chat-details-section-title" data-i18n="encryption_details">加密详情</h5>
-      <div class="chat-details-security-box">
-        <div class="chat-details-mini-row">
-          <span data-i18n="protocol">加密协议</span>
-          <strong id="right-panel-protocol">ECDH + HKDF + AES-GCM</strong>
+      <details id="right-panel-encryption-accordion" class="chat-details-e2ee-accordion">
+        <summary class="chat-details-e2ee-summary">
+          <span class="chat-details-e2ee-icon" aria-hidden="true">
+            <i data-lucide="lock"></i>
+          </span>
+          <span class="chat-details-e2ee-copy">
+            <span class="chat-details-section-title" data-i18n="encryption_details">加密详情</span>
+            <span id="right-panel-e2ee-subtitle" class="chat-details-e2ee-sub">ECDH + HKDF + AES-GCM</span>
+          </span>
+          <span id="right-panel-e2ee-badge" class="chat-details-e2ee-badge is-protected"></span>
+          <i data-lucide="chevron-down" class="chat-details-e2ee-chevron"></i>
+        </summary>
+        <div class="chat-details-security-box">
+          <div class="chat-details-mini-row">
+            <span data-i18n="protocol">加密协议</span>
+            <strong id="right-panel-protocol">ECDH + HKDF + AES-GCM</strong>
+          </div>
+          <div id="right-panel-verification-row" class="chat-details-mini-row hidden">
+            <span data-i18n="verification">验证状态</span>
+            <strong id="right-panel-verification-status" class="chat-details-verification"></strong>
+          </div>
+          <div id="right-panel-fingerprint-wrapper" class="chat-details-fingerprint-wrap">
+            <span data-i18n="cryptographic_fingerprint">安全密钥</span>
+            <code id="details-fingerprint">Loading real fingerprint...</code>
+            <button data-ichat-onclick="showFingerprintModal()" class="chat-details-verify-btn" title="Verify Fingerprint keys" data-i18n-title="verify_fingerprint_btn">
+              <i data-lucide="shield-check"></i>
+              <span data-i18n="verify_fingerprint_btn">安全验证</span>
+            </button>
+            <button id="right-panel-reset-key-btn" data-ichat-onclick="resetIdentityKeyFromPanel()" class="chat-details-reset-btn" title="Reset local encryption identity">
+              <i data-lucide="rotate-cw"></i>
+              <span data-i18n="reset_key_btn">重置密钥</span>
+            </button>
+          </div>
         </div>
-        <div id="right-panel-verification-row" class="chat-details-mini-row hidden">
-          <span data-i18n="verification">验证状态</span>
-          <strong id="right-panel-verification-status" class="chat-details-verification"></strong>
-        </div>
-        <div id="right-panel-fingerprint-wrapper" class="chat-details-fingerprint-wrap">
-          <span data-i18n="cryptographic_fingerprint">安全密钥</span>
-          <code id="details-fingerprint">Loading real fingerprint...</code>
-          <button data-ichat-onclick="showFingerprintModal()" class="chat-details-verify-btn" title="Verify Fingerprint keys" data-i18n-title="verify_fingerprint_btn">
-            <i data-lucide="shield-check"></i>
-            <span data-i18n="verify_fingerprint_btn">安全验证</span>
-          </button>
-          <button id="right-panel-reset-key-btn" data-ichat-onclick="resetIdentityKeyFromPanel()" class="chat-details-reset-btn" title="Reset local encryption identity">
-            <i data-lucide="rotate-cw"></i>
-            <span data-i18n="reset_key_btn">重置密钥</span>
-          </button>
-        </div>
-      </div>
+      </details>
     </section>
 
     <section id="right-panel-group-section" class="chat-details-group hidden">

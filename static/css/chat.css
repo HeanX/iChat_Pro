@@ -294,9 +294,9 @@ body.sidebar-resizing .sidebar-resize-handle::after {
   font-weight: 600;
 }
 
-.chat-details-heading span {
+.chat-details-heading > span {
   color: #707579;
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1.25;
   font-weight: 400;
 }
@@ -7748,17 +7748,17 @@ input:checked + .slider:before {
   }
 }
 
-/* ── Tier 1 & Tier 2: Narrow & Medium Landscape (768px – 1279px) ──────────
-   Keep 2 main columns spacious; right info panel slides in as an overlay
-   floating card so the center chat header & composer are never crushed. */
-@media (min-width: 768px) and (max-width: 1279px) {
+/* ── Tier 1: Narrow Landscape / Split-Screen (768px – 999px) ───────────────
+   Below 1000px keep 2 main columns spacious; right info panel slides in cleanly
+   as an elevated floating drawer so the center chat is never crushed. */
+@media (min-width: 768px) and (max-width: 999px) {
   #right-panel.chat-details-panel {
     position: absolute !important;
     top: var(--workspace-gutter) !important;
     right: var(--workspace-gutter) !important;
     bottom: var(--workspace-gutter) !important;
     left: auto !important;
-    width: min(344px, calc(100% - (var(--workspace-gutter) * 2))) !important;
+    width: min(332px, calc(100% - (var(--workspace-gutter) * 2))) !important;
     min-width: 0 !important;
     max-width: calc(100% - (var(--workspace-gutter) * 2)) !important;
     height: calc(100% - (var(--workspace-gutter) * 2)) !important;
@@ -7776,12 +7776,48 @@ input:checked + .slider:before {
   }
 
   #right-panel.chat-details-panel.collapsed {
-    width: min(344px, calc(100% - (var(--workspace-gutter) * 2))) !important;
+    width: min(332px, calc(100% - (var(--workspace-gutter) * 2))) !important;
     min-width: 0 !important;
     max-width: calc(100% - (var(--workspace-gutter) * 2)) !important;
     margin: 0 !important;
     border: 1px solid var(--workspace-card-border) !important;
     transform: translateX(calc(100% + 28px)) !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+}
+
+/* ── Docked 3-Column Right Panel (>= 1000px): ZERO overlap with chat pane ─ */
+@media (min-width: 1000px) and (max-width: 1279px) {
+  .chat-layout {
+    --right-panel-width: 312px;
+  }
+
+  .chat-layout:has(#right-panel:not(.collapsed)) .sidebar,
+  .chat-layout:has(#right-panel:not(.collapsed)) #sidebar-container {
+    width: clamp(260px, 26vw, 310px) !important;
+    min-width: clamp(260px, 26vw, 310px) !important;
+    max-width: clamp(260px, 26vw, 310px) !important;
+  }
+
+  #right-panel.chat-details-panel {
+    position: relative !important;
+    width: var(--right-panel-width, 312px) !important;
+    min-width: var(--right-panel-width, 312px) !important;
+    max-width: var(--right-panel-width, 312px) !important;
+    height: calc(100% - 28px) !important;
+    margin: 14px 14px 14px 0 !important;
+    flex-shrink: 0 !important;
+    overflow: hidden !important;
+    transition: width 0.22s cubic-bezier(0.22, 1, 0.36, 1), min-width 0.22s cubic-bezier(0.22, 1, 0.36, 1), margin 0.22s ease, opacity 0.18s ease !important;
+  }
+
+  #right-panel.chat-details-panel.collapsed {
+    width: 0 !important;
+    min-width: 0 !important;
+    max-width: 0 !important;
+    margin: 0 !important;
+    border: 0 !important;
     opacity: 0 !important;
     pointer-events: none !important;
   }

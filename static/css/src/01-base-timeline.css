@@ -291,9 +291,9 @@ body.sidebar-resizing .sidebar-resize-handle::after {
   font-weight: 600;
 }
 
-.chat-details-heading span {
+.chat-details-heading > span {
   color: #707579;
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1.25;
   font-weight: 400;
 }

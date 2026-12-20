@@ -1741,7 +1741,7 @@ function renderRightPanelMembers(conv) {
           <div class="chat-details-member-status">${escapeHtml(member.status || member.last_seen || (String(member.username || "").toLowerCase().includes("bot") ? _t4('Bot', '机器人', '機器人', 'ボット') : _t4('Recently online', '最近曾上线', '最近曾上線', '最近オンライン')))}</div>
         </div>
       </div>
-      <span class="chat-details-member-role">${escapeHtml(getRoleTranslation(member.role))}</span>
+      <span class="chat-details-member-role" data-role="${escapeHtml(member.role || 'member')}">${escapeHtml(getRoleTranslation(member.role))}</span>
     `;
     list.appendChild(row);
   });
@@ -2099,7 +2099,7 @@ async function updateDetailsPanelRich(conv) {
   setDetailsHidden("right-panel-verification-row", !hasPeerFingerprint);
 
   const encTitle = document.querySelector("#right-panel-encryption-card .chat-details-section-title");
-  if (encTitle) encTitle.textContent = currentLanguage === 'zh' ? '加密详情' : 'Encryption Details';
+  if (encTitle) encTitle.textContent = window.t('encryption_details', 'Encryption Details');
 
   const fpLabel = document.querySelector("#right-panel-fingerprint-wrapper span");
   if (fpLabel) {
@@ -2160,7 +2160,17 @@ async function updateDetailsPanelRich(conv) {
     notifyToggle.classList.toggle("is-on", !isMuted);
   }
 
-  if (protocol) protocol.textContent = conv.is_secure ? "ECDH + HKDF + AES-GCM" : "未启用";
+  const encAccordion = document.getElementById("right-panel-encryption-accordion");
+  const encBadge = document.getElementById("right-panel-e2ee-badge");
+  const encSub = document.getElementById("right-panel-e2ee-subtitle");
+
+  if (protocol) protocol.textContent = conv.is_secure ? "ECDH + HKDF + AES-GCM" : _t4("Disabled", "未启用", "未啟用", "無効");
+  if (encSub) encSub.textContent = conv.is_secure ? "ECDH + HKDF + AES-GCM" : _t4("Standard", "标准会话", "標準對話", "標準");
+  if (encAccordion) encAccordion.open = false;
+  if (encBadge) {
+    encBadge.className = "chat-details-e2ee-badge " + (conv.is_secure ? "is-protected" : "");
+    encBadge.textContent = conv.is_secure ? _t4("Protected", "已保护", "已保護", "保護済み") : "";
+  }
   if (resetKeyBtn) {
     resetKeyBtn.classList.toggle("hidden", !conv.is_secure);
     resetKeyBtn.title = currentLanguage === 'zh' ? "\u91cd\u7f6e\u672c\u673a\u52a0\u5bc6\u8eab\u4efd" : "Reset local encryption identity";
@@ -2171,7 +2181,7 @@ async function updateDetailsPanelRich(conv) {
   if (conv.is_secure) {
     if (fpWrapper) fpWrapper.classList.remove("hidden");
     if (verificationStatus) setVerificationStatus(verificationStatus, "untrusted");
-    if (fp) fp.textContent = "正在加载真实指纹...";
+    if (fp) fp.textContent = _t4("Loading real fingerprint...", "正在加载真实指纹...", "正在載入真實指紋...", "指紋を読み込み中...");
 
     if (hasPeerFingerprint) {
       const contactStatus = await fetchContactKeyStatus(conv.peer_id);
@@ -2183,7 +2193,21 @@ async function updateDetailsPanelRich(conv) {
           ? formatFingerprint(activeKey.key_fingerprint)
           : formatFingerprint(null);
       }
-      setVerificationStatus(verificationStatus, activeKey ? activeKey.trust_status : "missing", keyChanged);
+      const trustState = activeKey ? activeKey.trust_status : "missing";
+      setVerificationStatus(verificationStatus, trustState, keyChanged);
+      if (encBadge) {
+        if (keyChanged) {
+          encBadge.className = "chat-details-e2ee-badge is-changed";
+          encBadge.textContent = _t4("Key changed", "密钥变更", "金鑰變更", "鍵が変更");
+        } else if (trustState === "trusted") {
+          encBadge.className = "chat-details-e2ee-badge is-verified";
+          encBadge.textContent = _t4("Verified", "已验证", "已驗證", "確認済み");
+        } else {
+          encBadge.className = "chat-details-e2ee-badge is-unverified";
+          encBadge.textContent = _t4("Unverified", "待验证", "待驗證", "未確認");
+        }
+      }
+      if (encAccordion && keyChanged) encAccordion.open = true;
     } else if (fp) {
       fp.textContent = window.t("group_message_encryption", "Group messages are encrypted separately for each recipient.");
     }

@@ -633,6 +633,17 @@ function bindAiEndpointCombobox() {
     scheduleAiModels();
   });
   key.addEventListener("input", () => scheduleAiModels());
+  const keyToggle = document.getElementById("ai-model-api-key-toggle");
+  if (keyToggle && key) {
+    keyToggle.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const revealing = key.type === "password";
+      key.type = revealing ? "text" : "password";
+      keyToggle.innerHTML = `<i data-lucide="${revealing ? "eye-off" : "eye"}"></i>`;
+      if (window.lucide) window.lucide.createIcons();
+    });
+  }
   document.getElementById("ai-model-name").addEventListener("change", () => {
     aiModelFormEdited = true;
   });

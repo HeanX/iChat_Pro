@@ -196,6 +196,7 @@
         if (timeButton) {
           saveGeneralSettings({ time_format: timeButton.dataset.timeFormat });
           toast(timeButton.dataset.timeFormat === '12h' ? '12小时制' : '24小时制');
+          if (window.refreshAllTimeFormats) window.refreshAllTimeFormats();
           if (window.renderChatList) window.renderChatList();
           if (window.renderMessages) window.renderMessages();
           if (window.activeChatId && window.conversationsById && window.conversationsById[window.activeChatId] && window.updateHeaderPresence) {

@@ -435,19 +435,32 @@ function formatClockTime(date = new Date()) {
     const isPM = hours >= 12;
     hours = hours % 12;
     hours = hours ? hours : 12; // the hour '0' should be '12'
-    const hoursStr = String(hours).padStart(2, '0');
-    if (typeof currentLanguage !== 'undefined' && currentLanguage === 'zh') {
-      const zhAmpm = isPM ? '下午' : '上午';
-      return `${zhAmpm} ${hoursStr}:${minutes}`;
-    } else {
-      const ampm = isPM ? 'PM' : 'AM';
-      return `${hoursStr}:${minutes} ${ampm}`;
-    }
+    const ampm = isPM ? 'PM' : 'AM';
+    return `${hours}:${minutes} ${ampm}`;
   } else {
     const hoursStr = String(hours).padStart(2, '0');
     return `${hoursStr}:${minutes}`;
   }
 }
+
+window.refreshAllTimeFormats = function() {
+  if (Array.isArray(messages)) {
+    messages.forEach((msg) => {
+      if (msg && msg.created_at) {
+        const d = new Date(msg.created_at);
+        if (!Number.isNaN(d.getTime())) msg.time = formatClockTime(d);
+      }
+    });
+  }
+  if (Array.isArray(conversations)) {
+    conversations.forEach((conv) => {
+      if (conv && conv.last_message_at) {
+        const d = new Date(conv.last_message_at);
+        if (!Number.isNaN(d.getTime())) conv.time = formatClockTime(d);
+      }
+    });
+  }
+};
 
 function normalizeTimeLabel(label) {
   if (!label || typeof label !== "string") return label || "";
@@ -5393,7 +5406,8 @@ window.toggleMoreSubmenu = function(e) {
 window.showToast = function(message) {
   const container = document.getElementById("toast-container");
   if (!container) return;
-  
+
+  container.replaceChildren();
   const toast = document.createElement("div");
   toast.className = "px-4 py-2.5 bg-black/80 dark:bg-zinc-800/90 text-white text-xs font-semibold rounded-full shadow-lg backdrop-blur-md border border-white/10 animate-fadeIn pointer-events-auto transition-all duration-300 transform translate-y-0 opacity-100 flex items-center space-x-2";
   toast.innerHTML = `<i data-lucide="info" class="w-4 h-4 text-brand-light dark:text-brand-dark"></i><span>${escapeHtml(message)}</span>`;
@@ -5403,12 +5417,13 @@ window.showToast = function(message) {
     window.lucide.createIcons();
   }
   
-  setTimeout(() => {
-    toast.classList.add("opacity-0", "translate-y-[-10px]");
+  clearTimeout(window._ichatToastTimer);
+  window._ichatToastTimer = setTimeout(() => {
+    toast.classList.add("opacity-0", "translate-y-[6px]");
     setTimeout(() => {
       toast.remove();
-    }, 300);
-  }, 2500);
+    }, 260);
+  }, 2400);
 };
 
 window.triggerBoostGroupAction = function(e) {

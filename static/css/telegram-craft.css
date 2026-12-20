@@ -105,24 +105,30 @@
   border-top-right-radius: 6px;
 }
 
-/* Inline meta spacer reserves exact width on last line for timestamp + receipts */
+/* Inline meta spacer reserves exact width on last line for timestamp + receipts (#13)
+ * Applied via ::after so ALL bubbles (regular, AI greeting, AI turns) never collide with time. */
 .message-text-content {
   padding-right: 0;
   padding-bottom: 0;
   line-height: 1.42;
 }
 
-.message-meta-spacer {
+.message-text-content::after {
+  content: "";
   display: inline-block;
-  width: 48px;
+  width: 50px;
   height: 1px;
   vertical-align: baseline;
   pointer-events: none;
   user-select: none;
 }
 
-.bubble-self .message-meta-spacer {
-  width: 64px;
+.bubble-self .message-text-content::after {
+  width: 66px;
+}
+
+.message-meta-spacer {
+  display: none;
 }
 
 /* Crisp tabular timestamp & receipt legibility (#14) */
@@ -321,5 +327,90 @@
   #sidebar-chat-list .telegram-chat-title .user-role-badge {
     padding: 1px 5px !important;
     font-size: 10px !important;
+  }
+}
+
+/* ── Live Visual Audit Fixes (Dark Mode Contrast, Brand Unification & Mobile AI) ── */
+
+/* Fix invisible dark-mode hamburger menu button when active/hovered */
+[data-theme="dark"] .sidebar-telegram-menu,
+[data-theme="dark"] .sidebar-telegram-menu:hover,
+[data-theme="dark"] .sidebar-telegram-menu.active,
+[data-theme="dark"] #drawer-btn.sidebar-telegram-menu:hover,
+[data-theme="dark"] #drawer-btn.sidebar-telegram-menu.active {
+  color: #f1f5f9 !important;
+}
+
+[data-theme="dark"] .sidebar-telegram-menu:hover,
+[data-theme="dark"] .sidebar-telegram-menu.active,
+[data-theme="dark"] #drawer-btn.sidebar-telegram-menu:hover,
+[data-theme="dark"] #drawer-btn.sidebar-telegram-menu.active {
+  background: rgba(255, 255, 255, 0.12) !important;
+}
+
+/* Unify send button across Desktop & Mobile to crisp Telegram Blue */
+.telegram-composer-send,
+[data-theme="dark"] .telegram-composer-send {
+  background: #3390ec !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 14px rgba(51, 144, 236, 0.34) !important;
+}
+
+.telegram-composer-send:hover,
+[data-theme="dark"] .telegram-composer-send:hover {
+  background: #2880d8 !important;
+}
+
+/* High-contrast E2EE lock icon & role badge on selected Telegram Blue chat row */
+.telegram-chat-item.chat-item-btn.active svg,
+.telegram-chat-item.chat-item-btn.active .lucide,
+[data-theme="dark"] .telegram-chat-item.chat-item-btn.active svg,
+[data-theme="dark"] .telegram-chat-item.chat-item-btn.active .lucide {
+  color: rgba(255, 255, 255, 0.94) !important;
+  stroke: currentColor !important;
+}
+
+.telegram-chat-item.chat-item-btn.active .user-role-badge,
+[data-theme="dark"] .telegram-chat-item.chat-item-btn.active .user-role-badge {
+  background: rgba(255, 255, 255, 0.22) !important;
+  color: #ffffff !important;
+  border-color: rgba(255, 255, 255, 0.28) !important;
+}
+
+/* Crisp 2-character CJK avatar breathing room inside circle */
+.telegram-chat-avatar,
+.chat-header-avatar {
+  font-size: 13px !important;
+  letter-spacing: -0.02em;
+}
+
+/* Solid Telegram Web K elevated dark menu surface (prevents background bleed) */
+[data-theme="dark"] #main-menu-dropdown,
+[data-theme="dark"] #main-menu-more-submenu,
+[data-theme="dark"] #chat-header-more-dropdown,
+[data-theme="dark"] #ai-header-more-dropdown {
+  background: #1c2530 !important;
+  border: 1px solid rgba(255, 255, 255, 0.10) !important;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.56), 0 2px 8px rgba(0, 0, 0, 0.3) !important;
+}
+
+/* Mobile AI Assistant: reserve full height for privacy notice + composer so bubbles never overlap */
+@media (max-width: 767px) {
+  #ai-history-container {
+    padding-bottom: max(
+      calc(168px + env(safe-area-inset-bottom, 0px)),
+      calc(var(--ai-composer-height, 160px) + 20px)
+    ) !important;
+  }
+
+  #ai-data-note {
+    font-size: 11px !important;
+    line-height: 1.35 !important;
+    padding: 5px 10px !important;
+    margin-bottom: 6px !important;
+    background: rgba(15, 23, 42, 0.72) !important;
+    backdrop-filter: blur(12px) !important;
+    -webkit-backdrop-filter: blur(12px) !important;
+    border: 1px solid rgba(255, 255, 255, 0.08) !important;
   }
 }

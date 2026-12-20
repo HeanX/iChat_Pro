@@ -3361,6 +3361,13 @@ function sendReadReceipts(conv, batch = messages) {
 // ============================================================================
 // T14 Helper: update chat header with online/last-seen presence
 // ============================================================================
+function renderHeaderE2eeSuffix(conv) {
+  if (!conv || !conv.is_secure) return '';
+  const e2eeShort = _t4('E2EE', '端到端加密', '端對端加密', 'E2EE');
+  const e2eeTitle = window.t('e2ee_badge', 'Chat messages are end-to-end encrypted');
+  return ` &middot; <button type="button" class="chat-header-e2ee-pill" data-ichat-onclick="event.stopPropagation(); showFingerprintModal();" title="${escapeHtml(e2eeTitle)}">🔒 ${escapeHtml(e2eeShort)}</button>`;
+}
+
 function updateHeaderPresence(conv) {
   var statusEl = document.getElementById('chat-header-status');
   if (!statusEl) return;
@@ -3379,19 +3386,20 @@ function updateHeaderPresence(conv) {
   }
 
   if (conv.type === 'group') {
-    statusEl.textContent = _t4(
+    var membersText = _t4(
       (conv.member_count || 0) + ' members',
       (conv.member_count || 0) + ' 位成员',
       (conv.member_count || 0) + ' 位成員',
       (conv.member_count || 0) + ' メンバー'
     );
+    statusEl.innerHTML = escapeHtml(membersText) + renderHeaderE2eeSuffix(conv);
     return;
   }
 
   // Private chat: check presence
   if (conv.is_online) {
     statusEl.innerHTML = '<span class="inline-block w-2 h-2 rounded-full bg-green-500 mr-1.5 align-middle"></span>' +
-      _t4('Online', '在线', '線上', 'オンライン');
+      _t4('Online', '在线', '線上', 'オンライン') + renderHeaderE2eeSuffix(conv);
   } else if (conv.last_seen) {
     var lastSeen = new Date(conv.last_seen);
     var now = new Date();
@@ -3738,9 +3746,7 @@ async function selectChat(chatId) {
     ? _t4(`${conv.member_count || 0} members`, `${conv.member_count || 0} 位成员`, `${conv.member_count || 0} 位成員`, `${conv.member_count || 0} メンバー`)
     : _t4('Contact', '联系人', '聯絡人', '連絡先');
   if (conv.is_secure) {
-    const e2eeShort = _t4('E2EE', '端到端加密', '端對端加密', 'E2EE');
-    const e2eeTitle = window.t('e2ee_badge', 'Chat messages are end-to-end encrypted');
-    document.getElementById("chat-header-status").innerHTML = `${statusText} &middot; <button type="button" class="chat-header-e2ee-pill" data-ichat-onclick="event.stopPropagation(); showFingerprintModal();" title="${escapeHtml(e2eeTitle)}">🔒 ${escapeHtml(e2eeShort)}</button>`;
+    document.getElementById("chat-header-status").innerHTML = escapeHtml(statusText) + renderHeaderE2eeSuffix(conv);
   } else {
     document.getElementById("chat-header-status").textContent = statusText;
   }

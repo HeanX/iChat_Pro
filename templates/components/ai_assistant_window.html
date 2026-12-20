@@ -49,7 +49,7 @@
           <div id="ai-header-more-dropdown" class="hidden absolute right-0 mt-1.5 w-[230px] bg-bgSidebar/90 dark:bg-bgSidebar/95 backdrop-blur-lg border border-borderColor/60 rounded-[20px] shadow-xl z-50 py-1.5 animate-fadeIn select-none">
             <button data-ichat-onclick="createAiAssistantSession(); toggleAiMoreMenu(event);" class="menu-item-custom">
               <i data-lucide="sparkles"></i>
-              <span>新建 Assistant</span>
+              <span data-i18n="ai_new_assistant">新建 AI 助手</span>
             </button>
             <button data-ichat-onclick="renameAiAssistantSession(activeAiAssistantId); toggleAiMoreMenu(event);" class="menu-item-custom">
               <i data-lucide="edit-3"></i>
@@ -123,7 +123,7 @@
         <div class="telegram-composer-field flex-1 bg-bgSearch border border-borderColor/50 rounded-custom-lg px-4 py-2 flex items-end space-x-2">
           <textarea id="ai-input-textarea" rows="1" aria-describedby="ai-data-note" data-ichat-oninput="adjustTextareaHeight(this)"
             class="flex-1 bg-transparent text-textMain placeholder-textSecondary/70 focus:outline-none resize-none max-h-[160px] text-sm py-1 font-sans custom-scrollbar"
-            placeholder="Ask AI Assistant..."></textarea>
+            placeholder="Ask AI Assistant..." data-i18n-placeholder="ai_input_placeholder"></textarea>
         </div>
 
         <!-- AI Message Dispatcher Button -->

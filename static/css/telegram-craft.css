@@ -1539,3 +1539,330 @@
 [data-theme="dark"] .lang-inner-divider {
   background: rgba(255, 255, 255, 0.07) !important;
 }
+
+
+/* ============================================================================
+ * Telegram Web K × macOS Architectural Craft Pass (Desktop >= 768px)
+ * Full-bleed crisp 3-pane shell, organic sage-mint / deep nocturnal canvas,
+ * full-width 56px frosted header bar, bottom-accent folder tabs, luminous
+ * avatars, frosted service pills, and refined Telegram bubble palette.
+ * ============================================================================ */
+
+/* Crisp inline SVG lock inside E2EE header badge (replaces orange emoji) */
+.chat-header-e2ee-pill {
+  gap: 4px !important;
+  padding: 2px 7px !important;
+  font-size: 11px !important;
+  line-height: 1.2 !important;
+  letter-spacing: 0.01em;
+}
+
+.chat-header-e2ee-pill svg {
+  flex-shrink: 0;
+  display: block;
+}
+
+/* Luminous top-lit depth on initial avatars (replaces flat single-tone circles) */
+.telegram-chat-avatar,
+.chat-header-avatar,
+.chat-details-avatar,
+.settings-template-avatar-wrap,
+.main-menu-avatar-wrap {
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.04) 48%,
+    rgba(0, 0, 0, 0.1) 100%
+  );
+}
+
+/* Muted lock icon on unselected sidebar rows; crisp white on active row */
+#sidebar-chat-list .telegram-chat-title svg,
+#sidebar-chat-list .telegram-chat-title .lucide {
+  width: 13px !important;
+  height: 13px !important;
+  color: #94a3b8 !important;
+  opacity: 0.85;
+}
+
+#sidebar-chat-list .telegram-chat-item.active .telegram-chat-title svg,
+#sidebar-chat-list .telegram-chat-item.active .telegram-chat-title .lucide {
+  color: rgba(255, 255, 255, 0.94) !important;
+  opacity: 1 !important;
+}
+
+/* Frosted Telegram-style translucent service / undecryptable message pills */
+.system-message-capsule,
+.system-msg-pill {
+  background: rgba(18, 38, 28, 0.26) !important;
+  color: rgba(255, 255, 255, 0.96) !important;
+  backdrop-filter: blur(10px) saturate(140%) !important;
+  -webkit-backdrop-filter: blur(10px) saturate(140%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  padding: 5px 14px !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08) !important;
+}
+
+[data-theme="dark"] .system-message-capsule,
+[data-theme="dark"] .system-msg-pill {
+  background: rgba(15, 23, 34, 0.56) !important;
+  color: rgba(226, 232, 240, 0.9) !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+/* Refined authentic Telegram Web K bubble palette: Light #eeffde & Dark #766ac8 */
+.bubble-peer {
+  background: #ffffff !important;
+  color: #000000 !important;
+  box-shadow: 0 1px 2px rgba(16, 35, 47, 0.14) !important;
+}
+
+.bubble-self {
+  background: #eeffde !important;
+  color: #000000 !important;
+  box-shadow: 0 1px 2px rgba(16, 35, 47, 0.14) !important;
+}
+
+.bubble-self .message-meta-line {
+  color: #4fae4e !important;
+}
+
+[data-theme="dark"] .bubble-peer {
+  background: #212121 !important;
+  color: #ffffff !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35) !important;
+}
+
+[data-theme="dark"] .bubble-self {
+  background: #766ac8 !important;
+  color: #ffffff !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35) !important;
+}
+
+[data-theme="dark"] .bubble-self .message-meta-line {
+  color: rgba(255, 255, 255, 0.72) !important;
+}
+
+@media (min-width: 768px) {
+  /* 1. Authentic Telegram Web K (tweb) full-bleed 3-pane shell — preserves original Telegram SVG doodle wallpaper */
+  .chat-layout {
+    --workspace-gutter: 0px !important;
+    --workspace-card-radius: 0px !important;
+    --workspace-card-shadow: none !important;
+    padding: 0 !important;
+    gap: 0 !important;
+  }
+
+  /* Crisp full-height Telegram Web K sidebar with 1px hairline border */
+  .sidebar,
+  #sidebar-container {
+    width: clamp(280px, var(--sidebar-user-width, 360px), 420px) !important;
+    min-width: clamp(280px, var(--sidebar-user-width, 360px), 420px) !important;
+    max-width: clamp(280px, var(--sidebar-user-width, 360px), 420px) !important;
+    height: 100vh !important;
+    height: 100dvh !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    border: 0 !important;
+    border-right: 1px solid #dfe1e5 !important;
+    background: #ffffff !important;
+  }
+
+  #sidebar-chat-view,
+  #sidebar-container > .sidebar-view {
+    margin: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    border: 0 !important;
+  }
+
+  [data-theme="dark"] .sidebar,
+  [data-theme="dark"] #sidebar-container,
+  [data-theme="dark"] #sidebar-chat-view,
+  [data-theme="dark"] #sidebar-container > .sidebar-view {
+    background: #212121 !important;
+    border-right-color: #0f0f0f !important;
+  }
+
+  /* Crisp full-height Telegram Web K right details panel */
+  #right-panel {
+    height: 100vh !important;
+    height: 100dvh !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    border: 0 !important;
+    border-left: 1px solid #dfe1e5 !important;
+    background: #ffffff !important;
+  }
+
+  [data-theme="dark"] #right-panel {
+    background: #212121 !important;
+    border-left-color: #0f0f0f !important;
+  }
+
+  /* 2. Authentic Telegram Web K Sidebar Header & Bottom-Accent Folder Tabs */
+  #sidebar-chat-header {
+    padding: 8px 12px 6px !important;
+    gap: 8px !important;
+  }
+
+  #sidebar-search {
+    height: 40px !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    background: #f4f4f5 !important;
+    font-size: 14.5px !important;
+  }
+
+  [data-theme="dark"] #sidebar-search {
+    background: #2c2c2c !important;
+  }
+
+  .sidebar-folder-tabs {
+    padding: 0 10px !important;
+    gap: 4px !important;
+    border-bottom: 1px solid #dfe1e5 !important;
+  }
+
+  [data-theme="dark"] .sidebar-folder-tabs {
+    border-bottom-color: #0f0f0f !important;
+  }
+
+  .sidebar-folder-tab {
+    position: relative;
+    padding: 8px 10px 9px !important;
+    border-radius: 8px 8px 0 0 !important;
+    background: transparent !important;
+    font-size: 14px !important;
+    font-weight: 500 !important;
+  }
+
+  .sidebar-folder-tab.is-active {
+    background: transparent !important;
+    color: #3390ec !important;
+    font-weight: 600 !important;
+  }
+
+  [data-theme="dark"] .sidebar-folder-tab.is-active {
+    background: transparent !important;
+    color: #8774e1 !important;
+  }
+
+  .sidebar-folder-tab.is-active::after {
+    content: "";
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    bottom: 0;
+    height: 3px;
+    border-radius: 3px 3px 0 0;
+    background: #3390ec;
+  }
+
+  [data-theme="dark"] .sidebar-folder-tab.is-active::after {
+    background: #8774e1;
+  }
+
+  /* Sidebar chat rows: Telegram Web K exact 12px active pill */
+  #sidebar-chat-list {
+    padding: 6px 8px 12px !important;
+  }
+
+  #sidebar-chat-list .telegram-chat-item {
+    border-radius: 12px !important;
+    padding: 8px 10px !important;
+    margin-bottom: 2px !important;
+    transition: background-color 0.14s ease !important;
+  }
+
+  #sidebar-chat-list .telegram-chat-item:hover:not(.active) {
+    background: #f4f4f5 !important;
+  }
+
+  [data-theme="dark"] #sidebar-chat-list .telegram-chat-item:hover:not(.active) {
+    background: #2c2c2c !important;
+  }
+
+  #sidebar-chat-list .telegram-chat-item.active {
+    background: #3390ec !important;
+    color: #ffffff !important;
+    box-shadow: none !important;
+  }
+
+  [data-theme="dark"] #sidebar-chat-list .telegram-chat-item.active {
+    background: #766ac8 !important;
+    box-shadow: none !important;
+  }
+
+  /* 3. Authentic Telegram Web K Full-Width 56px Top Chat Header */
+  #chat-header-normal,
+  #ai-header-normal {
+    padding: 0 !important;
+    background: transparent !important;
+  }
+
+  #chat-header-normal .chat-header-bubble,
+  #ai-header-normal .chat-header-bubble {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-height: 56px !important;
+    height: 56px !important;
+    border-radius: 0 !important;
+    padding: 0 14px 0 18px !important;
+    border: 0 !important;
+    border-bottom: 1px solid #dfe1e5 !important;
+    background: #ffffff !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    box-shadow: 0 1px 2px rgba(16, 35, 47, 0.04) !important;
+  }
+
+  [data-theme="dark"] #chat-header-normal .chat-header-bubble,
+  [data-theme="dark"] #ai-header-normal .chat-header-bubble {
+    background: #212121 !important;
+    border-bottom-color: #0f0f0f !important;
+    box-shadow: none !important;
+  }
+
+  /* 4. Authentic Telegram Web K Bottom Composer Capsule */
+  .chat-footer {
+    padding: 6px 16px 14px !important;
+  }
+
+  .chat-input-capsule,
+  .telegram-composer {
+    max-width: 720px !important;
+    background: #ffffff !important;
+    border: 0 !important;
+    box-shadow: 0 1px 3px rgba(16, 35, 47, 0.14) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  [data-theme="dark"] .chat-input-capsule,
+  [data-theme="dark"] .telegram-composer {
+    background: #212121 !important;
+    border: 0 !important;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.36) !important;
+  }
+
+  [data-theme="dark"] .telegram-composer-send {
+    background: #8774e1 !important;
+    box-shadow: 0 3px 12px rgba(135, 116, 225, 0.34) !important;
+  }
+
+  [data-theme="dark"] .telegram-composer-send:hover {
+    background: #766ac8 !important;
+  }
+
+  /* Position subtle connection pill cleanly below full-bleed 56px header */
+  .connection-badge {
+    top: 66px !important;
+    right: 16px !important;
+  }
+}

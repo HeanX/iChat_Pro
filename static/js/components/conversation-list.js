@@ -241,9 +241,13 @@ function appendChatItemToSidebar(conv) {
     : `background-color: ${safeAvatarColor}`;
   var avatarExtraClass = conv.avatar_fit === 'contain' ? ' ai-model-avatar flex items-center justify-center' : '';
 
+  const isSelectedChat = conv.is_ai_assistant
+    ? (typeof activeSpecialChatId !== 'undefined' && activeSpecialChatId === conv.id)
+    : (typeof activeChatId !== 'undefined' && activeChatId != null && String(activeChatId) === String(conv.id));
+
   wrapper.innerHTML = `
     <button id="chat-item-${safeId}" data-ichat-onclick="${conv.is_ai_assistant ? `openAiAssistant('${safeId}')` : `selectChat('${safeId}')`}"
-      class="chat-item-btn telegram-chat-item w-full text-left focus:outline-none relative group select-none ${conv.is_ai_assistant && activeSpecialChatId === conv.id ? 'active' : ''}">
+      class="chat-item-btn telegram-chat-item w-full text-left focus:outline-none relative group select-none ${isSelectedChat ? 'active' : ''}">
 
       <div class="telegram-chat-avatar-wrap">
         <div class="telegram-chat-avatar${avatarExtraClass}"${conv.type === "single" && !conv.is_ai_assistant ? peerAvatarAttr(conv.peer_id) : ""} style="${avatarBgStyle}; overflow: hidden;">

@@ -303,7 +303,7 @@ function getAiConversationListItem(sessionId = activeAiAssistantId) {
     unread: 0,
     last_message_preview: lastTurn
       ? (lastTurn.role === 'user' ? `${currentLanguage === 'zh' ? '你' : 'You'}: ${lastTurn.content}` : lastTurn.content)
-      : "",
+      : (currentLanguage === 'zh' ? '端云智能对话 · 点击开始提问' : 'Ask anything to get started'),
     last_message_at: lastDate && !Number.isNaN(lastDate.getTime()) ? lastDate.toISOString() : null,
   };
 }

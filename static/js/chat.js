@@ -4178,12 +4178,42 @@ function toggleDrawer() {
 }
 
 // Phase 2 sidebar navigation — supports chat/settings/contacts/search and settings subpages.
+window.__ICHAT_CHAT_JS_LOADED__ = true;
 let lastSidebarView = 'chat';
 
+const _SIDEBAR_VIEW_DEPTH = {
+  'chat': 0,
+  'contacts': 0,
+  'groups': 0,
+  'settings-home': 0,
+  'search': 1,
+  'settings-profile': 1,
+  'notifications': 1,
+  'data-storage': 1,
+  'privacy-security': 1,
+  'general-settings': 1,
+  'chat-folders': 1,
+  'stickers-emoji': 1,
+  'language': 1,
+  'sessions-shortcuts': 1,
+  'accounts-switcher': 1,
+  'group-add-members': 1,
+  'settings-birthday': 2,
+  'privacy-keys': 2,
+  'privacy-status': 2,
+  'group-create-final': 2,
+};
+
 function navigateSidebar(viewName) {
+  const prevView = lastSidebarView;
   if (viewName !== lastSidebarView) groupPageEpoch++;
   if (viewName === 'group-add-members' && !groupDraftReady && isProfileOwnerCurrent()) bindGroupDraft();
   lastSidebarView = viewName;
+  const prevDepth = _SIDEBAR_VIEW_DEPTH[prevView] ?? 0;
+  const nextDepth = _SIDEBAR_VIEW_DEPTH[viewName] ?? 0;
+  const slideClass = prevView !== viewName
+    ? (nextDepth > prevDepth ? 'sidebar-slide-push' : nextDepth < prevDepth ? 'sidebar-slide-pop' : '')
+    : '';
   var views = [
     'chat',
     'settings-home',
@@ -4210,7 +4240,14 @@ function navigateSidebar(viewName) {
     var el = name === 'chat'
       ? document.getElementById('sidebar-chat-view')
       : document.getElementById('sidebar-view-' + name);
-    if (el) el.classList.toggle('hidden', name !== viewName);
+    if (!el) return;
+    const isTarget = name === viewName;
+    el.classList.toggle('hidden', !isTarget);
+    el.classList.remove('sidebar-slide-push', 'sidebar-slide-pop');
+    if (isTarget && slideClass) {
+      void el.offsetWidth;
+      el.classList.add(slideClass);
+    }
   });
   // On mobile, return to sidebar shell when navigating sidebar views
   if (window.innerWidth < 768) {

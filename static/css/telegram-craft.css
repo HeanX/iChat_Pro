@@ -562,3 +562,41 @@
   background: rgba(51, 144, 236, 0.14);
   transform: scale(1.12);
 }
+
+/* ── M5: Telegram Web K / iOS SidebarSlider Push & Pop Transitions ───────── */
+@keyframes ichatSidebarPush {
+  from {
+    opacity: 0.35;
+    transform: translate3d(24px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes ichatSidebarPop {
+  from {
+    opacity: 0.45;
+    transform: translate3d(-18px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.sidebar-slide-push {
+  animation: ichatSidebarPush 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sidebar-slide-pop {
+  animation: ichatSidebarPop 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-slide-push,
+  .sidebar-slide-pop {
+    animation: none !important;
+  }
+}

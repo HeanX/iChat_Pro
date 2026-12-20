@@ -260,6 +260,7 @@ test('overlay right panel outside click respects composedPath, Text nodes, Escap
     closeBlockedUsersList: () => { blockedCloseCount += 1; },
     closePrivacyConfirmModal: noop,
     closeContactsFab: noop,
+    closeMainMenuMoreSubmenu: noop,
     window: { innerWidth: 1100 },
     document: {
       getElementById(id) { return elements.get(id) || null; },

@@ -26,6 +26,13 @@ if (typeof window !== 'undefined') {
 function renderSidebarFolderTabs() {
   const bar = document.getElementById('sidebar-folder-tabs');
   if (!bar) return;
+  const customFolders = getSavedCustomChatFolders();
+  if (!customFolders.length && activeChatFolderFilter === 'all') {
+    bar.innerHTML = '';
+    bar.classList.add('hidden');
+    return;
+  }
+  bar.classList.remove('hidden');
   const unreadCount = (conversations || []).reduce(function(acc, c) {
     return acc + (c && Number(c.unread) > 0 ? 1 : 0);
   }, 0);
@@ -35,7 +42,7 @@ function renderSidebarFolderTabs() {
     { id: 'groups', label: _t4('Groups', '群组', '群組', 'グループ') },
     { id: 'unread', label: _t4('Unread', '未读', '未讀', '未読'), badge: unreadCount }
   ];
-  getSavedCustomChatFolders().forEach(function(folder) {
+  customFolders.forEach(function(folder) {
     if (folder && folder.name) {
       tabs.push({ id: 'custom:' + String(folder.id), label: String(folder.name) });
     }

@@ -25,7 +25,9 @@
     };
 
     function csrfToken() {
-      return typeof getCookie === 'function' ? (getCookie('csrftoken') || '') : '';
+      if (typeof getCookie === 'function') return getCookie('csrftoken') || '';
+      const match = document.cookie.match(/(?:^|; )csrftoken=([^;]+)/);
+      return match ? decodeURIComponent(match[1]) : '';
     }
 
     function toast(text) {

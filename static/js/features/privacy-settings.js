@@ -269,7 +269,7 @@ async function openBlockedUsersList() {
         var displayName = user.nickname || user.username;
         html += '<div class="flex items-center justify-between py-2 px-2 hover:bg-bgSearch/50 rounded-custom-md">';
         html += '<div class="flex items-center space-x-3">';
-        html += '<div class="w-9 h-9 rounded-full bg-brand-light dark:bg-brand-dark text-white flex items-center justify-center font-bold text-sm">' + (displayName[0] || '?').toUpperCase() + '</div>';
+        html += '<div class="w-9 h-9 rounded-full bg-brand-light dark:bg-brand-dark text-white flex items-center justify-center font-bold text-sm">' + escapeHtml((displayName[0] || '?').toUpperCase()) + '</div>';
         html += '<div>';
         html += '<div class="text-sm font-medium text-textMain">' + escapeHtml(displayName) + '</div>';
         html += '<div class="text-[10px] text-textSecondary">@' + escapeHtml(user.username) + '</div>';

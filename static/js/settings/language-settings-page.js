@@ -57,12 +57,21 @@
     });
   }
 
-  const i18n = getI18n();
-  if (i18n && typeof i18n.subscribe === 'function') {
-    i18n.subscribe(function (nextLocale) {
-      renderRadios(nextLocale);
-    });
+  let subscribed = false;
+  function bootLanguageSettings() {
+    const i18n = getI18n();
+    if (!subscribed && i18n && typeof i18n.subscribe === 'function') {
+      subscribed = true;
+      i18n.subscribe(function (nextLocale) {
+        renderRadios(nextLocale);
+      });
+    }
+    renderRadios(getCurrentLang());
   }
 
-  renderRadios(getCurrentLang());
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bootLanguageSettings, { once: true });
+  } else {
+    bootLanguageSettings();
+  }
 })();

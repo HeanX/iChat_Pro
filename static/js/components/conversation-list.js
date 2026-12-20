@@ -65,6 +65,25 @@ function matchesActiveChatFolder(conv) {
   if (activeChatFolderFilter === 'private') return conv.type !== 'group';
   if (activeChatFolderFilter === 'groups') return conv.type === 'group';
   if (activeChatFolderFilter === 'unread') return Number(conv.unread) > 0;
+  if (String(activeChatFolderFilter).startsWith('custom:')) {
+    const folderId = String(activeChatFolderFilter).slice('custom:'.length);
+    const folder = getSavedCustomChatFolders().find(function(item) {
+      return item && String(item.id) === folderId;
+    });
+    if (!folder) return false;
+    const ids = Array.isArray(folder.chat_ids)
+      ? folder.chat_ids
+      : (Array.isArray(folder.conversation_ids) ? folder.conversation_ids : null);
+    if (ids && ids.length) {
+      return ids.some(function(id) { return String(id) === String(conv.id); });
+    }
+    if (Array.isArray(folder.include_types) && folder.include_types.length) {
+      const kind = conv.type === 'group' ? 'group' : 'private';
+      return folder.include_types.includes(kind) || folder.include_types.includes(conv.type);
+    }
+    if (folder.unread_only) return Number(conv.unread) > 0;
+    return false;
+  }
   return true;
 }
 
@@ -180,7 +199,10 @@ function renderDraftPreview(text) {
   const draftText = markdownPayload === null
     ? escapeHtml(formatDraftPreview(text))
     : renderInlineMarkdown(formatDraftPreview(markdownPayload));
-  return `<span class="telegram-chat-draft-label">草稿:</span> ${draftText}`;
+  const draftLabel = escapeHtml((typeof window !== 'undefined' && typeof window.t === 'function')
+    ? window.t('draft_prefix', _t4('Draft:', '草稿:', '草稿:', '下書き:'))
+    : _t4('Draft:', '草稿:', '草稿:', '下書き:'));
+  return `<span class="telegram-chat-draft-label">${draftLabel}</span> ${draftText}`;
 }
 
 function renderConversationListPreview(conv) {
@@ -370,15 +392,6 @@ function appendChatItemToSidebar(conv) {
   if (typeof ConversationActions !== 'undefined' && ConversationActions.updateStatusIcons) {
     ConversationActions.updateStatusIcons(conv);
   }
-}
-
-function formatSidebarPreviewText(conv, text, senderId) {
-  const previewText = text || '';
-  const numericSenderId = senderId == null ? null : Number(senderId);
-  if (!previewText || !numericSenderId || numericSenderId === Number(myUserId)) {
-    return previewText;
-  }
-  return `${numericSenderId}：${previewText}`;
 }
 
 function renderSidebarPreviewMarkdown(text) {

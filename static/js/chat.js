@@ -2134,11 +2134,15 @@ async function updateDetailsPanelRich(conv) {
     "right-panel-username",
     username ? `@${username.replace(/^@/, "")}` : (kind === "group" ? `group-${conv.id}` : `user-${conv.peer_id || conv.id}`)
   );
-  setDetailsText("right-panel-username-label", kind === "group" ? "群组标识" : "用户名");
+  setDetailsText("right-panel-username-label", kind === "group" ? window.t("right_group_id", "Group ID") : window.t("right_username", "Username"));
   setDetailsText("right-panel-bio", getConversationBio(conv, kind));
   setDetailsText(
     "right-panel-bio-label",
-    kind === "group" ? "群组简介" : (kind === "bot" ? "机器人简介" : (kind === "agent" ? "Agent 简介" : "个人简介"))
+    kind === "group"
+      ? window.t("right_group_bio", "Group Info")
+      : (kind === "bot"
+        ? window.t("right_bot_bio", "Bot Bio")
+        : (kind === "agent" ? window.t("right_agent_bio", "Agent Bio") : window.t("right_bio", "Bio")))
   );
 
   setDetailsHidden("right-panel-email-row", !conv.peer_email);
@@ -2217,7 +2221,7 @@ async function updateDetailsPanelRich(conv) {
 
   if (kind === "group") {
     if (groupSection) groupSection.classList.remove("hidden");
-    setDetailsText("right-panel-members-count", `成员 (${conv.member_count || 0})`);
+    setDetailsText("right-panel-members-count", window.t("right_members_count", { count: conv.member_count || 0 }, `Members (${conv.member_count || 0})`));
     try {
       await fetchGroupMemberIds(conv.id);
       if (requestId !== detailsPanelRequestId) return;
@@ -4384,13 +4388,31 @@ async function copyKeyFingerprint() {
   const fpEl = document.getElementById('key-fingerprint-display');
   const raw = fpEl?.textContent?.trim();
   if (!raw || raw === '—') return;
+  const text = raw.replace(/\s+/g, ' ');
+  let copied = false;
   try {
     if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(raw.replace(/\s+/g, ' '));
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    } else if (typeof document.execCommand === 'function') {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      copied = !!document.execCommand('copy');
+      ta.remove();
     }
-    window.showToast?.(window.t?.('privacy_fp_copied') || 'Safety fingerprint copied');
   } catch {
-    _showKeyMsg(window.t?.('privacy_fp_copied') || 'Safety fingerprint copied');
+    copied = false;
+  }
+  if (copied) {
+    window.showToast?.(window.t?.('privacy_fp_copied') || 'Safety fingerprint copied');
+  } else {
+    const errMsg = _t4('Copy failed — please select and copy manually', '复制失败，请手动选择复制', '複製失敗，請手動選取複製', 'コピーに失敗しました。手動でコピーしてください');
+    window.showToast?.(errMsg);
   }
 }
 
@@ -4435,8 +4457,13 @@ async function refreshKeyUI() {
     if (uploadBtn) uploadBtn.disabled = false;
     const syncPill = document.getElementById('key-sync-state-display');
     if (syncPill && (!syncPill.textContent || syncPill.textContent === '—')) {
-      syncPill.textContent = window.t('privacy_sync_ok') || 'Synced';
-      syncPill.dataset.state = 'ok';
+      if (session?.unlocked) {
+        syncPill.textContent = window.t('privacy_sync_ok') || 'Synced';
+        syncPill.dataset.state = 'ok';
+      } else {
+        syncPill.textContent = _t4('Local only', '仅本机保存', '僅本機儲存', 'ローカルのみ');
+        syncPill.dataset.state = 'warn';
+      }
     }
     window.iChatKeyVault?.renderSyncStatus?.(null, statusText);
   } else {
@@ -4866,6 +4893,11 @@ window.toggleTheme = function() {
 
   htmlEl.setAttribute("data-theme", nextTheme);
   localStorage.setItem("ichat-theme", nextTheme);
+  try {
+    const generalSaved = JSON.parse(localStorage.getItem("ichat_general") || "{}");
+    generalSaved.theme = nextTheme;
+    localStorage.setItem("ichat_general", JSON.stringify(generalSaved));
+  } catch (_) {}
 
   if (nextTheme === "dark") {
     document.body.classList.add("dark");
@@ -5026,30 +5058,6 @@ function getStatusTranslation(status) {
 function getRoleTranslation(role) {
   if (!role) return "";
   const roleStr = String(role).toLowerCase();
-  if (currentLanguage === 'zh') {
-    if (roleStr === 'creator') return '所有者';
-    if (roleStr === 'admin') return '管理员';
-    if (roleStr === 'member') return '普通成员';
-    return role;
-  }
-  if (currentLanguage === 'zh-TW') {
-    if (roleStr === 'creator') return '擁有者';
-    if (roleStr === 'admin') return '管理員';
-    if (roleStr === 'member') return '一般成員';
-    return role;
-  }
-  if (currentLanguage === 'ja') {
-    if (roleStr === 'creator') return '作成者';
-    if (roleStr === 'admin') return '管理者';
-    if (roleStr === 'member') return 'メンバー';
-    return role;
-  }
-  return role;
-}
-
-getRoleTranslation = function(role) {
-  if (!role) return "";
-  const roleStr = String(role).toLowerCase();
   if (currentLanguage === "zh") {
     if (roleStr === "creator" || roleStr === "owner") return "群主";
     if (roleStr === "admin") return "管理员";
@@ -5072,7 +5080,7 @@ getRoleTranslation = function(role) {
   if (roleStr === "admin") return "Admin";
   if (roleStr === "member") return "Member";
   return role;
-};
+}
 
 function getSystemMessageTranslation(text) {
   if (!text) return "";

@@ -11,9 +11,9 @@
       reduce_motion: false
     };
     const WALLPAPER_COLORS = {
-      default: '#deecf9',
-      blue: '#d7ebff',
-      green: '#d4e6c9',
+      default: '#9ab886',
+      blue: '#a9d6ef',
+      green: '#9ab886',
       pink: '#fce7f3',
       purple: '#ebdcf9',
       orange: '#ffedd5',
@@ -199,6 +199,7 @@
           if (window.refreshAllTimeFormats) window.refreshAllTimeFormats();
           if (window.renderChatList) window.renderChatList();
           if (window.renderMessages) window.renderMessages();
+          if (typeof window.renderAiMessages === 'function') window.renderAiMessages();
           if (window.activeChatId && window.conversationsById && window.conversationsById[window.activeChatId] && window.updateHeaderPresence) {
             window.updateHeaderPresence(window.conversationsById[window.activeChatId]);
           }

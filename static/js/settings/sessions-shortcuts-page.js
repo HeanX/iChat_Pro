@@ -1,13 +1,21 @@
 // Extracted from templates/pages/sessions_shortcuts.html (M5 template modularization)
-  var SESSION_DEFAULTS = {
-    language: (window.currentLanguage || localStorage.getItem('ichat_lang') || 'en'),
-    show_translate: true
-  };
+  function getSessionLang() {
+    if (window.iChatI18n && typeof window.iChatI18n.getLocale === 'function') {
+      return window.iChatI18n.getLocale();
+    }
+    return window.currentLanguage || localStorage.getItem('ichat_lang') || 'en';
+  }
+
+  function sessionCsrfToken() {
+    if (typeof getCookie === 'function') return getCookie('csrftoken') || '';
+    var match = document.cookie.match(/(?:^|; )csrftoken=([^;]+)/);
+    return match ? decodeURIComponent(match[1]) : '';
+  }
 
   function loadSessionSettings() {
     var saved = {};
     try { saved = JSON.parse(localStorage.getItem('ichat_sessions') || '{}'); } catch(e) {}
-    return Object.assign({}, SESSION_DEFAULTS, saved);
+    return Object.assign({ language: getSessionLang(), show_translate: true }, saved);
   }
 
   function saveSessionSetting(key, value) {
@@ -26,7 +34,7 @@
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-CSRFToken': getCookie('csrftoken')
+        'X-CSRFToken': sessionCsrfToken()
       },
       body: JSON.stringify({ session_id: String(sessionId) })
     })

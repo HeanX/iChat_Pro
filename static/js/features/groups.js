@@ -549,18 +549,6 @@ function canOwnerManageGroup() {
   return !!me && me.role === "owner";
 }
 
-function getRoleTranslation(role) {
-  const normalized = String(role || "member").toLowerCase();
-  if (currentLanguage === "zh") {
-    if (normalized === "owner") return "群主";
-    if (normalized === "admin") return "管理员";
-    return "成员";
-  }
-  if (normalized === "owner") return "Owner";
-  if (normalized === "admin") return "Admin";
-  return "Member";
-}
-
 function groupManageMemberAvatarHtml(member, sizeClass) {
   const classes = sizeClass || "chat-details-member-avatar";
   const color = member && /^#[0-9a-fA-F]{6}$/.test(member.avatar_color || "") ? member.avatar_color : "#5c6bc0";

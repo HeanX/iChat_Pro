@@ -15,8 +15,45 @@ const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
 const LOCALES_DIR = path.join(ROOT, 'static', 'locales');
+const TEMPLATES_DIR = path.join(ROOT, 'templates');
 const OUTPUT_FILE = path.join(ROOT, 'static', 'js', 'translations_data.js');
 const LOCALES = ['en', 'zh', 'zh-TW', 'ja'];
+
+function listHtmlFiles(dir) {
+  const results = [];
+  if (!fs.existsSync(dir)) return results;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...listHtmlFiles(full));
+    } else if (entry.isFile() && entry.name.endsWith('.html')) {
+      results.push(full);
+    }
+  }
+  return results;
+}
+
+function validateTemplateKeys(baseKeysSet) {
+  const errors = [];
+  const missingByKey = new Map();
+  const re = /data-i18n(?:-[a-z-]+)?="([a-zA-Z0-9_]+)"/g;
+  for (const file of listHtmlFiles(TEMPLATES_DIR)) {
+    const content = fs.readFileSync(file, 'utf8');
+    let match;
+    while ((match = re.exec(content)) !== null) {
+      const key = match[1];
+      if (!baseKeysSet.has(key)) {
+        const rel = path.relative(ROOT, file).replace(/\\/g, '/');
+        if (!missingByKey.has(key)) missingByKey.set(key, new Set());
+        missingByKey.get(key).add(rel);
+      }
+    }
+  }
+  for (const [key, files] of [...missingByKey.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    errors.push(`[templates] Missing i18n key "${key}" referenced in: ${[...files].sort().join(', ')}`);
+  }
+  return errors;
+}
 
 function extractPlaceholders(str) {
   const named = [...String(str).matchAll(/\{(\w+)\}/g)].map((m) => `{${m[1]}}`).sort();
@@ -145,7 +182,10 @@ function main() {
     catalogs[locale] = loadLocaleJson(locale);
   }
 
-  const errors = validateCatalogs(catalogs);
+  const errors = [
+    ...validateCatalogs(catalogs),
+    ...validateTemplateKeys(new Set(Object.keys(catalogs.en))),
+  ];
   if (errors.length) {
     console.error(`i18n validation failed with ${errors.length} error(s):`);
     for (const err of errors.slice(0, 40)) {

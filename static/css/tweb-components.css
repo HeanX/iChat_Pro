@@ -759,12 +759,73 @@
   color: #8774e1 !important;
 }
 
+/* Official tweb Range Sliders (crisp light-gray track in Light Mode, subtle track in Dark) */
 input[type="range"] {
   accent-color: #3390ec;
+  color-scheme: light;
+}
+
+html:not([data-theme="dark"]) #sidebar-container input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px !important;
+  border-radius: 999px !important;
+  background: #dfe1e5 !important;
+  outline: none !important;
+}
+
+html:not([data-theme="dark"]) #sidebar-container input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #3390ec;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.24);
+  cursor: pointer;
+}
+
+html:not([data-theme="dark"]) #sidebar-container input[type="range"]::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: #dfe1e5;
+}
+
+html:not([data-theme="dark"]) #sidebar-container input[type="range"]::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #3390ec;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.24);
+  cursor: pointer;
 }
 
 [data-theme="dark"] input[type="range"] {
   accent-color: #8774e1;
+  color-scheme: dark;
+}
+
+[data-theme="dark"] #sidebar-container input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px !important;
+  border-radius: 999px !important;
+  background: rgba(255, 255, 255, 0.16) !important;
+  outline: none !important;
+}
+
+[data-theme="dark"] #sidebar-container input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #8774e1;
+  border: 2px solid #212121;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
 }
 
 /* Crisp tweb .row hover rhythm inside settings cards */
@@ -1440,17 +1501,22 @@ input[type="range"] {
 /* Official tweb Theme & Wallpaper Preview Tiles in General Settings (_themes.scss) */
 #sidebar-container .telegram-general .wallpaper-strip {
   display: flex !important;
-  gap: 10px !important;
-  padding: 6px 4px 10px !important;
+  gap: 8px !important;
+  padding: 6px 2px 10px !important;
   overflow-x: auto !important;
+  scrollbar-width: none !important;
+}
+
+#sidebar-container .telegram-general .wallpaper-strip::-webkit-scrollbar {
+  display: none !important;
 }
 
 #sidebar-container .telegram-general .wallpaper-item {
-  width: 72px !important;
-  min-width: 72px !important;
-  height: 96px !important;
+  width: 68px !important;
+  min-width: 68px !important;
+  height: 90px !important;
   border-radius: 14px !important;
-  padding: 8px 6px !important;
+  padding: 7px 6px !important;
   border: 2px solid transparent !important;
   position: relative !important;
   display: flex !important;
@@ -2100,8 +2166,9 @@ html[data-theme="dark"] .date-divider-pill {
   #sidebar-container .contacts-sidebar-shell,
   #sidebar-container .settings-template-body {
     background: #f4f4f5 !important;
-    padding: 0 0 20px !important;
+    padding: 0 12px 20px !important;
     gap: 0 !important;
+    box-sizing: border-box !important;
   }
 
   [data-theme="dark"] #sidebar-container .telegram-general,
@@ -2125,7 +2192,7 @@ html[data-theme="dark"] .date-divider-pill {
     background: transparent !important;
     box-shadow: none !important;
     border: 0 !important;
-    padding: 8px 16px 18px !important;
+    padding: 8px 4px 18px !important;
     margin: 0 !important;
   }
 
@@ -2157,7 +2224,7 @@ html[data-theme="dark"] .date-divider-pill {
     color: #aaaaaa !important;
   }
 
-  /* 20px-rounded pure white (#212121 dark) floating inset section cards */
+  /* 20px-rounded pure white (#212121 dark) floating inset section cards — zero horizontal overflow */
   #sidebar-container .settings-template-card,
   #sidebar-container .general-card,
   #sidebar-container .notification-card,
@@ -2175,9 +2242,12 @@ html[data-theme="dark"] .date-divider-pill {
   #right-panel .chat-details-card,
   #right-panel .chat-details-actions,
   #right-panel .chat-details-tabs {
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
     background: #ffffff !important;
     border-radius: 20px !important;
-    margin: 0 12px 12px !important;
+    margin: 0 0 12px !important;
     padding: 6px !important;
     border: 0 !important;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) !important;
@@ -2349,9 +2419,65 @@ html[data-theme="dark"] .date-divider-pill {
   }
 
   #right-panel-main-view {
-    padding: 0 0 20px !important;
+    padding: 0 12px 20px !important;
     gap: 0 !important;
     background: #f4f4f5 !important;
+    box-sizing: border-box !important;
+  }
+
+  #sidebar-view-search .sidebar-search-results {
+    padding: 12px !important;
+    box-sizing: border-box !important;
+  }
+
+  /* Crisp white/#212121 search pill contrast inside #f4f4f5/#181818 sub-sidebar headers */
+  #sidebar-view-contacts input[type="text"],
+  #sidebar-view-groups input[type="text"],
+  #sidebar-view-group-add-members input[type="text"] {
+    background: #ffffff !important;
+    border: 1px solid rgba(0, 0, 0, 0.08) !important;
+    color: #000000 !important;
+  }
+
+  #sidebar-view-contacts input[type="text"]:focus,
+  #sidebar-view-groups input[type="text"]:focus,
+  #sidebar-view-group-add-members input[type="text"]:focus {
+    border-color: #3390ec !important;
+    box-shadow: 0 0 0 1px #3390ec !important;
+    outline: none !important;
+  }
+
+  [data-theme="dark"] #sidebar-view-contacts input[type="text"],
+  [data-theme="dark"] #sidebar-view-groups input[type="text"],
+  [data-theme="dark"] #sidebar-view-group-add-members input[type="text"] {
+    background: #212121 !important;
+    border: 1px solid rgba(255, 255, 255, 0.10) !important;
+    color: #ffffff !important;
+  }
+
+  [data-theme="dark"] #sidebar-view-contacts input[type="text"]:focus,
+  [data-theme="dark"] #sidebar-view-groups input[type="text"]:focus,
+  [data-theme="dark"] #sidebar-view-group-add-members input[type="text"]:focus {
+    border-color: #8774e1 !important;
+    box-shadow: 0 0 0 1px #8774e1 !important;
+  }
+
+  #sidebar-view-privacy-keys > .flex-1,
+  #sidebar-view-privacy-status > .flex-1,
+  #sidebar-view-groups > .flex-1,
+  #sidebar-view-accounts-switcher > .flex-1,
+  #sidebar-view-settings-birthday > .flex-1 {
+    padding: 12px 12px 20px !important;
+    background: #f4f4f5 !important;
+    box-sizing: border-box !important;
+  }
+
+  [data-theme="dark"] #sidebar-view-privacy-keys > .flex-1,
+  [data-theme="dark"] #sidebar-view-privacy-status > .flex-1,
+  [data-theme="dark"] #sidebar-view-groups > .flex-1,
+  [data-theme="dark"] #sidebar-view-accounts-switcher > .flex-1,
+  [data-theme="dark"] #sidebar-view-settings-birthday > .flex-1 {
+    background: #181818 !important;
   }
 
   [data-theme="dark"] #right-panel-main-view {

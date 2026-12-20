@@ -698,6 +698,9 @@
 .notification-settings-view,
 .sessions-settings-view,
 .general-settings-view,
+.telegram-general,
+.telegram-folders,
+.stickers-settings-view,
 .language-settings-view,
 .settings-template-body {
   padding: 10px 12px 24px !important;
@@ -710,6 +713,9 @@
 [data-theme="dark"] .notification-settings-view,
 [data-theme="dark"] .sessions-settings-view,
 [data-theme="dark"] .general-settings-view,
+[data-theme="dark"] .telegram-general,
+[data-theme="dark"] .telegram-folders,
+[data-theme="dark"] .stickers-settings-view,
 [data-theme="dark"] .language-settings-view,
 [data-theme="dark"] .settings-template-body {
   background: #141c24 !important;
@@ -746,6 +752,8 @@
 .notification-card.compact,
 .sessions-card,
 .general-card,
+.folders-card,
+.stickers-card,
 .language-card,
 .settings-template-card {
   width: 100% !important;
@@ -762,10 +770,120 @@
 [data-theme="dark"] .notification-card,
 [data-theme="dark"] .sessions-card,
 [data-theme="dark"] .general-card,
+[data-theme="dark"] .folders-card,
+[data-theme="dark"] .stickers-card,
 [data-theme="dark"] .language-card,
 [data-theme="dark"] .settings-template-card {
   background: #1c2530 !important;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(255, 255, 255, 0.06) !important;
+}
+
+/* Restore crisp internal card padding for E2EE Crypto Keys & Security Status cards */
+.telegram-privacy.crypto-page .privacy-card.crypto-card {
+  padding: 14px 16px !important;
+}
+
+.telegram-privacy.crypto-page .crypto-tools {
+  border-radius: 14px !important;
+  background: var(--color-sidebar-bg, #ffffff) !important;
+  border: 0 !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 0 0 1px rgba(15, 23, 42, 0.04) !important;
+}
+
+[data-theme="dark"] .telegram-privacy.crypto-page .crypto-tools {
+  background: #1c2530 !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(255, 255, 255, 0.06) !important;
+}
+
+.telegram-privacy.crypto-page .crypto-tools summary {
+  padding: 0 16px !important;
+  min-height: 48px !important;
+  font-size: 14px !important;
+}
+
+.telegram-privacy.crypto-page .crypto-tools-body {
+  padding: 0 0 4px !important;
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+[data-theme="dark"] .telegram-privacy.crypto-page .crypto-tools-body {
+  border-top-color: rgba(255, 255, 255, 0.07);
+}
+
+.telegram-privacy.crypto-page .crypto-tools-list {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.telegram-privacy.crypto-page .crypto-action {
+  padding: 10px 16px !important;
+  min-height: 46px !important;
+  font-size: 14px !important;
+}
+
+.telegram-privacy.crypto-page .crypto-primary {
+  border-radius: 14px !important;
+  background: #3390ec !important;
+  height: 46px !important;
+}
+
+.telegram-privacy.crypto-page .crypto-refresh {
+  border-radius: 14px !important;
+  height: 44px !important;
+}
+
+/* Restore crisp horizontal rhythm inside General Settings & Chat Folders cards */
+.telegram-general .general-row,
+.telegram-general .general-option,
+.telegram-folders .folder-item,
+.telegram-folders .folder-option,
+.telegram-folders .folders-empty {
+  padding-left: 16px !important;
+  padding-right: 16px !important;
+  font-size: 14.5px !important;
+}
+
+.telegram-general .general-row,
+.telegram-general .general-option {
+  min-height: 48px !important;
+}
+
+.telegram-general .general-value {
+  font-size: 14px !important;
+}
+
+.telegram-general .general-range {
+  width: calc(100% - 32px) !important;
+  margin: 6px 16px 14px !important;
+  display: block !important;
+}
+
+.telegram-general .wallpaper-strip {
+  padding: 6px 14px 10px !important;
+  margin: 4px 0 8px !important;
+  gap: 8px !important;
+}
+
+.telegram-general .wallpaper-item {
+  width: 68px !important;
+  padding: 8px 6px !important;
+  border-radius: 16px !important;
+}
+
+.telegram-folders .folders-empty {
+  padding-top: 10px !important;
+  padding-bottom: 14px !important;
+  font-size: 13.5px !important;
+  color: #707579 !important;
+}
+
+.telegram-folders .folders-create {
+  height: 42px !important;
+  padding: 0 20px !important;
+  font-size: 14.5px !important;
+  font-weight: 600 !important;
 }
 
 /* Crisp Telegram section titles inside settings cards */
@@ -774,6 +892,9 @@
 .notification-card h3,
 .sessions-card h3,
 .general-card h3,
+.telegram-general .general-section-title,
+.telegram-folders .folders-section-title,
+.stickers-section-header,
 .language-card h3 {
   margin: 0 !important;
   padding: 12px 16px 6px !important;
@@ -895,7 +1016,8 @@
 .telegram-data-storage .storage-note,
 .telegram-privacy .privacy-note,
 .notification-hint,
-.sessions-hint {
+.sessions-hint,
+.stickers-hint {
   margin: 4px 16px 14px !important;
   padding: 0 !important;
   font-size: 12.5px !important;
@@ -935,16 +1057,21 @@
   color: #707579 !important;
 }
 
-/* Consistent crisp Telegram switch proportions across Data & Storage + Privacy + Notifications */
+/* Consistent crisp 40x22 Telegram switch proportions across ALL settings & right panels */
 .telegram-data-storage .storage-check,
 .telegram-privacy .privacy-switch,
-.telegram-switch {
+.telegram-switch,
+.stickers-switch,
+.lang-switch {
   width: 40px !important;
   height: 22px !important;
 }
 
 .telegram-data-storage .storage-check::before,
-.telegram-privacy .privacy-switch::after {
+.telegram-privacy .privacy-switch::after,
+.telegram-switch::before,
+.stickers-switch::before,
+.lang-switch::before {
   width: 18px !important;
   height: 18px !important;
   top: 2px !important;
@@ -952,6 +1079,39 @@
 }
 
 .telegram-data-storage .storage-check[aria-checked="true"]::before,
-.telegram-privacy .privacy-switch.is-on::after {
+.telegram-privacy .privacy-switch.is-on::after,
+.notification-row input:checked + .telegram-switch::before,
+.stickers-row input:checked + .stickers-switch::before,
+.lang-toggle-row input:checked + .lang-switch::before {
   transform: translateX(18px) !important;
+}
+
+/* Unify Stickers & Language row typography with all other settings pages */
+.stickers-row-label,
+.lang-toggle-label {
+  font-size: 14.5px !important;
+  line-height: 1.35 !important;
+}
+
+.stickers-row-value,
+.lang-value-right {
+  font-size: 13.5px !important;
+}
+
+/* Prevent awkward mid-word wrapping inside Right Details Panel Encryption Details */
+.chat-details-mini-row {
+  align-items: center !important;
+  gap: 8px !important;
+  font-size: 13px !important;
+}
+
+.chat-details-mini-row > span:first-child {
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+}
+
+.chat-details-mini-row strong {
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  white-space: nowrap !important;
 }

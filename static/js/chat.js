@@ -1850,21 +1850,25 @@ async function selectChat(chatId) {
 
   // Populate header
   var headerAvatar = document.getElementById("chat-header-avatar");
-  bindConversationAvatar(headerAvatar, conv);
-  if (conv.type === "group" && conv.avatar_url) {
-    headerAvatar.innerHTML = `<img src="${escapeHtml(conv.avatar_url)}" class="w-full h-full object-cover rounded-full">`;
-    headerAvatar.style.backgroundColor = 'transparent';
-  } else {
-    headerAvatar.textContent = conv.initials || '??';
-    headerAvatar.style.backgroundColor = conv.avatar_color || '#5c6bc0';
+  if (headerAvatar) {
+    bindConversationAvatar(headerAvatar, conv);
+    if (conv.type === "group" && conv.avatar_url) {
+      headerAvatar.innerHTML = `<img src="${escapeHtml(conv.avatar_url)}" class="w-full h-full object-cover rounded-full">`;
+      headerAvatar.style.backgroundColor = 'transparent';
+    } else {
+      headerAvatar.textContent = conv.initials || '??';
+      headerAvatar.style.backgroundColor = conv.avatar_color || '#5c6bc0';
+    }
+    headerAvatar.className = `chat-header-avatar w-10 h-10 rounded-full text-white flex items-center justify-center font-bold text-sm shadow-sm overflow-hidden`;
   }
-  headerAvatar.className = `chat-header-avatar w-10 h-10 rounded-full text-white flex items-center justify-center font-bold text-sm shadow-sm overflow-hidden`;
   const headerNameEl = document.getElementById("chat-header-name");
-  headerNameEl.innerHTML = `<span>${escapeHtml(conv.name || 'Unknown')}</span>`;
-  if (conv.peer_user_type === 'agent') {
-    headerNameEl.innerHTML += `<span class="user-role-badge badge-agent">${_t4('Agent', '智能代理', '智能代理', 'エージェント')}</span>`;
-  } else if (conv.peer_user_type === 'bot') {
-    headerNameEl.innerHTML += `<span class="user-role-badge badge-bot">${_t4('Bot', '机器人', '機器人', 'ボット')}</span>`;
+  if (headerNameEl) {
+    headerNameEl.innerHTML = `<span>${escapeHtml(conv.name || 'Unknown')}</span>`;
+    if (conv.peer_user_type === 'agent') {
+      headerNameEl.innerHTML += `<span class="user-role-badge badge-agent">${_t4('Agent', '智能代理', '智能代理', 'エージェント')}</span>`;
+    } else if (conv.peer_user_type === 'bot') {
+      headerNameEl.innerHTML += `<span class="user-role-badge badge-bot">${_t4('Bot', '机器人', '機器人', 'ボット')}</span>`;
+    }
   }
 
   // Update delete/leave & group/contact menu visibility
@@ -1900,10 +1904,13 @@ async function selectChat(chatId) {
   const statusText = conv.type === 'group'
     ? _t4(`${conv.member_count || 0} members`, `${conv.member_count || 0} 位成员`, `${conv.member_count || 0} 位成員`, `${conv.member_count || 0} メンバー`)
     : _t4('Contact', '联系人', '聯絡人', '連絡先');
-  if (conv.is_secure) {
-    document.getElementById("chat-header-status").innerHTML = escapeHtml(statusText) + renderHeaderE2eeSuffix(conv);
-  } else {
-    document.getElementById("chat-header-status").textContent = statusText;
+  const headerStatusEl = document.getElementById("chat-header-status");
+  if (headerStatusEl) {
+    if (conv.is_secure) {
+      headerStatusEl.innerHTML = escapeHtml(statusText) + renderHeaderE2eeSuffix(conv);
+    } else {
+      headerStatusEl.textContent = statusText;
+    }
   }
 
   // E2EE UI
@@ -1912,7 +1919,8 @@ async function selectChat(chatId) {
   if (!keyPreview) window.refreshE2EECompatibilityNotice?.(conv).catch(() => {});
 
   // Show chat, hide empty state
-  document.getElementById("active-chat-window").classList.remove("hidden");
+  const activeChatWin = document.getElementById("active-chat-window");
+  if (activeChatWin) activeChatWin.classList.remove("hidden");
   const emptyState = document.getElementById("empty-state-window");
   if (emptyState) emptyState.classList.add("hidden");
   const aiWindow = document.getElementById("ai-assistant-window");
@@ -3989,9 +3997,10 @@ function setupEventListeners() {
         overlay.classList.add("hidden");
         content.classList.add("-translate-x-full");
       }
-      // Close hamburger menu dropdown if open
+      // Close hamburger menu dropdown & More submenu if open
       const dropdown = document.getElementById("main-menu-dropdown");
       if (dropdown) dropdown.classList.add("hidden");
+      if (typeof closeMainMenuMoreSubmenu === 'function') closeMainMenuMoreSubmenu();
       
       startGroupCreationFromGroups();
     });

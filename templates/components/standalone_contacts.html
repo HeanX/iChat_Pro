@@ -137,7 +137,7 @@
               </div>
               <div class="contacts-row-copy">
                 <p class="contacts-row-name">{{ other.username }}</p>
-                <p class="contacts-row-sub"><span data-i18n="contact_since">Contact since</span> {{ entry.created_at|date:"M d, Y" }}</p>
+                <p class="contacts-row-sub"><span data-i18n="contact_since">Contact since</span> {{ entry.created_at|date:"Y-m-d" }}</p>
               </div>
             </div>
             {% endwith %}{% else %}{% with other=entry.user %}
@@ -147,7 +147,7 @@
               </div>
               <div class="contacts-row-copy">
                 <p class="contacts-row-name">{{ other.username }}</p>
-                <p class="contacts-row-sub"><span data-i18n="contact_since">Contact since</span> {{ entry.created_at|date:"M d, Y" }}</p>
+                <p class="contacts-row-sub"><span data-i18n="contact_since">Contact since</span> {{ entry.created_at|date:"Y-m-d" }}</p>
               </div>
             </div>
             {% endwith %}{% endif %}

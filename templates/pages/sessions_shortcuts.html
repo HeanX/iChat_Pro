@@ -3,7 +3,7 @@
 <div class="sessions-settings-view" id="sessions-shortcuts-root">
   
   <section class="sessions-card">
-    <h3 data-i18n="active_sessions">Active Sessions</h3>
+    <h3><span data-i18n="active_sessions">活跃会话</span> ({{ settings_active_sessions|length }})</h3>
     <div class="session-list">
       {% for session in settings_active_sessions %}
       <div class="session-item sessions-row">
@@ -21,17 +21,13 @@
             <div style="font-size: 13px; color: #707579; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">过期时间 {{ session.expires_at|date:"Y-m-d H:i" }}</div>
           </div>
         </div>
+        {% if not session.is_current %}
         <div>
-          {% if session.is_current %}
-          <button type="button" data-ichat-onclick="showToast(currentLanguage === 'zh' ? '无法终止当前会话' : 'Cannot terminate current session')" class="session-btn-terminate" data-i18n="terminate">
-            Terminate
-          </button>
-          {% else %}
           <button type="button" data-session-id="{{ session.session_index }}" data-ichat-onclick="terminateSession(this.dataset.sessionId)" class="session-btn-terminate" data-i18n="terminate">
             Terminate
           </button>
-          {% endif %}
         </div>
+        {% endif %}
       </div>
       {% empty %}
       <div class="sessions-row" style="color: #707579; font-size: 14px; justify-content: center; width: 100%;">

@@ -1292,9 +1292,9 @@ function updateHeaderPresence(conv) {
       var dateStr = lastSeen.toLocaleDateString([], { month: 'short', day: 'numeric' });
       text = _t4('Last seen ', '最后上线 ', '最後上線 ', '最終オンライン ') + dateStr;
     }
-    statusEl.textContent = text;
+    statusEl.innerHTML = escapeHtml(text) + renderHeaderE2eeSuffix(conv);
   } else {
-    statusEl.textContent = _t4('Contact', '联系人', '聯絡人', '連絡先');
+    statusEl.innerHTML = escapeHtml(_t4('Contact', '联系人', '聯絡人', '連絡先')) + renderHeaderE2eeSuffix(conv);
   }
 }
 

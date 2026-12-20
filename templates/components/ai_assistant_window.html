@@ -30,12 +30,12 @@
       <!-- Right Side Actions -->
       <div class="chat-header-actions">
         <!-- AI Search Button -->
-        <button data-ichat-onclick="openAiSearch()" class="chat-header-icon-btn" title="搜索 AI 消息">
+        <button data-ichat-onclick="openAiSearch()" class="chat-header-icon-btn" title="搜索 AI 消息" data-i18n-title="ai_search_btn">
           <i data-lucide="search" class="w-5 h-5"></i>
         </button>
 
         <!-- AI Info Button -->
-        <button data-ichat-onclick="toggleAiRightPanel()" class="chat-header-icon-btn" title="模型信息">
+        <button data-ichat-onclick="toggleAiRightPanel()" class="chat-header-icon-btn" title="模型信息" data-i18n-title="ai_model_info">
           <i data-lucide="info" class="w-5 h-5"></i>
         </button>
 
@@ -53,12 +53,12 @@
             </button>
             <button data-ichat-onclick="renameAiAssistantSession(activeAiAssistantId); toggleAiMoreMenu(event);" class="menu-item-custom">
               <i data-lucide="edit-3"></i>
-              <span>重命名</span>
+              <span data-i18n="ai_rename">重命名</span>
             </button>
             <!-- Clear History -->
             <button data-ichat-onclick="clearAiChat(); toggleAiMoreMenu(event);" class="menu-item-custom danger">
               <i data-lucide="trash-2"></i>
-              <span>清空聊天历史</span>
+              <span data-i18n="ai_clear_history">清空聊天历史</span>
             </button>
           </div>
         </div>
@@ -70,7 +70,7 @@
   <div id="ai-search-overlay" class="chat-search-overlay hidden">
     <div class="chat-search-bar">
       <i data-lucide="search"></i>
-      <input id="ai-search-input" type="text" placeholder="搜索AI消息" autocomplete="off">
+      <input id="ai-search-input" type="text" placeholder="搜索 AI 消息" data-i18n-placeholder="ai_search_placeholder" autocomplete="off">
       <button id="ai-search-prev" type="button" class="chat-search-nav hidden" title="上一个">
         <i data-lucide="chevron-up"></i>
       </button>
@@ -129,7 +129,7 @@
         <!-- AI Message Dispatcher Button -->
         <button data-ichat-onclick="sendAiMessage()" id="ai-send-btn"
           class="telegram-composer-send p-3 bg-brand-light dark:bg-brand-dark hover:opacity-95 text-white rounded-full shadow-md hover:scale-105 transition-all focus:outline-none flex items-center justify-center flex-shrink-0"
-          title="发送消息">
+          title="发送消息" data-i18n-title="send_message">
           <i data-lucide="send" class="w-5.5 h-5.5"></i>
         </button>
       </div>

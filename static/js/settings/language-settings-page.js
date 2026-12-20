@@ -1,84 +1,68 @@
-// Extracted from templates/pages/language_settings.html (M5 template modularization)
-(function() {
-  // ── Supported languages (all 4 fully supported) ────────────────
-  var LANG_LOCALE_MAP = {
-    'zh':    { appLang: 'zh', label: '简体中文' },
-    'zh-TW': { appLang: 'zh-TW', label: '繁體中文' },
-    'en':    { appLang: 'en', label: 'English' },
-    'ja':    { appLang: 'ja', label: '日本語' }
-  };
+// Language settings controller wired directly to window.iChatI18n reactive runtime
+(function () {
+  'use strict';
 
-  // ── Determine current selection from localStorage ────────────
+  function getI18n() {
+    return window.iChatI18n || null;
+  }
+
   function getCurrentLang() {
-    // Prefer ichat_lang (set by toggleLanguage) over ichat_sessions
-    var langFromToggle = localStorage.getItem('ichat_lang');
-    if (langFromToggle && LANG_LOCALE_MAP[langFromToggle]) return langFromToggle;
-    var saved = {};
-    try { saved = JSON.parse(localStorage.getItem('ichat_sessions') || '{}'); } catch(e) {}
-    return saved.uiLang || (typeof currentLanguage !== 'undefined' ? currentLanguage : 'en');
+    const i18n = getI18n();
+    if (i18n) return i18n.getLocale();
+    return localStorage.getItem('ichat_lang') || 'en';
   }
 
-  // ── Render radio buttons ─────────────────────────────────────
   function renderRadios(selected) {
-    document.querySelectorAll('#language-settings-root .lang-radio-circle').forEach(function(el) {
-      var lang = el.getAttribute('data-radio');
-      if (lang === selected) {
-        el.classList.add('is-selected');
-      } else {
-        el.classList.remove('is-selected');
-      }
+    document.querySelectorAll('#language-settings-root .lang-radio-circle').forEach(function (el) {
+      el.classList.toggle('is-selected', el.getAttribute('data-radio') === selected);
     });
+    const noTransVal = document.getElementById('lang-no-translate-val');
+    const i18n = getI18n();
+    if (noTransVal && i18n) {
+      noTransVal.textContent = i18n.getDisplayName(selected);
+    }
   }
 
-  // ── Handle radio row click ───────────────────────────────────
-  document.querySelectorAll('#language-settings-root .lang-radio-row').forEach(function(row) {
-    row.addEventListener('click', function() {
-      var lang = row.getAttribute('data-lang');
+  document.querySelectorAll('#language-settings-root .lang-radio-row').forEach(function (row) {
+    row.addEventListener('click', function () {
+      const lang = row.getAttribute('data-lang');
       if (!lang) return;
 
-      // Persist selection to both storage keys
-      localStorage.setItem('ichat_lang', lang);
-      var saved = {};
-      try { saved = JSON.parse(localStorage.getItem('ichat_sessions') || '{}'); } catch(e) {}
-      saved.uiLang = lang;
-      localStorage.setItem('ichat_sessions', JSON.stringify(saved));
+      const i18n = getI18n();
+      if (i18n) {
+        i18n.setLocale(lang);
+      } else if (typeof window.toggleLanguage === 'function') {
+        window.toggleLanguage(lang);
+      }
 
       renderRadios(lang);
 
-      // Apply language via toggleLanguage with specific target
-      var meta = LANG_LOCALE_MAP[lang];
-      if (meta && typeof toggleLanguage === 'function') {
-        toggleLanguage(meta.appLang);
+      if (window.showToast) {
+        const msg = i18n ? i18n.t('lang_switched_toast', 'Language updated') : 'Language updated';
+        window.showToast(msg);
       }
-
-      // Update lang display in settings home row
-      var displayEl = document.getElementById('lang-display-val');
-      if (displayEl && meta) displayEl.textContent = meta.label;
-
-      var toasts = {
-        'zh': '语言已切换为简体中文',
-        'zh-TW': '語言已切換為繁體中文',
-        'en': 'Language set to English',
-        'ja': '言語を日本語に設定しました'
-      };
-      if (window.showToast) window.showToast(toasts[lang] || 'Language updated');
     });
   });
 
-  // ── Translate toggle ─────────────────────────────────────────
-  var translateToggle = document.getElementById('lang-show-translate');
+  const translateToggle = document.getElementById('lang-show-translate');
   if (translateToggle) {
-    var s = {};
-    try { s = JSON.parse(localStorage.getItem('ichat_sessions') || '{}'); } catch(e) {}
-    translateToggle.checked = s.show_translate !== false;
-    translateToggle.addEventListener('change', function() {
-      var settings = {};
-      try { settings = JSON.parse(localStorage.getItem('ichat_sessions') || '{}'); } catch(e) {}
-      settings.show_translate = translateToggle.checked;
-      localStorage.setItem('ichat_sessions', JSON.stringify(settings));
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem('ichat_sessions') || '{}'); } catch (_) {}
+    translateToggle.checked = saved.show_translate !== false;
+    translateToggle.addEventListener('change', function () {
+      let current = {};
+      try { current = JSON.parse(localStorage.getItem('ichat_sessions') || '{}'); } catch (_) {}
+      current.show_translate = translateToggle.checked;
+      localStorage.setItem('ichat_sessions', JSON.stringify(current));
     });
   }
 
-  // ── Initial render ───────────────────────────────────────────
+  const i18n = getI18n();
+  if (i18n && typeof i18n.subscribe === 'function') {
+    i18n.subscribe(function (nextLocale) {
+      renderRadios(nextLocale);
+    });
+  }
+
   renderRadios(getCurrentLang());
 })();

@@ -61,9 +61,8 @@
       </button>
     </section>
 
-    <p class="profile-edit-help">
-      您可以在此输入任何有关您个人的信息，诸如：年龄、工作或居住城市。<br>
-      示例：23岁，来自旧金山的设计师。
+    <p class="profile-edit-help" data-i18n="profile_bio_help">
+      您可以在此输入任何有关您个人的信息，诸如：年龄、工作或居住城市。示例：23岁，来自旧金山的设计师。
     </p>
 
     <section class="profile-edit-card">
@@ -81,10 +80,10 @@
       {% if form.username.errors %}<p class="profile-edit-error">{{ form.username.errors.0 }}</p>{% endif %}
     </section>
 
-    <p class="profile-edit-help">
+    <p class="profile-edit-help" data-i18n="profile_username_help1">
       您可以在 iChat Pro 上设置一个用户名。设置后，别人可以通过此用户名找到您并与您联系，而不需要您的手机号。
     </p>
-    <p class="profile-edit-help">
+    <p class="profile-edit-help" data-i18n="profile_username_help2">
       您可以使用 a-z、A-Z、0-9 和下划线。最小长度为 5 个字符。
     </p>
 

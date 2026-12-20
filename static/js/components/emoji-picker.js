@@ -52,6 +52,9 @@
   let activeCategory = 'smileys';
 
   function getLang() {
+    if (global.iChatI18n && typeof global.iChatI18n.getLocale === 'function') {
+      return global.iChatI18n.getLocale();
+    }
     if (typeof currentLanguage !== 'undefined' && currentLanguage) return currentLanguage;
     return 'zh';
   }

@@ -4,10 +4,10 @@
 
   <!-- Section 1: Translation -->
   <section class="lang-card">
-    <h3 class="lang-section-header">翻译消息</h3>
+    <h3 class="lang-section-header" data-i18n="lang_translate_section">翻译消息</h3>
 
     <label class="lang-toggle-row">
-      <span class="lang-toggle-label">显示"翻译"按钮</span>
+      <span class="lang-toggle-label" data-i18n="lang_show_translate_btn">显示"翻译"按钮</span>
       <input type="checkbox" id="lang-show-translate" checked>
       <span class="lang-switch"></span>
     </label>
@@ -15,7 +15,7 @@
     <div class="lang-inner-divider"></div>
 
     <button type="button" class="lang-toggle-row lang-toggle-row--link" data-ichat-onclick="showToast('翻译排除语言设置即将推出')">
-      <span class="lang-toggle-label">无需翻译</span>
+      <span class="lang-toggle-label" data-i18n="lang_do_not_translate">无需翻译</span>
       <span class="lang-value-right" id="lang-no-translate-val">中文</span>
     </button>
   </section>
@@ -331,4 +331,4 @@
   }
 </style>
 
-<script src="{% static 'js/settings/language-settings-page.js' %}?v=20261220-m5"></script>
+<script src="{% static 'js/settings/language-settings-page.js' %}?v=20261220-i18n1"></script>

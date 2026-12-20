@@ -9,11 +9,14 @@ let activeChatId = null;
 let activeSpecialChatId = null;
 let activeAiAssistantId = 'ai-assistant';
 let currentAiMode = 'chat';
-let currentLanguage = localStorage.getItem('ichat_lang') || (function() {
-  try { return JSON.parse(localStorage.getItem('ichat_sessions') || '{}').uiLang; } catch(e) { return null; }
-})() || 'en';
-// 4-language inline helper: _t4(en, zh, zhTW, ja)
-function _t4(en, zh, zhTW, ja) { return {en, zh, 'zh-TW': zhTW, ja}[currentLanguage] || en; }
+let currentLanguage = (window.iChatI18n && window.iChatI18n.getLocale())
+  || localStorage.getItem('ichat_lang')
+  || (function() {
+    try { return JSON.parse(localStorage.getItem('ichat_sessions') || '{}').uiLang; } catch(e) { return null; }
+  })()
+  || 'en';
+// 4-language inline helper delegated to iChatI18n fallback chain: _t4(en, zh, zhTW, ja)
+function _t4(en, zh, zhTW, ja) { return (typeof window !== 'undefined' && window.iChatI18n && window.iChatI18n.pick) ? window.iChatI18n.pick({ en, zh, 'zh-TW': zhTW, ja }) : ({ en, zh, 'zh-TW': zhTW, ja }[currentLanguage] || en); }
 
 function vaultText(key, fallback, value) {
   const label = window.t?.('vault_' + key, fallback) || fallback;
@@ -2015,7 +2018,7 @@ async function updateDetailsPanel(conv) {
       resetKeyBtn.classList.remove("hidden");
       resetKeyBtn.title = currentLanguage === 'zh' ? "\u91cd\u7f6e\u672c\u673a\u52a0\u5bc6\u8eab\u4efd" : "Reset local encryption identity";
       const resetLabel = resetKeyBtn.querySelector("span");
-      if (resetLabel) resetLabel.textContent = currentLanguage === 'zh' ? "\u91cd\u7f6e\u672c\u673a\u5bc6\u94a5" : "Reset Local Key";
+      if (resetLabel) resetLabel.textContent = window.t?.('reset_key_btn', 'Reset Local Key') || 'Reset Local Key';
     }
     if (verificationStatus) {
       verificationStatus.className = "font-semibold text-amber-500 flex items-center space-x-1";
@@ -2162,7 +2165,7 @@ async function updateDetailsPanelRich(conv) {
     resetKeyBtn.classList.toggle("hidden", !conv.is_secure);
     resetKeyBtn.title = currentLanguage === 'zh' ? "\u91cd\u7f6e\u672c\u673a\u52a0\u5bc6\u8eab\u4efd" : "Reset local encryption identity";
     const resetLabel = resetKeyBtn.querySelector("span");
-    if (resetLabel) resetLabel.textContent = currentLanguage === 'zh' ? "\u91cd\u7f6e\u672c\u673a\u5bc6\u94a5" : "Reset Local Key";
+    if (resetLabel) resetLabel.textContent = window.t?.('reset_key_btn', 'Reset Local Key') || 'Reset Local Key';
   }
 
   if (conv.is_secure) {
@@ -4945,215 +4948,53 @@ document.addEventListener("DOMContentLoaded", async () => {
   applyLanguage();
 });
 
-// Translation Dictionary
-// translations dictionary is loaded globally from translations_data.js
+// Reactive i18n integration powered by static/js/core/i18n.js (window.iChatI18n)
+// Replaces the legacy TreeWalker literal-text replacement hack.
+const LANG_CYCLE = (window.iChatI18n && window.iChatI18n.SUPPORTED_LOCALES) || ['en', 'zh', 'zh-TW', 'ja'];
 
-// Literal text translations: canonical_key → { en, zh, zh-TW, ja }
-// Used by TreeWalker to translate hardcoded text in templates
-const literalTextTranslations = {
-  notifications_sounds: { en: "Notifications and Sounds", zh: "通知与声音", 'zh-TW': "通知與音效", ja: "通知とサウンド" },
-  data_and_storage: { en: "Data and Storage", zh: "数据和存储", 'zh-TW': "資料與儲存", ja: "データとストレージ" },
-  privacy_and_security: { en: "Privacy and Security", zh: "隐私和安全", 'zh-TW': "隱私與安全", ja: "プライバシーとセキュリティ" },
-  chat_folders: { en: "Chat Folders", zh: "聊天文件夹", 'zh-TW': "聊天資料夾", ja: "チャットフォルダー" },
-  customize_folder_appearance: { en: "Customize folder appearance", zh: "自定义文件夹显示", 'zh-TW': "自訂資料夾顯示", ja: "フォルダーの外観をカスタマイズ" },
-  n_chats: { en: "5 chats", zh: "5 个聊天", 'zh-TW': "5 個聊天", ja: "5 チャット" },
-  stickers_and_emoji: { en: "Stickers and Emoji", zh: "贴纸与表情", 'zh-TW': "貼圖與表情", ja: "スタンプと絵文字" },
-  speakers_and_camera: { en: "Speakers and Camera", zh: "扬声器和摄像头", 'zh-TW': "喇叭與相機", ja: "スピーカーとカメラ" },
-  devices: { en: "Devices", zh: "设备", 'zh-TW': "裝置", ja: "デバイス" },
-  n_active: { en: "3 active", zh: "3 个活跃", 'zh-TW': "3 個活躍", ja: "3 アクティブ" },
-  language_slash: { en: "Language / 语言", zh: "语言", 'zh-TW': "語言", ja: "言語" },
-  keyboard_shortcuts: { en: "Keyboard Shortcuts", zh: "快捷键", 'zh-TW': "鍵盤快速鍵", ja: "キーボードショートカット" },
-  manage_crypto_keys: { en: "Manage Cryptographic Keys", zh: "管理加密密钥", 'zh-TW': "管理加密金鑰", ja: "暗号鍵の管理" },
-  checking: { en: "Checking...", zh: "检查中...", 'zh-TW': "檢查中...", ja: "確認中..." },
-  key_fingerprint: { en: "Key Fingerprint (SHA-256)", zh: "密钥指纹 (SHA-256)", 'zh-TW': "金鑰指紋 (SHA-256)", ja: "鍵指紋 (SHA-256)" },
-  generate_keys: { en: "Generate Keys", zh: "生成密钥", 'zh-TW': "產生金鑰", ja: "鍵を生成" },
-  upload_to_server: { en: "Upload to Server", zh: "上传到服务器", 'zh-TW': "上傳到伺服器", ja: "サーバーにアップロード" },
-  export_backup: { en: "Export Backup", zh: "导出备份", 'zh-TW': "匯出備份", ja: "バックアップをエクスポート" },
-  import_backup: { en: "Import Backup", zh: "导入备份", 'zh-TW': "匯入備份", ja: "バックアップをインポート" },
-  security_status: { en: "Security Status", zh: "安全状态", 'zh-TW': "安全狀態", ja: "セキュリティ状態" },
-  e2ee_key_setup: { en: "E2EE key setup and contact verification", zh: "端到端加密密钥和联系人验证状态", 'zh-TW': "端對端加密金鑰和聯絡人驗證狀態", ja: "E2EE 鍵設定と連絡先検証" },
-  local_keys: { en: "Local Keys", zh: "本地密钥", 'zh-TW': "本機金鑰", ja: "ローカル鍵" },
-  server_synced: { en: "Server Synced", zh: "服务器同步", 'zh-TW': "伺服器同步", ja: "サーバー同期済み" },
-  refresh_status: { en: "Refresh Status", zh: "刷新状态", 'zh-TW': "重新整理狀態", ja: "状態を更新" },
-  storage_usage: { en: "Storage Usage", zh: "存储用量", 'zh-TW': "儲存用量", ja: "ストレージ使用量" },
-  images: { en: "Images", zh: "图片", 'zh-TW': "圖片", ja: "画像" },
-  video_files: { en: "Video files", zh: "视频文件", 'zh-TW': "影片檔案", ja: "動画ファイル" },
-  stickers_and_emojis: { en: "Stickers and emojis", zh: "贴纸和表情", 'zh-TW': "貼圖和表情", ja: "スタンプと絵文字" },
-  other: { en: "Other", zh: "其他", 'zh-TW': "其他", ja: "その他" },
-  cached_video_stream_chunks: { en: "Cached video stream chunks", zh: "缓存的视频流片段", 'zh-TW': "快取的視訊串流片段", ja: "キャッシュされた動画ストリーム" },
-  calculating: { en: "Calculating…", zh: "计算中…", 'zh-TW': "計算中…", ja: "計算中…" },
-  auto_download: { en: "Auto-Download", zh: "自动下载", 'zh-TW': "自動下載", ja: "自動ダウンロード" },
-  reset_auto_download_settings: { en: "Reset Auto-Download Settings", zh: "重置自动下载设置", 'zh-TW': "重設自動下載設定", ja: "自動ダウンロード設定をリセット" },
-  on_mobile_data: { en: "On Mobile Data", zh: "使用移动数据时", 'zh-TW': "使用行動數據時", ja: "モバイルデータ使用時" },
-  on_wifi: { en: "On Wi-Fi", zh: "使用 Wi-Fi 时", 'zh-TW': "使用 Wi-Fi 時", ja: "Wi-Fi 使用時" },
-  on_roaming: { en: "On Roaming", zh: "漫游时", 'zh-TW': "漫遊時", ja: "ローミング時" },
-  photos: { en: "Photos", zh: "照片", 'zh-TW': "照片", ja: "写真" },
-  files: { en: "Files", zh: "文件", 'zh-TW': "檔案", ja: "ファイル" },
-  files_documents: { en: "Files / Documents", zh: "文件 / 文档", 'zh-TW': "檔案 / 文件", ja: "ファイル / ドキュメント" },
-  all_on: { en: "All on", zh: "全部开启", 'zh-TW': "全部開啟", ja: "すべてオン" },
-  all_off: { en: "All off", zh: "全部关闭", 'zh-TW': "全部關閉", ja: "すべてオフ" },
-  max_file_size_auto_download: { en: "Maximum File Size for Auto-Download", zh: "自动下载文件大小限制", 'zh-TW': "自動下載檔案大小限制", ja: "自動ダウンロードの最大ファイルサイズ" },
-  cache_management: { en: "Cache Management", zh: "缓存管理", 'zh-TW': "快取管理", ja: "キャッシュ管理" },
-  cache_retention_period: { en: "Cache retention period", zh: "缓存保留时间", 'zh-TW': "快取保留時間", ja: "キャッシュ保持期間" },
-  one_week: { en: "1 week", zh: "1 周", 'zh-TW': "1 週", ja: "1 週間" },
-  one_month: { en: "1 month", zh: "1 个月", 'zh-TW': "1 個月", ja: "1 ヶ月" },
-  three_months: { en: "3 months", zh: "3 个月", 'zh-TW': "3 個月", ja: "3 ヶ月" },
-  forever: { en: "Forever", zh: "永久", 'zh-TW': "永久", ja: "永久的" },
-  max_cache_size: { en: "Maximum cache size", zh: "最大缓存大小", 'zh-TW': "最大快取大小", ja: "最大キャッシュサイズ" },
-  clear_images: { en: "Clear Images", zh: "清除图片", 'zh-TW': "清除圖片", ja: "画像を消去" },
-  clear_video_files: { en: "Clear Video files", zh: "清除视频文件", 'zh-TW': "清除影片檔案", ja: "動画ファイルを消去" },
-  clear_stickers_emojis: { en: "Clear Stickers & Emojis", zh: "清除贴纸和表情", 'zh-TW': "清除貼圖和表情", ja: "スタンプと絵文字を消去" },
-  clear_other_cached: { en: "Clear Other Cached Data", zh: "清除其他缓存数据", 'zh-TW': "清除其他快取資料", ja: "その他のキャッシュデータを消去" },
-  clear_cached_video: { en: "Clear Cached Video Stream Chunks", zh: "清除缓存的视频流片段", 'zh-TW': "清除快取的視訊串流片段", ja: "キャッシュされた動画ストリームを消去" },
-  clear_all_cache: { en: "Clear All Cache", zh: "清除所有缓存", 'zh-TW': "清除所有快取", ja: "すべてのキャッシュを消去" },
-  clear_local_cache: { en: "Clear Local Cache", zh: "清理本地缓存", 'zh-TW': "清理本機快取", ja: "ローカルキャッシュを消去" },
-  clear_all_cache_settings: { en: "Clear All Cache Settings", zh: "清除所有缓存设置", 'zh-TW': "清除所有快取設定", ja: "すべてのキャッシュ設定を消去" },
-  privacy_label: { en: "Privacy", zh: "隐私", 'zh-TW': "隱私", ja: "プライバシー" },
-  last_seen_online: { en: "Last Seen & Online", zh: "最后在线与在线状态", 'zh-TW': "最後上線與線上狀態", ja: "最終オンラインとオンライン状態" },
-  everybody: { en: "Everybody", zh: "所有人", 'zh-TW': "所有人", ja: "全員" },
-  profile_photo: { en: "Profile Photo", zh: "头像", 'zh-TW': "大頭貼", ja: "プロフィール写真" },
-  phone_number_label: { en: "Phone Number", zh: "电话号码", 'zh-TW': "電話號碼", ja: "電話番号" },
-  my_contacts: { en: "My Contacts", zh: "我的联系人", 'zh-TW': "我的聯絡人", ja: "自分の連絡先" },
-  security: { en: "Security", zh: "安全", 'zh-TW': "安全", ja: "セキュリティ" },
-  two_step_verification: { en: "Two-Step Verification", zh: "两步验证", 'zh-TW': "雙步驟驗證", ja: "2 段階認証" },
-  off_label: { en: "Off", zh: "关闭", 'zh-TW': "關閉", ja: "オフ" },
-  active_sessions_label: { en: "Active Sessions", zh: "活跃会话", 'zh-TW': "活躍工作階段", ja: "アクティブセッション" },
-  n_devices: { en: "3 devices", zh: "3 台设备", 'zh-TW': "3 台裝置", ja: "3 台のデバイス" },
-  blocked_users_label: { en: "Blocked Users", zh: "已屏蔽用户", 'zh-TW': "已封鎖使用者", ja: "ブロックしたユーザー" },
-  data_label: { en: "Data", zh: "数据", 'zh-TW': "資料", ja: "データ" },
-  delete_synced_contacts: { en: "Delete Synced Contacts", zh: "删除已同步联系人", 'zh-TW': "刪除已同步聯絡人", ja: "同期した連絡先を削除" },
-  delete_account: { en: "Delete Account", zh: "删除账号", 'zh-TW': "刪除帳號", ja: "アカウントを削除" },
-  folders_description: { en: "Create folders for different groups of chats to easily access them.", zh: "为不同类型的聊天创建文件夹，方便快速访问。", 'zh-TW': "為不同類型的聊天建立資料夾，方便快速存取。", ja: "異なるグループのチャット用にフォルダーを作成して簡単にアクセス。" },
-  create_new_folder: { en: "Create New Folder", zh: "创建新文件夹", 'zh-TW': "建立新資料夾", ja: "新しいフォルダーを作成" },
-  team_chats: { en: "Team Chats", zh: "团队聊天", 'zh-TW': "團隊聊天", ja: "チームチャット" },
-  demo: { en: "Demo", zh: "演示", 'zh-TW': "示範", ja: "デモ" },
-  stickers_emoji_label: { en: "Stickers & Emoji", zh: "贴纸与表情", 'zh-TW': "貼圖與表情", ja: "スタンプと絵文字" },
-  sticker_sets: { en: "Sticker Sets", zh: "贴纸包", 'zh-TW': "貼圖包", ja: "スタンプセット" },
-  n_installed: { en: "0 installed", zh: "已安装 0 个", 'zh-TW': "已安裝 0 個", ja: "0 インストール済み" },
-  suggest_emoji_label: { en: "Suggest Emoji", zh: "表情建议", 'zh-TW': "表情建議", ja: "絵文字を提案" },
-  replace_text_emoji: { en: "Replace text like :) with emoji", zh: "将 :) 等文本替换为表情", 'zh-TW': "將 :) 等文字替換為表情", ja: ":) などのテキストを絵文字に置換" },
-  custom_emoji: { en: "Custom Emoji", zh: "自定义表情", 'zh-TW': "自訂表情", ja: "カスタム絵文字" },
-  devices_logged_in: { en: "Devices currently logged into your account.", zh: "当前登录此账号的设备。", 'zh-TW': "目前已登入此帳號的裝置。", ja: "現在このアカウントにログインしているデバイス。" },
-  windows_chrome: { en: "Windows / Chrome", zh: "Windows / Chrome", 'zh-TW': "Windows / Chrome", ja: "Windows / Chrome" },
-  this_browser_active: { en: "This browser / Active now / IP: not exposed", zh: "此浏览器 / 当前活跃 / IP：前端不展示", 'zh-TW': "此瀏覽器 / 目前活躍 / IP：前端不顯示", ja: "このブラウザ / 現在アクティブ / IP：非表示" },
-  session_api_not_connected: { en: "Session management API not connected", zh: "会话管理接口未接入", 'zh-TW': "工作階段管理介面未接入", ja: "セッション管理 API 未接続" },
-  only_current_browser: { en: "Only the current browser can be shown right now", zh: "当前只能显示本浏览器", 'zh-TW': "目前只能顯示本瀏覽器", ja: "現在は現在のブラウザのみ表示可能" },
-  terminate_label: { en: "Terminate", zh: "终止", 'zh-TW': "終止", ja: "終了" },
-  terminate_all_other: { en: "Terminate All Other Sessions", zh: "终止其它所有会话", 'zh-TW': "終止其他所有工作階段", ja: "他のすべてのセッションを終了" },
-  language_label: { en: "Language", zh: "语言", 'zh-TW': "語言", ja: "言語" },
-  search_chats: { en: "Search chats", zh: "搜索聊天", 'zh-TW': "搜尋聊天", ja: "チャットを検索" },
-  new_chat: { en: "New chat", zh: "新建聊天", 'zh-TW': "新增聊天", ja: "新しいチャット" },
-  toggle_mute: { en: "Toggle mute", zh: "切换静音", 'zh-TW': "切換靜音", ja: "ミュート切り替え" },
-  send_message: { en: "Send message", zh: "发送消息", 'zh-TW': "傳送訊息", ja: "メッセージを送信" },
-  new_line: { en: "New line", zh: "换行", 'zh-TW': "換行", ja: "改行" },
-  settings_label: { en: "Settings", zh: "设置", 'zh-TW': "設定", ja: "設定" },
-  edit_profile_label: { en: "Edit Profile", zh: "编辑资料", 'zh-TW': "編輯個人檔案", ja: "プロフィールを編集" },
-  search_label: { en: "Search", zh: "搜索", 'zh-TW': "搜尋", ja: "検索" },
-  devices_and_shortcuts: { en: "Devices and Shortcuts", zh: "设备与快捷键", 'zh-TW': "裝置與快速鍵", ja: "デバイスとショートカット" },
-  // Additional settings page literal text
-  chats: { en: "Chats", zh: "聊天", 'zh-TW': "聊天", ja: "チャット" },
-  channels: { en: "Channels", zh: "频道", 'zh-TW': "頻道", ja: "チャンネル" },
-  posts: { en: "Posts", zh: "动态", 'zh-TW': "動態", ja: "投稿" },
-  apps_label: { en: "Apps", zh: "应用", 'zh-TW': "應用", ja: "アプリ" },
-  private_chats: { en: "Private Chats", zh: "私聊", 'zh-TW': "私聊", ja: "プライベートチャット" },
-  group_chats: { en: "Group Chats", zh: "群聊", 'zh-TW': "群組聊天", ja: "グループチャット" },
-  all_chats: { en: "All Chats", zh: "全部聊天", 'zh-TW': "所有聊天", ja: "すべてのチャット" },
-  search_chats_contacts: { en: "Search for chats, contacts, and messages", zh: "搜索聊天、联系人和消息", 'zh-TW': "搜尋聊天、聯絡人和訊息", ja: "チャット、連絡先、メッセージを検索" },
-  new_private_chat: { en: "New Private Chat", zh: "新建私聊", 'zh-TW': "新增私聊", ja: "新しいプライベートチャット" },
-  new_group: { en: "New Group", zh: "新建群组", 'zh-TW': "新增群組", ja: "新しいグループ" },
-  new_channel: { en: "New Channel", zh: "新建频道", 'zh-TW': "新增頻道", ja: "新しいチャンネル" },
-  soon: { en: "Soon", zh: "即将推出", 'zh-TW': "即將推出", ja: "近日公開" },
-  add_another_account: { en: "Add Another Account", zh: "添加其他账号", 'zh-TW': "新增其他帳號", ja: "別のアカウントを追加" },
-  loading_accounts: { en: "Loading accounts...", zh: "正在加载账号...", 'zh-TW': "正在載入帳號...", ja: "アカウントを読み込み中..." },
-  groups_label: { en: "Groups", zh: "群组", 'zh-TW': "群組", ja: "グループ" },
-  accounts: { en: "Accounts", zh: "账号", 'zh-TW': "帳號", ja: "アカウント" },
-  add: { en: "Add", zh: "添加", 'zh-TW': "新增", ja: "追加" },
-  back_to_settings: { en: "Back to Settings", zh: "返回设置", 'zh-TW': "返回設定", ja: "設定に戻る" },
-  // Right panel labels
-  members_tab: { en: "Members", zh: "成员", 'zh-TW': "成員", ja: "メンバー" },
-  media: { en: "Media", zh: "媒体", 'zh-TW': "媒體", ja: "メディア" },
-  links_label: { en: "Links", zh: "链接", 'zh-TW': "連結", ja: "リンク" },
-  manage: { en: "Manage", zh: "管理", 'zh-TW': "管理", ja: "管理" },
-  location_label: { en: "Location", zh: "位置", 'zh-TW': "位置", ja: "場所" },
-  notifications_label: { en: "Notifications", zh: "通知", 'zh-TW': "通知", ja: "通知" },
-  bio_label: { en: "Bio", zh: "个人简介", 'zh-TW': "個人簡介", ja: "自己紹介" }
-};
-
-// Build a reverse index: text → { key, lang }
-// This allows the TreeWalker to match text in ANY language and replace with the target language
-const literalTextReverseIndex = {};
-Object.entries(literalTextTranslations).forEach(([key, langs]) => {
-  Object.entries(langs).forEach(([lang, text]) => {
-    if (!literalTextReverseIndex[text]) {
-      literalTextReverseIndex[text] = { key, lang };
-    }
-  });
-});
-
-function applyLiteralTextTranslations() {
-  const root = document.getElementById('sidebar-container');
-  if (!root) return;
-
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode(node) {
-      const parent = node.parentElement;
-      if (!parent || parent.closest('script, style, textarea, input')) {
-        return NodeFilter.FILTER_REJECT;
-      }
-      const text = node.nodeValue.trim();
-      return text && literalTextReverseIndex[text] ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
-    }
-  });
-
-  const nodes = [];
-  while (walker.nextNode()) nodes.push(walker.currentNode);
-  nodes.forEach(node => {
-    const original = node.nodeValue;
-    const leading = original.match(/^\s*/)[0];
-    const trailing = original.match(/\s*$/)[0];
-    const match = literalTextReverseIndex[original.trim()];
-    if (match && literalTextTranslations[match.key] && literalTextTranslations[match.key][currentLanguage]) {
-      node.nodeValue = `${leading}${literalTextTranslations[match.key][currentLanguage]}${trailing}`;
-    }
-  });
-}
-
-
-
-const LANG_CYCLE = ['en', 'zh', 'zh-TW', 'ja'];
-
-window.toggleLanguage = function(targetLang) {
-  if (targetLang && LANG_CYCLE.includes(targetLang)) {
-    currentLanguage = targetLang;
-  } else {
-    const idx = LANG_CYCLE.indexOf(currentLanguage);
-    currentLanguage = LANG_CYCLE[(idx + 1) % LANG_CYCLE.length];
+function syncChatUiOnLocaleChange(nextLocale) {
+  currentLanguage = nextLocale || (window.iChatI18n ? window.iChatI18n.getLocale() : currentLanguage);
+  if (typeof renderChatList === 'function') renderChatList();
+  if (typeof activeChatId !== 'undefined' && activeChatId && conversationsById && conversationsById[activeChatId]) {
+    const conv = conversationsById[activeChatId];
+    if (typeof updateHeaderPresence === 'function') updateHeaderPresence(conv);
+    if (typeof updateDetailsPanel === 'function') updateDetailsPanel(conv);
   }
-  localStorage.setItem('ichat_lang', currentLanguage);
-  applyLanguage();
   if (window.iChatMobileDock && typeof window.iChatMobileDock.updateLabels === 'function') {
     window.iChatMobileDock.updateLabels();
+  }
+}
+
+if (window.iChatI18n && typeof window.iChatI18n.subscribe === 'function') {
+  window.iChatI18n.subscribe(syncChatUiOnLocaleChange);
+}
+
+window.toggleLanguage = function(targetLang) {
+  const next = (targetLang && LANG_CYCLE.includes(targetLang))
+    ? targetLang
+    : LANG_CYCLE[(LANG_CYCLE.indexOf(currentLanguage) + 1) % LANG_CYCLE.length];
+  currentLanguage = next;
+  if (window.iChatI18n && typeof window.iChatI18n.setLocale === 'function') {
+    window.iChatI18n.setLocale(next);
+  } else {
+    localStorage.setItem('ichat_lang', next);
+    if (typeof applyLanguage === 'function') applyLanguage();
+    syncChatUiOnLocaleChange(next);
   }
 };
 
 function getStatusTranslation(status) {
   if (!status) return "";
   const statusStr = String(status).toLowerCase();
-  if (currentLanguage === 'zh' || currentLanguage === 'zh-TW') {
-    if (statusStr === 'online') return currentLanguage === 'zh-TW' ? '線上' : '在线';
-    if (statusStr === 'offline') return currentLanguage === 'zh-TW' ? '離線' : '离线';
-    const match = statusStr.match(/^(\d+)\s+members$/);
-    if (match) {
-      return currentLanguage === 'zh-TW' ? `${match[1]} 位成員` : `${match[1]} 位成员`;
+  if (statusStr === 'online') return window.t?.('online', 'Online') || 'Online';
+  if (statusStr === 'offline') return window.t?.('offline_label', 'Offline') || 'Offline';
+  const match = statusStr.match(/^(\d+)\s+members?$/);
+  if (match) {
+    const count = Number(match[1]);
+    if (window.iChatI18n && typeof window.iChatI18n.t === 'function') {
+      return window.iChatI18n.t('members_count', { count }, `${count} members`);
     }
-    return status;
-  }
-  if (currentLanguage === 'ja') {
-    if (statusStr === 'online') return 'オンライン';
-    if (statusStr === 'offline') return 'オフライン';
-    const match = statusStr.match(/^(\d+)\s+members$/);
-    if (match) return `${match[1]} メンバー`;
-    return status;
+    return `${count} members`;
   }
   return status;
 }

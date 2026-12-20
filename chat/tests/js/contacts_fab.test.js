@@ -8,7 +8,7 @@ const { test } = require('node:test');
 
 const root = path.resolve(__dirname, '../../..');
 const sidebar = fs.readFileSync(path.join(root, 'templates/components/sidebar.html'), 'utf8');
-const chat = fs.readFileSync(path.join(root, 'static/js/chat.js'), 'utf8');
+const chat = fs.readFileSync(path.join(root, 'static/js/features/contacts-accounts.js'), 'utf8');
 
 test('contacts header and FAB share one menu and one toggle contract', () => {
   const header = sidebar.match(/mobile-contacts-title-text[\s\S]{0,500}toggleContactsFab\(event\)/);

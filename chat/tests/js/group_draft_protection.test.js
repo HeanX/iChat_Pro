@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '../../..');
-const chat = fs.readFileSync(path.join(ROOT, 'static/js/chat.js'), 'utf8').replace(/\r\n/g, '\n');
+const chat = fs.readFileSync(path.join(ROOT, 'static/js/features/groups.js'), 'utf8').replace(/\r\n/g, '\n');
 const profile = fs.readFileSync(path.join(ROOT, 'templates/pages/profile_edit_sidebar.html'), 'utf8');
 
 test('R1-E group submission carries an immutable draft and submit identity', () => {

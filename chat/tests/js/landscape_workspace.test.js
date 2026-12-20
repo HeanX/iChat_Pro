@@ -320,8 +320,12 @@ test('overlay right panel outside click respects composedPath, Text nodes, Escap
 });
 
 test('search sidebar private_chats matches single conversations and empty scopes keep #search-results-card visible', () => {
+  const CONTACTS_ACCOUNTS_SOURCE = fs.readFileSync(
+    path.join(__dirname, '..', '..', '..', 'static', 'js', 'features', 'contacts-accounts.js'),
+    'utf8'
+  );
   const searchSlice = extractSlice(
-    CHAT_JS_SOURCE,
+    CONTACTS_ACCOUNTS_SOURCE,
     'function renderSearchResults(',
     'function showSearchPlaceholder('
   );

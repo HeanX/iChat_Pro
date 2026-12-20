@@ -18,7 +18,7 @@ function read(relative) {
   return fs.readFileSync(path.join(root, relative), 'utf8').replace(/\r\n/g, '\n');
 }
 
-const chatSource = read('static/js/chat.js');
+const chatSource = read('static/js/chat.js') + '\n' + read('static/js/features/groups.js');
 const e2eeSource = read('static/js/private-chat-e2ee.js');
 
 // Brace matching starts at the body brace (found after the matching closing

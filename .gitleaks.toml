@@ -8,12 +8,13 @@ title = "iChat Pro secret-scan policy"
 useDefault = true
 
 [allowlist]
-description = "Synthetic test vectors, example configs, and unit-test fixtures"
+description = "Synthetic test vectors, example configs, unit-test fixtures, and verified non-secret files"
 paths = [
   '''^\.env\.example$''',
   '''^deploy/env\.production\.example$''',
   '''^deploy/staging/env\.staging\.example$''',
   '''^docs/phase4/e2ee-key-vault-vectors\.json$''',
+  '''^docs/testing/c01-avatar-inventory-20261219/versions\.csv$''',
   '''^accounts/tests\.py$''',
   '''^accounts/tests/''',
   '''^chat/tests/''',
@@ -21,4 +22,9 @@ paths = [
   '''^scripts/test_.*\.py$''',
   '''^mobile/tests/''',
   '''^mobile/android/app/src/(test|androidTest)/''',
+]
+regexTarget = "line"
+regexes = [
+  '''QUJDREVGR0hJSktM''',
+  '''"vault_tier3":\s*"Reset all encryption keys"''',
 ]

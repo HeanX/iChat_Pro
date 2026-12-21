@@ -1,6 +1,6 @@
 # iChat Pro 当前实现与交付状态
 
-**2026-12-21 最新进展**　PR #355（2026 Telegram Web K 桌面重构）、PR #356（Telegram-iOS Liquid Glass 竖屏重构）、PR #357（后端安全审计 16 项修复 + `Windows acceptance` 根因修复，**12/12 CI 全绿**、`main` 6/6 工作流全绿）与 PR #358（合并 Dependabot `#340`–`#346`，含 `Django 6.1.4`、`sqlparse 0.6.1`、`coverage 7.18.0`）已就绪/合入。新增 Phase 4 安全扫描门禁（`security-scan.yml`）、Android UI 冒烟（`AppUiSmokeTest`）、性能基准（[840 请求 0 错误](testing/performance-stability-report.md)）、[云推送零明文研究](phase4/android-cloud-push-research.md) 及体系化测试报告集（见[测试索引](testing/README.md)）。
+**2026-12-21 最终收口**　PR #355（Web K 桌面重构）、PR #356（Telegram-iOS 竖屏重构）、PR #357（后端安全审计 16 项修复 + `Windows acceptance` 根因修复，**12/12 全绿**）、PR #358（合并 Dependabot `#340`–`#346`，`Django 6.1.4` / `sqlparse 0.6.1` / `coverage 7.18.0`，**12/12 全绿**）与 PR #359（安全扫描、`AppUiSmokeTest`、性能基准、7 份测试报告，**14/14 全绿**）全部已合入 `main`。最终收口文档：[最终测试总结](testing/final-test-summary.md) · [跨端证据总索引](phase4/cross-platform-evidence-index.md) · [最终实验材料总目录与演示脚本](course-testing/最终实验材料总目录与演示脚本.md) · [AI 评审记录](course-testing/AI实践记录.md)（Phase 4 全部 78 项任务闭环）。
 
 **2026-12-15 阶段结论**　Windows 打包程序与 Android 16 真机在隔离环境完成跨账号私聊、群聊和双向附件传输，4 个附件解密后均与原件一致。手机先退到后台再强停后，重启可读旧会话，并只显示一条离线测试消息。
 
@@ -62,7 +62,9 @@ Android 专项从 `d2617d1` 依次发布 `a390733`、`2315174`、`90347e6`。三
 
 12 月 14 日的 477 项为旧基线专项。另见 [M6 记录](phase4/e2ee-v3-acceptance-evidence.md)和[历史覆盖率](quality/coverage-report.md)。当前覆盖率和长稳结果仍需单独收集。
 
-## 剩余工作
+## 剩余工作（历史快照：2026-12-15）
+
+> 以下“剩余工作”与 53/78 统计为 **2026-12-15 历史快照**，供追溯。**截至 2026-12-21**，PR #357 / #358 / #359 已关闭其中 21 项，PR #360 收口最后 4 项（`#180`、`#181`、`#203`、`#205`），GitHub Phase 4 任务达成 **78/78 闭环**（见 [最终测试总结](testing/final-test-summary.md)）。
 
 [GitHub 开放列表](https://github.com/HeanX/iChat_Pro/issues?q=is%3Aissue%20is%3Aopen)在 12 月 15 日任务台账快照中共 25 项，均属于 Phase4。按[开发优先级](phase4/tasks.md#开发优先级)统计，**P0 有 0 项、P1 有 14 项、P2 有 11 项、P3 暂无**。本轮核销 #153、#156、#166。
 

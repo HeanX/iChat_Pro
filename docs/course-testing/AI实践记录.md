@@ -116,3 +116,22 @@
 | 2026-10-05 | #145，复核系统通知隐私/设置与 UI 回归 | Codex 在 PR #326 修正门控/接线；PR #328 复现预览开关侧栏滚动约 695px并修复 | 安装版通知四项获用户确认；布局套件 36 项与四项 CI 通过；当时 PR #328 尚未合并；2026-10-07 已部署 c23127f 并复跑布局 36/36，登录态页面交互仍未复验，#145 保持开放 |
 
 [本次任务核对、缺陷与回归索引](../phase4/completion-audit-20261007.md)。原始证据中的测试数量和环境沿用执行当时口径；后续继续按第 4 节追加记录。
+
+
+---
+
+## 10. 2026-12-20 至 12-21 AI 辅助需求、测试与代码评审记录（P4 Test T24 / Issue #205）
+
+> 本节严格遵循“AI 输出不直接作为结论，必须经代码/测试/CI 人工核实”的原则，同时保留**被采纳**与**被驳回**的 AI 建议及核验证据。
+
+| 日期 | 关联 PR / Issue | 阶段与工具 | AI 建议摘要 | 人工复核与验证动作 | 最终结论 |
+| --- | --- | --- | --- | --- | :---: |
+| 2026-12-20 | PR #355 / #356 | 前端重构与 UI 审查（独立只读子 Agent） | 指出 12 小时制显示异常、右侧详情栏重叠、宽屏表情键盘偏右、竖屏布局不贴近 Telegram-iOS | 逐项在 Chromium 实机截图核验，拆分为独立 `telegram-ios-portrait.css` 与 `avatar-gradients.js`，跑通 `desktop test:layout` 54/54 | **采纳** |
+| 2026-12-21 | PR #357 / #188、#198 | 代码安全审查（独立只读子 Agent） | **P0**：`chat-sync.js` 内联 `if/else` 会被 `event-dispatcher.js` 静默吞掉；**P1**：`sessions-shortcuts-page.js` 终止会话缺少 `X-iChat-E2EE-Cap: v3`；**P2**：`delete_account_view` 锁序隐患与当前会话设备未清理、`lookup_devices` 缺快照重试 | 核实源码确认全部属实；修复并补写针对真实 `event-dispatcher.js` 的回归测试（`e2ee_details.test.js` 43/43）与 `Case/When` + 固定锁序 + `end_device_session`，复审 **APPROVE**，PR #357 12/12 CI 全绿 | **采纳** |
+| 2026-12-21 | PR #357（Comment `#4996971780`） | 自动 PR 评审（`@chatgpt-codex-connector`） | 称 `_json_body` 将非 dict JSON 转为 `{}`，导致 `multi_account_update_view`、`notification_settings_update_view` 与密钥验证接口无法返回 400 | **人工核对源码发现误报**：上述接口位于 `accounts/views.py`，其独立 `_json_body`（第 60 行）已原样返回非 dict JSON 并正确返回 HTTP 400；PR #357 修改的是 `chat/views.py:258` 的同名辅助函数 | **驳回并回复解释** |
+| 2026-12-21 | PR #359 / #174、#197、#199 | 安全与测试代码审查（独立只读子 Agent） | **P1**：`desktop` `npm audit --omit=dev` 跳过 Electron 本体且解析 fail-open；**P1**：`perf_stability_bench.py` 未禁重定向且把 `/login/` 302 算作 200；**P2**：`gitleaks` 缺 SHA-256 校验、`.gitleaks.toml` 的 `tests/` 白名单过宽、`AppUiSmokeTest` 直调 `callActivityOnPause` 绕过 `ActivityThread` | 逐项核实属实；改为 `gitleaks` 官方 SHA-256 校验、收窄白名单、fail-closed 追溯 `via` 根依赖（本地实测 `blocking: []`）、加 `_NoRedirectHandler` 重测 840 请求 0 错误，PR #359 **14/14 CI 全绿** | **采纳** |
+| 2026-12-21 | PR #359 / #174 | 秘密扫描告警核实（`gitleaks 8.24.2`） | CI 报告 HEAD 存在 14 条 `generic-api-key` 命中 | 本地使用脱敏 `--redact` 对干净 `git archive HEAD` 复扫，确认 12 条为头像 SHA-256 CSV、1 条为压测合成 nonce、1 条为 `en.json` 文案 `"Reset all encryption keys"`；**无真实秘密泄露**，精准配置最小白名单后复扫 `no leaks found`（exit 0） | **人工确认误报并配置规则** |
+
+### 小结
+
+AI 评审在本轮显著提高了发现隐藏边界 bug（如自定义事件派发语法不兼容、fail-open 审计脚本）的效率；同时，PR #357 的误报案例也再次证明**不能跳过人工源码核对直接按 AI 建议改动**。全部采纳项均有可复核的测试与 CI 证据支撑。

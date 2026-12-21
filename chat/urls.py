@@ -109,6 +109,8 @@ urlpatterns = [
         name='api_group_message_send',
     ),
     # Group management
+    path('groups/image/<int:group_id>/<str:token>/', views.group_image, name='group_image'),
+    path('api/groups/commands/', views.create_group_view, {'control': True}, name='group_commands'),
     path('api/groups/', views.create_group_view, name='api_create_group'),
     path('api/groups/<int:conversation_id>/', views.update_group_view, name='api_update_group'),
     path('api/groups/<int:conversation_id>/invite/', views.invite_member_view, name='api_invite_member'),
@@ -158,6 +160,7 @@ urlpatterns = [
     path('api/files/<int:file_id>/messages/', views.send_file_message_view, name='api_file_send_message'),
     # Phase 3: AI Assistant API
     path('api/ai/config/', views.ai_config_view, name='api_ai_config'),
+    path('api/ai/models/', views.ai_models_view, name='api_ai_models'),
     path('api/ai/status/', views.ai_status_view, name='api_ai_status'),
     path('api/ai/chat/', views.ai_chat_view, name='api_ai_chat'),
 ]

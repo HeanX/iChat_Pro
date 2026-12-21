@@ -260,6 +260,7 @@ test('overlay right panel outside click respects composedPath, Text nodes, Escap
     closeBlockedUsersList: () => { blockedCloseCount += 1; },
     closePrivacyConfirmModal: noop,
     closeContactsFab: noop,
+    closeMainMenuMoreSubmenu: noop,
     window: { innerWidth: 1100 },
     document: {
       getElementById(id) { return elements.get(id) || null; },
@@ -319,8 +320,12 @@ test('overlay right panel outside click respects composedPath, Text nodes, Escap
 });
 
 test('search sidebar private_chats matches single conversations and empty scopes keep #search-results-card visible', () => {
+  const CONTACTS_ACCOUNTS_SOURCE = fs.readFileSync(
+    path.join(__dirname, '..', '..', '..', 'static', 'js', 'features', 'contacts-accounts.js'),
+    'utf8'
+  );
   const searchSlice = extractSlice(
-    CHAT_JS_SOURCE,
+    CONTACTS_ACCOUNTS_SOURCE,
     'function renderSearchResults(',
     'function showSearchPlaceholder('
   );
@@ -392,7 +397,8 @@ test('search sidebar private_chats matches single conversations and empty scopes
     },
   };
   vm.createContext(sandbox);
-  vm.runInContext(searchSlice, sandbox);
+  vm.runInContext(extractSlice(CHAT_JS_SOURCE, 'function peerAvatarAttr(', 'function bindConversationAvatar(') +
+    '\n' + searchSlice, sandbox);
 
   // 1. Default 'all' scope shows both single & group (excluding AI assistant)
   sandbox.showSearchEmpty();

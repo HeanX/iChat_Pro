@@ -17,7 +17,11 @@ const vm = require('node:vm');
 const { test } = require('node:test');
 
 const root = path.resolve(__dirname, '../../..');
-const chatSource = fs.readFileSync(path.join(root, 'static/js/chat.js'), 'utf8').replace(/\r\n/g, '\n');
+const chatSource = [
+  'static/js/chat.js',
+  'static/js/services/chat-sync.js',
+  'static/js/services/chat-send.js',
+].map((p) => fs.readFileSync(path.join(root, p), 'utf8').replace(/\r\n/g, '\n')).join('\n');
 const connectionSource = fs.readFileSync(path.join(root, 'static/js/chat-connection.js'), 'utf8');
 
 const V3 = 'HPKE-Auth-P256-MEK-v3';

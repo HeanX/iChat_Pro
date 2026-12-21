@@ -401,6 +401,33 @@
     requireValue(!isAndroidHost() || androidKeystore(), 'android_keystore_unavailable');
   }
 
+  // The native bridge accepts exactly 32 bytes. Wrap a fresh data key, never
+  // send the variable-length compatibility backup through the VMK interface.
+  async function sealPendingBackup(uid, record) {
+    requireAndroidKeystore();
+    const key = random(32);
+    const aad = 'ichat-pending-backup-v1:' + uid;
+    try {
+      const wrapped = await androidKeystore().encrypt(uid, aad, b64(key));
+      return { wrapped, ciphertext: await sealJSON(key, record, aad) };
+    } finally {
+      key.fill(0);
+    }
+  }
+
+  async function openPendingBackup(uid, envelope) {
+    requireAndroidKeystore();
+    const aad = 'ichat-pending-backup-v1:' + uid;
+    const key = from64(await androidKeystore().decrypt(uid, aad, envelope.wrapped), 32);
+    try {
+      const record = await unsealJSON(key, envelope.ciphertext, aad);
+      requireValue(String(record.user_id) === String(uid));
+      return record;
+    } finally {
+      key.fill(0);
+    }
+  }
+
   async function storageMode() {
     requireAndroidKeystore();
     if (root.iChatDesktop && !await root.iChatDesktop.secureStorage?.isAvailable()) return 'memory_only';
@@ -1829,7 +1856,7 @@
     PIN, RECOVERY, EMOJI, VaultError, encodeRecovery, decodeRecovery, validatePin, deriveCredential,
     slotAAD, vaultAAD, rootAAD, sealVault, openVault, sealRoot, openRoot, startPayload, transcript,
     commitment, sasSharedSecret, sasMaterial, sasDelivery, openDelivery, hmac, verifyMac, storageMode, sealDeviceWrap, openDeviceWrap,
-    Client, current, forAccount,
+    Client, current, forAccount, isAndroidHost, sealPendingBackup, openPendingBackup,
     managed: uid => ['v3_enrolled_compat', 'v3_enforced'].includes(clients.get(String(uid))?.accountMode),
     generateRecovery: () => {
       const entropy = random(32);

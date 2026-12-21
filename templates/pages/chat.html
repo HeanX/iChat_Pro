@@ -4,7 +4,10 @@
 {% block title %}Workspace - iChat Pro{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261215-t19-journal2">
+<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261220-t19-m50">
+<link rel="stylesheet" href="{% static 'css/telegram-craft.css' %}?v=20261220-t19-m50">
+<link rel="stylesheet" href="{% static 'css/tweb-components.css' %}?v=20261220-t19-m50">
+<link rel="stylesheet" href="{% static 'css/telegram-ios-portrait.css' %}?v=20261220-t19-m50">
 <link rel="stylesheet" href="{% static 'css/e2ee-details.css' %}?v=20261214-e2ee1">
 {% endblock %}
 
@@ -15,9 +18,9 @@
       const saved = JSON.parse(localStorage.getItem('ichat_general') || '{}');
       const wallpaper = saved.wallpaper || 'default';
       const WALLPAPER_COLORS = {
-        default: '#deecf9',
-        green: '#d4e6c9',
-        blue: '#d7ebff',
+        default: '#9ab886',
+        green: '#9ab886',
+        blue: '#a9d6ef',
         purple: '#ebdcf9',
         pink: '#fce7f3',
         orange: '#ffedd5',
@@ -41,9 +44,8 @@
       
       if (isDark && color) {
         const darkWallpapers = {
-          '#deecf9': '#0f1218', // Default Dark Solid
-          '#d4e6c9': '#1b2a1c', // Green
-          '#d7ebff': '#1c2536', // Blue
+          '#9ab886': '#0f0f0f', // Default Dark Solid (tweb Night)
+          '#a9d6ef': '#16263a', // Blue (tweb Tinted)
           '#ebdcf9': '#231c2d', // Purple
           '#fce7f3': '#2d1c25', // Pink
           '#ffedd5': '#2d221c', // Orange
@@ -129,7 +131,7 @@
 </div>
 
 <!-- NEW GROUP MODAL -->
-<div class="modal-backdrop fixed inset-0 z-50 bg-black/40 dark:bg-black/60 backdrop-blur-[1.5px] hidden items-center justify-center p-4" id="group-modal">
+<div class="modal-backdrop fixed inset-0 z-50 bg-black/30 dark:bg-black/55 hidden items-center justify-center p-4" id="group-modal">
     <div class="workspace-modal-card bg-bgSidebar border border-borderColor rounded-custom-lg shadow-2xl w-full max-w-[420px] p-6 select-none flex flex-col">
         <div class="text-base font-bold text-textMain mb-4" data-i18n="create_group_title">Create New Group</div>
         <div class="space-y-4">
@@ -152,7 +154,7 @@
 </div>
 
 <!-- CONTACTS MODAL -->
-<div class="modal-backdrop fixed inset-0 z-50 bg-black/40 dark:bg-black/60 backdrop-blur-[1.5px] hidden items-center justify-center p-4" id="contacts-modal">
+<div class="modal-backdrop fixed inset-0 z-50 bg-black/30 dark:bg-black/55 hidden items-center justify-center p-4" id="contacts-modal">
     <div class="workspace-modal-card bg-bgSidebar border border-borderColor rounded-custom-lg shadow-2xl w-full max-w-[420px] p-6 select-none flex flex-col">
         <div class="text-base font-bold text-textMain mb-4" data-i18n="add_contact">Add Contact</div>
         <div class="space-y-4">
@@ -168,7 +170,7 @@
     </div>
 </div>
 <!-- BIRTHDAY MODAL (Date of Birth) -->
-<div id="birthday-modal" class="modal-backdrop fixed inset-0 z-50 bg-black/40 dark:bg-black/60 backdrop-blur-[1.5px] hidden items-center justify-center p-4">
+<div id="birthday-modal" class="modal-backdrop fixed inset-0 z-50 bg-black/30 dark:bg-black/55 hidden items-center justify-center p-4">
   <div class="birthday-modal-content animate-fadeIn">
     <button data-ichat-onclick="closeBirthdayModal()" class="birthday-modal-close" title="Close" data-i18n-title="close_btn">
       <i data-lucide="x" class="w-5 h-5"></i>
@@ -230,8 +232,8 @@
   </div>
 </div>
 
-<!-- Toast Container -->
-<div id="toast-container" class="fixed top-5 left-1/2 -translate-x-1/2 z-[100] w-max max-w-[calc(100%-2rem)] pointer-events-none flex flex-col items-center space-y-2 [&_svg]:shrink-0"></div>
+<!-- Toast Container (Positioned above floating composer, Telegram Web K style) -->
+<div id="toast-container" class="fixed bottom-[82px] left-1/2 -translate-x-1/2 z-[120] w-max max-w-[calc(100%-2rem)] pointer-events-none flex flex-col items-center space-y-2 [&_svg]:shrink-0"></div>
 <div id="group-invite-notification-tray" class="group-invite-notification-tray hidden"></div>
 <input id="key-backup-import-input" type="file" accept="application/json" class="hidden">
 
@@ -273,7 +275,7 @@
 </dialog>
 
 <!-- DELETE CHAT CONFIRM MODAL -->
-<div id="delete-conversation-modal" class="modal-backdrop fixed inset-0 z-50 bg-black/40 dark:bg-black/60 backdrop-blur-[1.5px] hidden items-center justify-center p-4">
+<div id="delete-conversation-modal" class="modal-backdrop fixed inset-0 z-50 bg-black/30 dark:bg-black/55 hidden items-center justify-center p-4">
   <div class="workspace-modal-card bg-bgSidebar border border-borderColor rounded-[20px] shadow-2xl w-full max-w-[360px] p-6 select-none flex flex-col">
     <div class="text-base font-bold text-textMain mb-2" data-i18n="delete_chat_confirm_title">删除聊天？</div>
     <div class="text-xs text-textSecondary leading-relaxed mb-6" data-i18n="delete_chat_confirm_desc">
@@ -287,7 +289,7 @@
 </div>
 
 <!-- LOGOUT CONFIRM MODAL -->
-<div id="logout-confirm-modal" class="modal-backdrop fixed inset-0 z-50 bg-black/40 dark:bg-black/60 backdrop-blur-[1.5px] hidden items-center justify-center p-4">
+<div id="logout-confirm-modal" class="modal-backdrop fixed inset-0 z-50 bg-black/30 dark:bg-black/55 hidden items-center justify-center p-4">
   <div class="workspace-modal-card bg-bgSidebar border border-borderColor rounded-[20px] shadow-2xl w-full max-w-[340px] p-6 select-none flex flex-col">
     <div class="text-base font-bold text-textMain mb-2" data-i18n="logout_confirm_title">退出登录</div>
     <div class="text-xs text-textSecondary leading-relaxed mb-6" data-i18n="logout_confirm_desc">
@@ -301,35 +303,54 @@
 </div>
 
 <!-- QR CODE MODAL (P2 T03) -->
-<div id="qr-code-modal" class="modal-backdrop fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] hidden items-center justify-center p-4">
+<div id="qr-code-modal" class="modal-backdrop fixed inset-0 z-50 bg-black/30 dark:bg-black/55 hidden items-center justify-center p-4">
   <div class="workspace-modal-card bg-bgSidebar border border-borderColor rounded-custom-lg shadow-2xl w-full max-w-[360px] p-6 select-none flex flex-col items-center text-center">
     <button data-ichat-onclick="closeQRCodeModal()" class="self-end p-1.5 rounded-full hover:bg-bgSearch text-textSecondary hover:text-textMain transition-all" title="Close" data-i18n-title="close_btn">
       <i data-lucide="x" class="w-5 h-5"></i>
     </button>
-    <div class="w-16 h-16 rounded-full bg-brand-light dark:bg-brand-dark text-white flex items-center justify-center font-bold text-xl shadow-md mb-3">
-      {{ request.user.username|slice:":1"|upper }}
+    <div class="w-16 h-16 rounded-full text-white flex items-center justify-center font-bold text-2xl shadow-md mb-3 overflow-hidden" style="background-color: {{ settings_avatar_color|default:'#5c6bc0' }};">
+      {% if settings_avatar_url %}
+        <img src="{{ settings_avatar_url }}" alt="{{ request.user.username }}" class="w-full h-full object-cover">
+      {% else %}
+        {{ settings_initials|default:request.user.username|slice:":1"|upper }}
+      {% endif %}
     </div>
     <h3 class="text-base font-bold text-textMain">{{ request.user.username }}</h3>
     <p class="text-xs text-textSecondary mt-1" data-i18n="qr_scan_to_add">Scan to add contact</p>
     <div class="my-5 p-3 bg-white rounded-xl border border-borderColor/60 shadow-sm">
-      <svg class="w-40 h-40" viewBox="0 0 100 100" fill="currentColor">
-        <rect x="5" y="5" width="25" height="25" rx="2" fill="#333"/>
-        <rect x="9" y="9" width="17" height="17" rx="1" fill="white"/>
-        <rect x="70" y="5" width="25" height="25" rx="2" fill="#333"/>
-        <rect x="74" y="9" width="17" height="17" rx="1" fill="white"/>
-        <rect x="5" y="70" width="25" height="25" rx="2" fill="#333"/>
-        <rect x="9" y="74" width="17" height="17" rx="1" fill="white"/>
-        <rect x="38" y="15" width="6" height="8" fill="#333"/>
-        <rect x="56" y="10" width="10" height="10" fill="#333"/>
-        <rect x="38" y="38" width="10" height="10" fill="#333"/>
-        <rect x="55" y="42" width="10" height="6" fill="#333"/>
-        <rect x="42" y="55" width="6" height="10" fill="#333"/>
-        <rect x="38" y="75" width="10" height="10" fill="#333"/>
-        <rect x="80" y="75" width="10" height="10" fill="#333"/>
+      <svg class="w-40 h-40 block" width="168" height="168" viewBox="0 0 105 105" fill="none" aria-label="Contact QR code">
+        <!-- Three Telegram-style rounded finder patterns -->
+        <rect x="4" y="4" width="28" height="28" rx="6" stroke="#18181b" stroke-width="4.5"/>
+        <rect x="11.5" y="11.5" width="13" height="13" rx="3" fill="#18181b"/>
+        <rect x="73" y="4" width="28" height="28" rx="6" stroke="#18181b" stroke-width="4.5"/>
+        <rect x="80.5" y="11.5" width="13" height="13" rx="3" fill="#18181b"/>
+        <rect x="4" y="73" width="28" height="28" rx="6" stroke="#18181b" stroke-width="4.5"/>
+        <rect x="11.5" y="80.5" width="13" height="13" rx="3" fill="#18181b"/>
+        <!-- Balanced rounded QR data modules -->
+        <g fill="#18181b">
+          <rect x="39" y="5" width="5" height="5" rx="1.5"/><rect x="48" y="5" width="5" height="11" rx="1.5"/><rect x="58" y="5" width="8" height="5" rx="1.5"/>
+          <rect x="39" y="15" width="6" height="5" rx="1.5"/><rect x="56" y="15" width="5" height="5" rx="1.5"/><rect x="64" y="12" width="5" height="8" rx="1.5"/>
+          <rect x="39" y="24" width="11" height="5" rx="1.5"/><rect x="54" y="24" width="5" height="9" rx="1.5"/><rect x="63" y="25" width="6" height="5" rx="1.5"/>
+          <rect x="5" y="39" width="9" height="5" rx="1.5"/><rect x="18" y="39" width="5" height="11" rx="1.5"/><rect x="27" y="39" width="7" height="5" rx="1.5"/>
+          <rect x="71" y="39" width="6" height="5" rx="1.5"/><rect x="82" y="39" width="10" height="5" rx="1.5"/><rect x="96" y="39" width="5" height="11" rx="1.5"/>
+          <rect x="5" y="48" width="5" height="10" rx="1.5"/><rect x="14" y="52" width="5" height="6" rx="1.5"/><rect x="25" y="48" width="9" height="5" rx="1.5"/>
+          <rect x="72" y="49" width="5" height="10" rx="1.5"/><rect x="81" y="48" width="6" height="6" rx="1.5"/><rect x="90" y="52" width="5" height="9" rx="1.5"/>
+          <rect x="5" y="62" width="11" height="5" rx="1.5"/><rect x="21" y="60" width="6" height="7" rx="1.5"/><rect x="31" y="58" width="5" height="9" rx="1.5"/>
+          <rect x="69" y="62" width="9" height="5" rx="1.5"/><rect x="83" y="60" width="5" height="8" rx="1.5"/><rect x="95" y="62" width="6" height="5" rx="1.5"/>
+          <rect x="39" y="72" width="5" height="10" rx="1.5"/><rect x="48" y="71" width="9" height="5" rx="1.5"/><rect x="61" y="72" width="5" height="11" rx="1.5"/>
+          <rect x="72" y="73" width="11" height="5" rx="1.5"/><rect x="87" y="73" width="5" height="9" rx="1.5"/><rect x="96" y="72" width="5" height="12" rx="1.5"/>
+          <rect x="48" y="81" width="6" height="6" rx="1.5"/><rect x="39" y="88" width="11" height="5" rx="1.5"/><rect x="55" y="88" width="5" height="12" rx="1.5"/>
+          <rect x="66" y="83" width="6" height="6" rx="1.5"/><rect x="77" y="84" width="6" height="6" rx="1.5"/><rect x="87" y="87" width="14" height="5" rx="1.5"/>
+          <rect x="39" y="96" width="5" height="5" rx="1.5"/><rect x="48" y="96" width="5" height="5" rx="1.5"/><rect x="65" y="94" width="11" height="6" rx="1.5"/><rect x="81" y="95" width="9" height="6" rx="1.5"/><rect x="95" y="96" width="6" height="5" rx="1.5"/>
+        </g>
+        <!-- Centered Telegram-style circular emblem -->
+        <circle cx="52.5" cy="52.5" r="14" fill="#ffffff"/>
+        <circle cx="52.5" cy="52.5" r="11.5" fill="#3390ec"/>
+        <path d="M57.6 47.4L46.4 51.8c-.7.3-.7.7-.1.9l2.9.9 6.6-4.2c.3-.2.6-.1.4.1l-5.3 4.8-.2 3c.3 0 .5-.1.6-.3l1.5-1.5 3.1 2.3c.6.3 1 .2 1.1-.5l2-9.5c.2-.8-.3-1.2-.9-.9z" fill="#ffffff"/>
       </svg>
     </div>
     <p class="text-[11px] text-textSecondary mb-4">iChat Pro — {{ request.user.username }}</p>
-    <button data-ichat-onclick="copyQRCode()" class="workspace-modal-btn-primary w-full py-2.5 bg-brand-light dark:bg-brand-dark text-white font-semibold text-sm rounded-custom-md hover:opacity-95 transition-all" data-qr-username="{{ request.user.username }}">
+    <button data-ichat-onclick="copyQRCode()" class="workspace-modal-btn-primary w-full py-2.5 text-white font-semibold text-sm rounded-xl hover:opacity-95 transition-all" style="background:#3390ec;" data-qr-username="{{ request.user.username }}">
       <i data-lucide="copy" class="w-4 h-4 inline mr-1.5"></i>
       <span data-i18n="qr_copy_btn">Copy QR Code</span>
     </button>
@@ -341,25 +362,44 @@
 {% block extra_js %}
 {% include 'components/key_vault_dialog.html' %}
 <!-- Main Chat Interaction JavaScript -->
-<script id="ichat-key-manager-script" src="{% static 'js/key-manager.js' %}?v=20261214-bind3" data-current-user-id="{{ request.user.pk }}" data-username="{{ request.user.username }}" data-email="{{ request.user.email|default:'' }}" data-avatar-url="{{ settings_avatar_url|default:'' }}" data-initials="{{ settings_initials|default:'' }}" data-avatar-color="{{ settings_avatar_color|default:'#5c6bc0' }}"></script>
+<script id="ichat-key-manager-script" src="{% static 'js/key-manager.js' %}?v=20261215-storage1" data-current-user-id="{{ request.user.pk }}" data-username="{{ request.user.username }}" data-email="{{ request.user.email|default:'' }}" data-avatar-url="{{ settings_avatar_url|default:'' }}" data-initials="{{ settings_initials|default:'' }}" data-avatar-color="{{ settings_avatar_color|default:'#5c6bc0' }}"></script>
 <script src="{% static 'js/authenticated-e2ee.js' %}?v=20261204-v12-review"></script>
 <script src="{% static 'js/cross-signing.js' %}?v=20261203-m3"></script>
-<script src="{% static 'js/key-vault.js' %}?v=20261214-bind2"></script>
+<script src="{% static 'js/key-vault.js' %}?v=20261215-storage1"></script>
 <script src="{% static 'vendor/binding-qr/qr.min.js' %}"></script>
 <script src="{% static 'js/binding-qr.js' %}?v=20261214-resume2"></script>
-<script src="{% static 'js/key-vault-ui.js' %}?v=20261214-vault2"></script>
+<script src="{% static 'js/key-vault-ui.js' %}?v=20261220-k1"></script>
 <script src="{% static 'js/private-chat-e2ee.js' %}?v=20261204-v12-review"></script>
 <script src="{% static 'js/group-chat-e2ee.js' %}?v=20261204-v12-review"></script>
-<script src="{% static 'js/android-chat.js' %}?v=20261214-native2"></script>
-<script src="{% static 'js/file-transfer.js' %}?v=20261214-t19-native1"></script>
+<script src="{% static 'js/android-chat.js' %}?v=20261216-apollo6"></script>
+<script src="{% static 'js/upload-resume.js' %}?v=20261218-t19-apollo9"></script>
+<script src="{% static 'js/download-resume.js' %}?v=20261216-t19-apollo6"></script>
+<script src="{% static 'js/history-search.js' %}?v=20261220-t19-m43"></script>
+<script src="{% static 'js/file-transfer.js' %}?v=20261218-t19-apollo9"></script>
 <script src="{% static 'js/context-menu.js' %}?v=20261207-portrait-lg5"></script>
 <script src="{% static 'js/chat-conversation-actions.js' %}?v=20261207-portrait-lg4"></script>
-<script src="{% static 'js/chat-message-actions.js' %}?v=20261204-m5"></script>
-<script src="{% static 'js/chat-connection.js' %}?v=20261215-t19-journal2"></script>
+<script src="{% static 'js/peer-avatars.js' %}?v=r1c1"></script>
+<script src="{% static 'js/chat-message-actions.js' %}?v=20261204-m5-c1"></script>
+<script src="{% static 'js/chat-connection.js' %}?v=20261215-t19-models1"></script>
 <script src="{% static 'js/chat-notifications.js' %}?v=20261005-t18-review1"></script>
 <script src="{% static 'js/e2ee-details.js' %}?v=20261214-e2ee1"></script>
-<script src="{% static 'js/liquid-glass.js' %}?v=20261208-portrait-lg10"></script>
-<script src="{% static 'js/chat.js' %}?v=20261215-t19-journal2"></script>
+<script src="{% static 'js/liquid-glass.js' %}?v=20261220-t19-m50"></script>
+<script nonce="{{ request.csp_nonce }}">const groupDocument = '{{ group_document|escapejs }}';</script>
+<script src="{% static 'js/core/navigation.js' %}?v=20261220-t19-m5"></script>
+<script src="{% static 'js/components/scroll-to-bottom.js' %}?v=20261220-t19-m5"></script>
+<script src="{% static 'js/components/emoji-picker.js' %}?v=20261220-t19-m50"></script>
+<script src="{% static 'js/components/avatar-gradients.js' %}?v=20261220-t19-m50"></script>
+<script src="{% static 'js/chat.js' %}?v=20261220-t19-m50"></script>
+<script src="{% static 'js/services/drafts.js' %}?v=20261220-t19-m5"></script>
+<script src="{% static 'js/services/chat-sync.js' %}?v=20261220-t19-m16"></script>
+<script src="{% static 'js/services/chat-send.js' %}?v=20261220-t19-m6"></script>
+<script src="{% static 'js/components/conversation-list.js' %}?v=20261220-t19-m50"></script>
+<script src="{% static 'js/components/chat-bubbles.js' %}?v=20261220-t19-m5"></script>
+<script src="{% static 'js/features/ai-assistant.js' %}?v=20261220-t19-m18"></script>
+<script src="{% static 'js/features/privacy-settings.js' %}?v=20261220-t19-m6"></script>
+<script src="{% static 'js/features/groups.js' %}?v=20261220-t19-m50"></script>
+<script src="{% static 'js/features/contacts-accounts.js' %}?v=20261220-t19-m50"></script>
+<script src="{% static 'js/features/telegram-ux.js' %}?v=20261220-t19-m35"></script>
 <script nonce="{{ request.csp_nonce }}">
   function exportLocalKeyBackup() {
     try {

@@ -8,8 +8,11 @@ from django.test import SimpleTestCase, TestCase
 
 from chat.llm import (
     ANTHROPIC_DEFAULT_MODEL,
+    AnthropicMessagesProvider,
     OpenAICompatibleProvider,
     _content_to_text,
+    _provider_opener,
+    _provider_url,
     normalize_chat_completions_endpoint,
 )
 from chat.models import UserLLMConfig
@@ -21,6 +24,43 @@ PUBLIC_ADDR_INFO = [
 
 
 class LlmEndpointNormalizationTests(SimpleTestCase):
+    @patch.dict(os.environ, {"LLM_ALLOWED_HOSTS": ""})
+    @patch("chat.llm._resolve_host", return_value=PUBLIC_ADDR_INFO)
+    def test_public_provider_bases_and_explicit_paths(self, _resolve):
+        for path, chat, catalog in (
+            ("", "/v1/chat/completions", "/v1/models"),
+            ("/v1", "/v1/chat/completions", "/v1/models"),
+            ("/api/v1/", "/api/v1/chat/completions", "/api/v1/models"),
+            ("/v1/chat/completions", "/v1/chat/completions", "/v1/models"),
+            ("/v1/models", "/v1/chat/completions", "/v1/models"),
+            ("/custom/chat", "/custom/chat", "/custom/chat/models"),
+        ):
+            root = "https://www.poke2api.com"
+            with self.subTest(path=path):
+                provider = OpenAICompatibleProvider(endpoint=root + path, api_key="test", model="demo")
+                self.assertEqual(provider.endpoint, root + chat)
+                self.assertEqual(_provider_url(root + path, catalog=True), root + catalog)
+        for path in ("/v1", "/v1/messages"):
+            provider = AnthropicMessagesProvider("test", "https://api.anthropic.com" + path)
+            self.assertEqual(provider.url, "https://api.anthropic.com/v1/messages")
+
+    @patch.dict(os.environ, {"LLM_ALLOWED_HOSTS": ""})
+    @patch("chat.llm._resolve_host", return_value=PUBLIC_ADDR_INFO)
+    @patch("chat.llm.socket.create_connection", side_effect=OSError("offline"))
+    def test_provider_connection_dials_validated_address(self, connect, _resolve):
+        from urllib.error import URLError
+
+        with self.assertRaises(URLError):
+            _provider_opener().open("https://provider.example/v1/models", timeout=5)
+        connect.assert_called_once_with(("93.184.216.34", 443), 5, None)
+
+    @patch("chat.llm._resolve_host", return_value=PUBLIC_ADDR_INFO)
+    def test_explicit_operator_host_policy_is_preserved(self, _resolve):
+        with patch.dict(os.environ, {"LLM_ALLOWED_HOSTS": "custom.example"}):
+            normalize_chat_completions_endpoint("https://custom.example/v1")
+            with self.assertRaises(ValueError):
+                normalize_chat_completions_endpoint("https://unlisted.example/v1")
+
     @patch("chat.llm._resolve_host", return_value=PUBLIC_ADDR_INFO)
     def test_4router_preset_endpoint_is_allowed(self, _mock_getaddrinfo):
         endpoint = "https://4router.net/v1/chat/completions"
@@ -70,6 +110,62 @@ class AiConfigViewTests(TestCase):
             password="test-pass",
         )
         self.client.login(username="llm-user", password="test-pass")
+
+    @patch("chat.llm._resolve_host", return_value=PUBLIC_ADDR_INFO)
+    @patch("chat.llm.urllib.request.build_opener")
+    def test_model_preview_uses_draft_without_saving(self, build, _resolve):
+        read = build.return_value.open.return_value.__enter__.return_value.read
+        read.return_value = b'{"data":[{"id":"one","name":"One"},{"id":"one"},{},{"id":"two"}]}'
+        response = self.client.post("/api/ai/models/", {
+            "endpoint": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+            "api_key": "draft-key",
+        }, content_type="application/json")
+        self.assertEqual(response.json()["models"], [
+            {"id": "one", "name": "One"}, {"id": "two", "name": "two"},
+        ])
+        req = build.return_value.open.call_args.args[0]
+        self.assertEqual(req.full_url, "https://dashscope.aliyuncs.com/compatible-mode/v1/models")
+        self.assertEqual(req.get_header("Authorization"), "Bearer draft-key")
+        self.assertFalse(UserLLMConfig.objects.exists())
+
+    @patch("chat.llm._resolve_host", return_value=PUBLIC_ADDR_INFO)
+    @patch("chat.llm.urllib.request.build_opener")
+    def test_saved_catalog_is_bound_to_assistant_and_endpoint(self, build, _resolve):
+        endpoint = "https://api.anthropic.com/v1/messages"
+        config = UserLLMConfig.objects.create(user=self.user, api_url=endpoint)
+        config.set_api_key("saved-key")
+        config.save()
+        for path, payload in [
+            ("models", {"assistant_id": "other", "endpoint": endpoint}),
+            ("models", {"endpoint": "https://api.openai.com/v1/chat/completions"}),
+            ("config", {"endpoint": "https://api.openai.com/v1/chat/completions"}),
+        ]:
+            response = self.client.post(f"/api/ai/{path}/", payload, content_type="application/json")
+            self.assertEqual(response.status_code, 400)
+        build.assert_not_called()
+        read = build.return_value.open.return_value.__enter__.return_value.read
+        read.side_effect = [
+            b'{"data":[{"id":"a","display_name":"A"}],"has_more":true,"last_id":"a"}',
+            b'{"data":[{"id":"b"}]}',
+        ]
+        response = self.client.post("/api/ai/models/", {"endpoint": endpoint}, content_type="application/json")
+        self.assertEqual(response.json()["models"], [{"id": "a", "name": "A"}, {"id": "b", "name": "b"}])
+        req = build.return_value.open.call_args.args[0]
+        self.assertEqual(req.full_url, "https://api.anthropic.com/v1/models?after_id=a")
+        self.assertEqual(req.get_header("X-api-key"), "saved-key")
+
+    @patch("chat.llm._resolve_host", return_value=PUBLIC_ADDR_INFO)
+    @patch("chat.llm.urllib.request.build_opener")
+    def test_catalog_failure_does_not_echo_upstream_errors(self, build, _resolve):
+        read = build.return_value.open.return_value.__enter__.return_value.read
+        read.side_effect = [b'{"error":"private details"}', b'not json', TimeoutError()]
+        for _ in range(3):
+            response = self.client.post("/api/ai/models/", {
+                "endpoint": "https://api.openai.com/v1",
+                "api_key": "draft-key",
+            }, content_type="application/json")
+            self.assertEqual(response.status_code, 502)
+            self.assertEqual(response.json(), {"error": "models_unavailable"})
 
     def test_status_uses_the_effective_server_fallback_model(self):
         for anthropic_key, openai_key, model, mock_mode in (

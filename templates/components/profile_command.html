@@ -1,0 +1,69 @@
+{# Keep the document proof and command ticket out of URLs and browser storage. #}
+<script nonce="{{ request.csp_nonce }}">
+  const profileCommands = (() => {
+    let proof = '{{ profile_document|escapejs }}';
+    let ticket = null;
+    let commandId = null;
+    async function control(action, operation, command = ticket) {
+      const response = await fetch("{% url 'profile-command' %}", {
+        method: 'POST', signal: AbortSignal.timeout(30000), redirect: 'error', cache: 'no-store',
+        headers: {'X-CSRFToken': document.querySelector('#profile-edit-form [name=csrfmiddlewaretoken]').value,
+                  'X-Profile-Document': proof, 'X-iChat-E2EE-Cap': 'v3'},
+        body: new URLSearchParams({action, document: proof, operation, ticket: command || ''})
+      });
+      const reply = await response.json();
+      if (!response.ok) throw new Error('资料或会话已变化，请重新加载确认');
+      return reply;
+    }
+    return {
+      proof: () => proof,
+      restore: () => control('restore', '', null),
+      async begin(operation) {
+        if (ticket) {
+          const prior = await control('status', operation);
+          if (!['failed', 'expired', 'cancelled'].includes(prior.state)) {
+            throw new Error('请重新加载并核对上次保存结果');
+          }
+          ticket = null;
+        }
+        const command = await control('begin', operation);
+        if (!command.ticket || !command.id || command.operation !== operation || command.state !== 'pending')
+          throw new Error('无法确认编辑请求');
+        commandId = command.id;
+        ticket = command.ticket;
+        return ticket;
+      },
+      async inspect(command, cancel = false) {
+        if (!command || command !== ticket) throw new Error('编辑请求已变化');
+        const result = await control(cancel ? 'cancel' : 'status', 'avatar', command);
+        if (command !== ticket || result.id !== commandId ||
+            !['pending','processing','committed','failed','cancelled','expired'].includes(result.state) ||
+            result.operation !== 'avatar') throw new Error('头像请求已变化');
+        // Inspection and close may race. Only the flow owning the final
+        // decision can retire the ticket, never a late status response.
+        return result;
+      },
+      retireAvatar(command, result) {
+        if (command === ticket && result.operation === 'avatar' &&
+            ['failed', 'expired', 'cancelled'].includes(result.state)) ticket = null;
+      },
+      async settle() {
+        const prior = await control('status', '');
+        if (prior.state === 'pending') await control('cancel', '');
+      },
+      matchesAvatar(command, data) {
+        return !!command && ticket === command && data.id === commandId &&
+          data.operation === 'avatar' && data.state === 'committed';
+      },
+      refresh(next) {
+        if (ticket) return false;
+        proof = next;
+        return true;
+      },
+      complete(next) {
+        proof = next;
+        ticket = null;
+      }
+    };
+  })();
+</script>

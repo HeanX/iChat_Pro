@@ -132,10 +132,12 @@ WebSocket group recall — 3
 """
 
 import base64
+import hashlib
 import json
 import shutil
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 from asgiref.sync import async_to_sync
 from channels.db import database_sync_to_async
@@ -143,7 +145,10 @@ from channels.testing import WebsocketCommunicator
 from django.conf import settings as dj_settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase, TransactionTestCase, override_settings
+from django.test.client import BOUNDARY, MULTIPART_CONTENT, encode_multipart
+from django.utils import timezone
 
 from chat.tests.fixtures import register_test_message_keys
 from chat.errors import REGISTRY, UNSUPPORTED_PROTOCOL_CLOSE_CODE
@@ -152,6 +157,7 @@ from chat.models import (
     ConversationEvent,
     ConversationMember,
     EncryptedFile,
+    EncryptedFileChunk,
     EncryptedFileKey,
     EncryptedMessage,
     GroupMessage,
@@ -918,12 +924,114 @@ class FileApiHttpTests(MessagingHttpBase):
             content_type="application/json",
         )
 
+    def test_resume_at_capacity_checks_original_metadata(self):
+        first = self.post_upload(self.upload_payload())
+        self.assertEqual(first.status_code, 201)
+        for i in range(4):
+            self.assertEqual(self.post_upload(self.upload_payload(client_file_id=f"extra-{i}")).status_code, 201)
+        self.assertEqual(self.post_upload(self.upload_payload(client_file_id="overflow")).status_code, 429)
+        resumed = self.post_upload(self.upload_payload())
+        self.assertEqual(resumed.status_code, 200)
+        self.assertEqual(resumed.json()["upload_id"], first.json()["upload_id"])
+        self.assertEqual(self.post_upload(self.upload_payload(total_size_bytes=33)).status_code, 409)
+        self.assertEqual(self.post_upload(self.upload_payload(metadata_nonce="other")).status_code, 409)
+
+    def upload_one_chunk(self, client_file_id):
+        payload = self.upload_payload(client_file_id=client_file_id)
+        client = self.client_for(self.alice)
+        upload = self.post_upload(payload, client=client).json()
+        ef = EncryptedFile.objects.get(pk=upload["file_id"])
+        ciphertext = b"x" * 32
+        self.assertEqual(self.put_chunk(client, ef, ciphertext).status_code, 200)
+        return client, payload, ef, ciphertext
+
+    def put_chunk(self, client, ef, ciphertext):
+        data = encode_multipart(BOUNDARY, {
+            "chunk": SimpleUploadedFile("chunk.bin", ciphertext),
+            "nonce": B64_12,
+            "auth_tag": B64_16,
+            "ciphertext_sha256": hashlib.sha256(ciphertext).hexdigest(),
+        })
+        return client.put(
+            f"/api/files/uploads/{ef.upload_id}/chunks/0/", data=data, content_type=MULTIPART_CONTENT,
+        )
+
+    def complete_upload(self, client, ef, ciphertext):
+        return client.post(
+            f"/api/files/uploads/{ef.upload_id}/complete/",
+            data=json.dumps({"ciphertext_sha256": hashlib.sha256(ciphertext).hexdigest()}),
+            content_type="application/json",
+        )
+
+    def test_completed_upload_reports_the_same_expiry_on_resume(self):
+        client, payload, ef, ciphertext = self.upload_one_chunk("t13-complete-expiry")
+        complete = self.complete_upload(client, ef, ciphertext)
+        self.assertEqual(complete.status_code, 200, complete.content)
+        resumed = self.post_upload(payload, client=client)
+        self.assertEqual(resumed.status_code, 200, resumed.content)
+        ef.refresh_from_db()
+        self.assertEqual(complete.json()["expires_at"], ef.expires_at.isoformat())
+        self.assertEqual(resumed.json()["expires_at"], complete.json()["expires_at"])
+
+    def test_complete_after_database_failure_reuses_chunks_and_is_idempotent(self):
+        client, payload, ef, ciphertext = self.upload_one_chunk("t13-complete-recovery")
+        chunk_path = self._media_root / EncryptedFileChunk.objects.get(file=ef).storage_path
+        with patch.object(EncryptedFile, "save", side_effect=OSError("interrupted before commit")):
+            with self.assertRaisesRegex(OSError, "interrupted before commit"):
+                self.complete_upload(client, ef, ciphertext)
+
+        ef.refresh_from_db()
+        self.assertEqual(ef.status, EncryptedFile.Status.UPLOADING)
+        self.assertEqual(chunk_path.read_bytes(), ciphertext)
+        self.assertEqual(self.post_upload(payload, client=client).json()["uploaded_chunks"], [0])
+
+        with self.captureOnCommitCallbacks(execute=True) as callbacks:
+            complete = self.complete_upload(client, ef, ciphertext)
+        self.assertEqual(complete.status_code, 200, complete.content)
+        self.assertEqual(len(callbacks), 2)
+        self.assertFalse(chunk_path.exists())
+        ef.refresh_from_db()
+        self.assertEqual((self._media_root / ef.storage_path).read_bytes(), ciphertext)
+        self.assertIsNone(EncryptedFileChunk.objects.get(file=ef).storage_path)
+        with self.captureOnCommitCallbacks(execute=True) as replay_callbacks:
+            replay = self.complete_upload(client, ef, ciphertext)
+        self.assertEqual(replay.status_code, 200)
+        self.assertEqual(replay.json(), complete.json())
+        self.assertEqual(replay_callbacks, [])
+        self.assertEqual(self.complete_upload(client, ef, b"wrong hash").status_code, 400)
+        self.assertEqual((self._media_root / ef.storage_path).read_bytes(), ciphertext)
+
+    def test_resume_reuploads_chunks_missing_after_legacy_cleanup(self):
+        client, payload, ef, ciphertext = self.upload_one_chunk("t13-legacy-missing")
+        chunk = EncryptedFileChunk.objects.get(file=ef)
+        (self._media_root / chunk.storage_path).unlink()
+        chunk.storage_path = None
+        chunk.save(update_fields=["storage_path"])
+        resumed = self.post_upload(payload, client=client)
+        self.assertEqual(resumed.json()["uploaded_chunks"], [])
+        self.assertEqual(self.complete_upload(client, ef, ciphertext).json()["error"], "upload_incomplete")
+        self.assertEqual(self.put_chunk(client, ef, ciphertext).status_code, 200)
+        self.assertEqual(EncryptedFileChunk.objects.filter(file=ef).count(), 1)
+        self.assertEqual(self.complete_upload(client, ef, ciphertext).status_code, 200)
+
+    def test_expired_uploads_do_not_consume_active_slots(self):
+        for i in range(5):
+            self.assertEqual(self.post_upload(self.upload_payload(client_file_id=f"expired-{i}")).status_code, 201)
+        EncryptedFile.objects.update(expires_at=timezone.now())
+
+        expired = self.post_upload(self.upload_payload(client_file_id="expired-0"))
+        self.assertEqual(expired.status_code, 410)
+        self.assertEqual(expired.json()["error"], "upload_expired")
+        self.assertEqual(self.post_upload(self.upload_payload(client_file_id="fresh")).status_code, 201)
+
     def test_file_01_missing_metadata_is_rejected(self):
         cases = {
             "client_file_id": self.upload_payload(client_file_id=""),
             "conversation_type": self.upload_payload(conversation_type="team"),
             "message_kind": self.upload_payload(message_kind="hologram"),
             "chunk_count": self.upload_payload(chunk_count=0),
+            "empty": self.upload_payload(total_size_bytes=0),
+            "negative": self.upload_payload(total_size_bytes=-1),
         }
         for label, payload in cases.items():
             with self.subTest(field=label):
@@ -1019,6 +1127,28 @@ class FileApiHttpTests(MessagingHttpBase):
         )
         self.assertEqual(response.status_code, 404)
         self.assertEqual(response.json()["error"], "file_not_found")
+
+    def test_attachment_message_replay_acknowledges_the_original_without_a_second_event(self):
+        ef = self.create_available_file(client_file_id="t13-lost-file-ack")
+        for holder in (self.alice, self.bob):
+            EncryptedFileKey.objects.create(
+                file=ef, holder=holder, sender=self.alice,
+                encrypted_file_key="k", nonce=B64_12, auth_tag=B64_16,
+            )
+        payload = _private_payload(self.conv_ab.pk, self.bob.pk, ef.client_file_id)
+        payload.update(conversation_type="single", message_type="file")
+        body = json.dumps(payload)
+        client = self.client_for(self.alice)
+        url = f"/api/files/{ef.pk}/messages/"
+
+        first = client.post(url, data=body, content_type="application/json")
+        self.assertEqual(first.status_code, 201, first.content)
+        replay = client.post(url, data=body, content_type="application/json")
+        self.assertEqual(replay.status_code, 200, replay.content)
+        self.assertFalse(replay.json()["created"])
+        self.assertEqual(replay.json()["message_id"], first.json()["message_id"])
+        self.assertEqual(EncryptedMessage.objects.filter(client_message_id=ef.client_file_id).count(), 1)
+        self.assertEqual(ConversationEvent.objects.filter(conversation=self.conv_ab).count(), 1)
 
     def test_file_11_registered_file_type_mismatch_is_reachable(self):
         """The REGISTERED `file_type_mismatch` code, not its unregistered twin.

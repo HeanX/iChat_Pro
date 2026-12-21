@@ -136,6 +136,8 @@ function buildMobileStateHarness(overrides = {}) {
       addEventListener: () => {},
     },
     conversations: overrides.conversations || [],
+    activeImageViewer: null,
+    filePreviewCache: new Map(),
     lastSidebarView: overrides.lastSidebarView || 'chat',
     isSelectingMessages: Boolean(overrides.isSelectingMessages),
     navigateSidebar: (view) => {
@@ -194,6 +196,122 @@ test('P0-1: backToSidebar and handleMobileNavigation synchronize .chat-window-ac
   assert.equal(h.elements['sidebar-container'].classList.contains('hidden'), false);
   assert.equal(h.context.window.location.hash, '');
   assert.equal(h.elements['mobile-liquid-dock-nav'].classList.contains('mobile-dock-hidden'), false);
+});
+
+test('Android restores the wide selection on rotating to portrait and leaves normal history back intact', () => {
+  for (const [selected, elementId, hash] of [
+    ['activeChatId', 'active-chat-window', '#chat-open'],
+    ['activeSpecialChatId', 'ai-assistant-window', '#ai-assistant-open'],
+  ]) {
+    const h = buildMobileStateHarness({ innerWidth: 840 });
+    const listeners = {};
+    h.context.window.iChatAndroid = {};
+    h.context.window.addEventListener = (event, callback) => { listeners[event] = callback; };
+    h.context.activeChatId = null;
+    h.context.activeSpecialChatId = null;
+    h.context[selected] = 1;
+    h.elements[elementId].classList.remove('hidden');
+    vm.runInNewContext(extractSlice(CHAT_JS, '// Window resize to restore desktop sidebar layout',
+      '  setupMobileViewportHandler();'), h.context);
+
+    h.context.window.innerWidth = 390;
+    listeners.resize();
+    assert.equal(h.context.window.location.hash, hash);
+    assert.equal(h.layout.classList.contains('chat-window-active'), true);
+    assert.equal(h.elements['sidebar-container'].classList.contains('hidden'), true);
+
+    h.context.window.location.hash = '';
+    listeners.hashchange({ type: 'hashchange' });
+    listeners.resize();
+    assert.equal(h.context.window.location.hash, '');
+    assert.equal(h.layout.classList.contains('chat-window-active'), false);
+    assert.equal(h.elements['sidebar-container'].classList.contains('hidden'), false);
+  }
+});
+
+test('Android back dismisses the attachment send confirmation before navigating the chat', () => {
+  const h = buildMobileStateHarness({ innerWidth: 390, hash: '#chat-open' });
+  h.elements['active-chat-window'].classList.remove('hidden');
+  h.context.handleMobileNavigation();
+  let confirmationOpen = true;
+  h.context.window.iChatFileTransfer = {
+    dismissImageUpload() {
+      const wasOpen = confirmationOpen;
+      confirmationOpen = false;
+      return wasOpen;
+    },
+  };
+  assert.equal(h.context.handleMobileBack(), 'handled');
+  assert.equal(confirmationOpen, false);
+  assert.equal(h.context.window.location.hash, '#chat-open');
+  assert.equal(h.context.handleMobileBack(), 'unhandled');
+});
+
+test('chat image previews bound cached blobs and release the thumbnail and viewer URLs', async () => {
+  const cache = new Map(), requests = [], urls = new Map();
+  let id = 0, late;
+  const h = buildMobileStateHarness();
+  const { context } = h;
+  context.FILE_PREVIEW_CACHE_MAX_BYTES = 6;
+  context.FILE_PREVIEW_CACHE_MAX_ENTRIES = 2;
+  context.filePreviewCache = cache;
+  context.URL = {
+    createObjectURL(blob) { const url = 'blob:preview-' + ++id; urls.set(url, blob); return url; },
+    revokeObjectURL(url) { urls.delete(url); },
+  };
+  context.console = console;
+  context.findLoadedMessageById = () => null;
+  const image = {
+    listeners: {},
+    addEventListener(name, callback) { this.listeners[name] = callback; },
+    removeAttribute(name) { delete this[name]; },
+  };
+  context.document.createElement = () => image;
+  const frame = {
+    isConnected: true,
+    classList: new FakeClassList(),
+    closest: () => null,
+    replaceChildren(...children) { this.children = children; },
+  };
+  const viewer = h.elements['image-preview-viewer'];
+  viewer._queryMap['.image-preview-full'] = {
+    removeAttribute(name) { delete this[name]; },
+  };
+  context.ensureImagePreviewViewer = () => viewer;
+  context.updateImageViewerTransform = () => {};
+  context.window.iChatFileTransfer = {
+    fetchAndDecryptFile(fileId) {
+      requests.push(fileId);
+      if (fileId === 7) return new Promise(resolve => { late = resolve; });
+      return Promise.resolve({ blob: new Blob([fileId === 3 ? '3333' : '12'], { type: 'image/png' }) });
+    },
+  };
+  const BUBBLES_JS = fs.readFileSync(path.join(ROOT, 'static/js/components/chat-bubbles.js'), 'utf8');
+  const preview = extractSlice(BUBBLES_JS, 'function loadFileImagePreview(', 'function ensureImagePreviewViewer(');
+  const viewerActions = extractSlice(BUBBLES_JS, 'function openImagePreviewViewer(', '// P4 T19: inside the desktop shell');
+  vm.runInNewContext(preview + viewerActions, context);
+
+  const div = { querySelector: selector => selector === '.file-image-frame' ? frame : null };
+  context.applyImagePreviewToBubble(div, 1, 'single');
+  await new Promise(setImmediate);
+  assert.equal(urls.size, 1);
+  image.listeners.load();
+  assert.equal(urls.size, 0, 'the decoded thumbnail does not retain its object URL');
+  await context.loadFileImagePreview('2', 2, 'single');
+  await context.loadFileImagePreview('3', 3, 'single');
+  assert.deepEqual([...cache.keys()], ['2', '3']);
+  await frame.onclick({ preventDefault() {}, stopPropagation() {} });
+  assert.deepEqual(requests, [1, 2, 3, 1], 'opening an evicted thumbnail reloads its original');
+  assert.equal(urls.size, 1);
+  context.closeImagePreviewViewer();
+  assert.equal(urls.size, 0);
+  assert.equal(viewer._queryMap['.image-preview-full'].src, undefined);
+
+  const pending = context.loadFileImagePreview('7', 7, 'single');
+  context.backToSidebar();
+  late({ blob: new Blob(['late'], { type: 'image/png' }) });
+  await pending;
+  assert.equal(cache.size, 0, 'a response arriving after navigation cannot refill the cache');
 });
 
 test('P0-1: handleMobileNavigation preserves server-rendered standalone panels on resize', () => {
@@ -432,8 +550,12 @@ test('Android WebView hard contracts and SVG/hash invariants remain intact', () 
     LIQUID_GLASS_JS.includes("barEl.addEventListener('pointercancel', cancelPointer)"),
     'pointercancel cancels drag without triggering navigation'
   );
+  const AI_ASSISTANT_JS = fs.readFileSync(
+    path.join(__dirname, '../../../static/js/features/ai-assistant.js'),
+    'utf8'
+  );
   assert.ok(
-    CHAT_JS.includes("window.location.hash !== '#ai-assistant-open'"),
+    AI_ASSISTANT_JS.includes("window.location.hash !== '#ai-assistant-open'"),
     'openAiAssistant compares hash with leading #'
   );
   assert.ok(

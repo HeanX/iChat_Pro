@@ -155,7 +155,7 @@
     const title = find('#key-vault-title');
     const titles = {
       manage: 'manage_vault', pin: disablePin ? 'pin_disable' : client.enabledSlots?.includes(vault.PIN) ? 'pin_change' : 'pin_enable',
-      backup: 'recovery', revoke: 'manage_device', tier2: 'tier2', root: 'reset_confirm',
+      reminder: 'backup_pending', backup: 'recovery', revoke: 'manage_device', tier2: 'tier2', root: 'reset_confirm',
       'root-warning': 'reset_confirm', setup: 'create', unlock: 'backup_title'
     };
     const titleKey = titles[name] || 'title';
@@ -254,11 +254,17 @@
     if (el.hidden) return;
     el.dataset.synced = String(info.hasActiveRoamingKey);
     find('[data-vault-sync-summary]').textContent = info.hasActiveRoamingKey
-      ? t('compat_synced', info.activeKeyVersion)
-      : t('compat_unsynced', info.activeKeyVersion);
+      ? t('compat_synced')
+      : t('compat_unsynced');
+    const desc = find('[data-vault-sync-desc]');
+    if (desc) {
+      desc.textContent = info.hasActiveRoamingKey
+        ? t('compat_synced_desc')
+        : t('compat_unsynced_desc');
+    }
     const gap = find('[data-vault-history-gap]');
     gap.hidden = !client.missingVersions?.length;
-    gap.textContent = gap.hidden ? '' : t('history_gap', client.missingVersions.map(v => 'v' + v).join(', '));
+    gap.textContent = gap.hidden ? '' : t('history_gap');
   }
 
   function syncRoamingCompat() {
@@ -663,6 +669,19 @@
     }
   }
 
+  // Only a per-account reminder survives reload. Never store the recovery text.
+  const pendingKey = 'ichat:backup-pending:' + client.uid;
+  function pendingBackup() {
+    try { return localStorage.getItem(pendingKey) === '1'; }
+    catch { return showing === 'backup'; }
+  }
+  function markPending(pending) {
+    try {
+      if (pending) localStorage.setItem(pendingKey, '1');
+      else localStorage.removeItem(pendingKey);
+    } catch { /* Storage may be unavailable in a private WebView. */ }
+  }
+
   function startConnection() {
     if (!connection) connection = client.connect().catch(error => {
       retryStartup = online && transientSyncError(error);
@@ -674,6 +693,7 @@
         const recovery = vault.generateRecovery();
         try {
           await client.initialize(recovery);
+          markPending(true);
           view('backup');
           forms.backup.querySelector('[data-vault-recovery]').textContent = recovery;
         } catch (error) {
@@ -684,6 +704,7 @@
         state = client.state;
       }
       connected = true;
+      if (state === 'unlocked' && pendingBackup() && !panel.open) view('reminder');
       // beforeChat may reconnect after the eager startup failed, before
       // the retry timer fires. A leftover retry dialog blocks syncStep.
       if (showing === 'retry' && !busy) {
@@ -701,7 +722,17 @@
 
   async function signOut(mode, url) {
     if (signingOut) return;
+    if (showing === 'backup' && !window.confirm(t('leave_backup'))) return;
+    if (online && showing !== 'backup' && mode === 'normal' && client.state === 'unlocked') {
+      let otherActive = false;
+      try {
+        const devices = await client.listDevices();
+        otherActive = devices.some(d => !d.is_current && !d.is_revoked && d.is_active);
+      } catch { /* Fall back to a warning when device status is unavailable. */ }
+      if (!window.confirm(t(otherActive ? 'logout_unlock' : 'logout_single'))) return;
+    }
     signingOut = true;
+    window.dispatchEvent(new Event('ichat:session-leaving'));
     vault.cancelVaultUpdate();
     try {
       const csrf = /(?:^|;\s*)csrftoken=([^;]+)/.exec(document.cookie);
@@ -716,6 +747,7 @@
       const result = await response.json();
       if ((response.status === 409 && result.error === 'session_mismatch') ||
           (response.status === 403 && result.error === 'device_revoked')) {
+        window.dispatchEvent(new Event('ichat:session-ended'));
         clearInputs();
         vault.stopChat?.();
         await client.discardRevokedSession();
@@ -723,16 +755,29 @@
         return;
       }
       if (!response.ok || !result.redirect_url) throw new vault.VaultError('logout_failed');
+      window.dispatchEvent(new Event('ichat:session-ended'));
       try {
         await client.logout(mode);
+        if (mode === 'public') markPending(false);
       } finally {
         clearInputs();
         window.location.assign(result.redirect_url);
       }
     } catch (error) {
       signingOut = false;
+      window.dispatchEvent(new Event('ichat:session-kept'));
       throw error;
     }
+  }
+
+  async function chooseUnlockPath(next) {
+    manual = true;
+    while (syncing) await new Promise(resolve => setTimeout(resolve, 50));
+    resumeConnect = false;
+    if (client.state === 'unlocked') return finish();
+    if (client.onlinePairing) await client.cancelPairing();
+    releaseEnrollment?.();
+    await next();
   }
 
   const clicks = {
@@ -749,20 +794,20 @@
         wake();
       } else if (!blocked()) finish();
     },
-    saved: finish,
+    saved: () => {
+      markPending(false);
+      finish();
+    },
+    'backup-confirmed': () => {
+      markPending(false);
+      finish();
+    },
+    'secure-device': () => manage(),
     copy: async () => {
       await navigator.clipboard.writeText(forms.backup.querySelector('[data-vault-recovery]').textContent);
       setStatus(t('copied'), 'success');
     },
-    manual: async () => {
-      manual = true;
-      while (syncing) await new Promise(resolve => setTimeout(resolve, 50));
-      resumeConnect = false;
-      if (client.state === 'unlocked') return finish();
-      if (client.onlinePairing) await client.cancelPairing();
-      releaseEnrollment?.();
-      await clicks['pair-start']();
-    },
+    manual: () => chooseUnlockPath(clicks['pair-start']),
     online: async () => {
       manual = false;
       retries = 0;
@@ -967,6 +1012,7 @@
           const type = values.get('credential_type');
           if (type === vault.PIN) vault.validatePin(values.get('credential'), false);
           await client.unlock(type, values.get('credential'));
+          if (type === vault.RECOVERY && client.state === 'unlocked') markPending(false);
           if (client.state === 'unlocked') finish();
           else await openState();
           break;
@@ -1002,6 +1048,7 @@
           try {
             if (!form.elements.saved.checked || !recoveryKey) throw new vault.VaultError('invalid_recovery_key');
             await client.resetRoot(values.get('password'), recoveryKey, values.get('pin') || null);
+            markPending(false);
             // The reset cycles the Django session. Its old socket must be replaced.
             signingOut = true;
             clearInputs();
@@ -1016,7 +1063,12 @@
   });
 
   document.addEventListener('click', event => {
-    if (canPreview() && event.target.closest('[data-key-restore], [data-open-key-vault]')) {
+    if (canPreview() && event.target.closest('[data-key-backup], [data-open-key-vault]')) {
+      event.preventDefault();
+      void action(() => chooseUnlockPath(openState));
+      return;
+    }
+    if (canPreview() && event.target.closest('[data-key-restore]')) {
       event.preventDefault();
       void action(clicks.manual);
       return;
@@ -1037,11 +1089,25 @@
 
   vault.renderSyncStatus = (subtitle, label) => {
     if (!online || client.state !== 'unlocked') return;
-    const { activeKeyVersion, hasActiveRoamingKey } = client.compatSyncStatus();
+    const { hasActiveRoamingKey } = client.compatSyncStatus();
+    const hasGap = Boolean(client.missingVersions?.length);
     if (subtitle) subtitle.textContent = t('manage_vault');
-    if (label) label.textContent = client.missingVersions.length
-      ? t('history_gap', client.missingVersions.map(v => 'v' + v).join(', '))
-      : t(hasActiveRoamingKey ? 'compat_synced' : 'compat_unsynced', activeKeyVersion);
+    if (label) label.textContent = t(hasActiveRoamingKey ? 'compat_synced' : 'compat_unsynced');
+    const historyNote = document.getElementById('key-history-note');
+    if (historyNote) {
+      historyNote.hidden = !hasGap;
+      historyNote.textContent = hasGap ? t('history_gap') : '';
+    }
+    const syncPill = document.getElementById('key-sync-state-display');
+    if (syncPill) {
+      const stateKey = !hasActiveRoamingKey
+        ? 'privacy_sync_pending'
+        : hasGap
+          ? 'privacy_sync_partial'
+          : 'privacy_sync_ok';
+      syncPill.textContent = window.t?.(stateKey) || (hasActiveRoamingKey ? 'Synced' : 'Update needed');
+      syncPill.dataset.state = !hasActiveRoamingKey ? 'warn' : hasGap ? 'partial' : 'ok';
+    }
   };
   vault.sessionState = () => ({
     ready: connected, unlocked: client.state === 'unlocked', managed: vault.managed(manager.accountId()),
@@ -1075,6 +1141,7 @@
     if (resetting) { revokeDeferred = { scope }; return; }
     if (signingOut) return;
     signingOut = true;
+    window.dispatchEvent(new Event('ichat:session-ended'));
     vault.cancelVaultUpdate();
     clearInputs();
     view('retry', t('revoked'));

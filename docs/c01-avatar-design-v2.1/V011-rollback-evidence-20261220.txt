@@ -1,0 +1,26 @@
+command=scripts/check_profile_avatar.py --check
+flag=unset (legacy)
+exit=0
+Chromium 159.0.8154.112
+desk owner image False group image False
+desk owner image False group image True
+desk legacy replay, denied storage and read-only recovery OK
+desk late birthday response suppressed and reloaded OK
+desk owner image True group image False
+desk owner image True group image True
+desk local group upload, lost response and status recovery OK
+desk standalone and first paint OK
+desk reload discarded editor OK
+desk standalone group status recovery OK
+desk ended session ignored committed response OK
+touch owner image False group image False
+touch owner image False group image True
+touch legacy replay, denied storage and read-only recovery OK
+touch late birthday response suppressed and reloaded OK
+touch owner image True group image False
+touch owner image True group image True
+touch local group upload, lost response and status recovery OK
+touch standalone and first paint OK
+touch reload discarded editor OK
+touch standalone group status recovery OK
+touch ended session ignored committed response OK

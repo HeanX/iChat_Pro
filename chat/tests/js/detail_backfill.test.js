@@ -40,7 +40,9 @@ function findChatJs() {
 }
 
 const chatJsPath = findChatJs();
-const chatSource = fs.readFileSync(chatJsPath, 'utf8');
+const chatSyncPath = path.join(path.dirname(chatJsPath), 'services', 'chat-sync.js');
+const chatSource = fs.readFileSync(chatJsPath, 'utf8')
+  + (fs.existsSync(chatSyncPath) ? '\n' + fs.readFileSync(chatSyncPath, 'utf8') : '');
 
 // ---------------------------------------------------------------------------
 // Extract top-level declarations from the production source by name.

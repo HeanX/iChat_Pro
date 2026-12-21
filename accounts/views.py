@@ -18,7 +18,7 @@ from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, models, transaction
+from django.db import IntegrityError, OperationalError, models, transaction
 from django.core.files.base import ContentFile
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -35,7 +35,9 @@ from chat.services.messaging import check_locked_actor
 from .e2ee_access import REVOKED, error_response, logout_scope, request_session, session_access
 from .e2ee_vault import end_device_session, revocation_scope
 from .email_auth import INVALID_CODE, REGISTRATION, consume_email_code
+from . import profile_commands as writes
 from .forms import ProfileForm, RegistrationForm
+from .login_step import begin_login_step
 from .models import (
     Contact,
     FriendRequest,
@@ -43,7 +45,7 @@ from .models import (
     KeyTrust,
     UserChatFolderSettings,
     UserGeneralSettings,
-    UserPrivacySettings,
+    UserPrivacySettings, authorized_avatar_url, is_avatar_peer, may_see_avatar,
     UserProfile,
     UserPublicKey,
     UserKeyVault,
@@ -303,6 +305,9 @@ def login_view(request):
             )
 
             if user is not None:
+                step_response = begin_login_step(request, user, _safe_next_url(next_url))
+                if step_response is not None:
+                    return step_response
                 login(request, user)
                 request.session.pop('sync_login', None)
                 messages.success(
@@ -483,6 +488,7 @@ def _sidebar_conversations_context(request):
 
 
 @login_required(login_url='login')
+@never_cache
 def contact_list_view(request):
     """Show the user's contacts and pending incoming friend requests."""
 
@@ -511,21 +517,12 @@ def contact_list_view(request):
 
 
 def _avatar_url(request, user):
-    """Return absolute avatar image URL for a user, or empty string if none set."""
-    try:
-        if user.profile and user.profile.avatar:
-            timestamp = int(user.profile.updated_at.timestamp())
-            return request.build_absolute_uri(f"{user.profile.avatar.url}?t={timestamp}")
-    except Exception:
-        try:
-            if user.profile and user.profile.avatar:
-                return request.build_absolute_uri(user.profile.avatar.url)
-        except Exception:
-            pass
-    return ''
+    url = authorized_avatar_url(request.user.pk, user)
+    return request.build_absolute_uri(url) if url else ''
 
 
 @login_required(login_url='login')
+@never_cache
 def search_users(request):
     """Search for users by username, nickname, or user ID (JSON endpoint)."""
     query = request.GET.get('q', '').strip()
@@ -799,22 +796,36 @@ def contact_chat_view(request, contact_id):
 
 @login_required(login_url='login')
 def avatar_editor_view(request):
-    """Render the avatar crop/edit page."""
-    return render(request, 'pages/avatar_editor.html')
+    # The old cross-document editor cannot prove which window chose the file.
+    return redirect('profile_edit')
+
+
+def _command_error(exc):
+    if isinstance(exc, writes.Rejected):
+        return exc.response()
+    if isinstance(exc, IntegrityError):
+        return JsonResponse({'error': 'profile_conflict'}, status=409)
+    return JsonResponse({'error': 'profile_temporarily_unavailable'}, status=503)
 
 
 @login_required(login_url='login')
 @require_POST
-def avatar_crop_save_view(request):
-    """Accept a base64 cropped image, save it to the user's profile."""
-    cropped_data = request.POST.get('cropped_data', '').strip()
+@never_cache
+def profile_command_view(request):
+    try:
+        return writes.control(request)
+    except (writes.Rejected, IntegrityError, OperationalError) as exc:
+        return _command_error(exc)
+
+
+def _decode_avatar(cropped_data):
     if not cropped_data:
-        return JsonResponse({'error': 'no_data'}, status=400)
+        raise writes.Rejected('no_data', 400)
 
     # Strip the data URL prefix (data:image/jpeg;base64,...)
     match = re.match(r'^data:image/(?P<fmt>\w+);base64,(?P<data>.+)$', cropped_data)
     if not match:
-        return JsonResponse({'error': 'invalid_data'}, status=400)
+        raise writes.Rejected('invalid_data', 400)
 
     fmt = match.group('fmt').lower()
     if fmt not in ('jpeg', 'jpg', 'png', 'webp'):
@@ -824,16 +835,16 @@ def avatar_crop_save_view(request):
     try:
         raw = base64.b64decode(match.group('data'), validate=True)
     except Exception:
-        return JsonResponse({'error': 'decode_error'}, status=400)
+        raise writes.Rejected('decode_error', 400)
     if len(raw) > MAX_AVATAR_UPLOAD_BYTES:
-        return JsonResponse({'error': 'image_too_large'}, status=400)
+        raise writes.Rejected('image_too_large', 400)
 
     try:
         with Image.open(io.BytesIO(raw)) as image:
             image.verify()
         with Image.open(io.BytesIO(raw)) as image:
             if image.width * image.height > MAX_AVATAR_PIXELS:
-                return JsonResponse({'error': 'image_too_large'}, status=400)
+                raise writes.Rejected('image_too_large', 400)
             image = image.convert('RGBA' if ext == 'png' else 'RGB')
             normalized = io.BytesIO()
             save_format = 'JPEG' if ext == 'jpg' else ext.upper()
@@ -845,126 +856,188 @@ def avatar_crop_save_view(request):
                 image.save(normalized, format=save_format, quality=90, optimize=True)
             raw = normalized.getvalue()
     except (UnidentifiedImageError, OSError, ValueError):
-        return JsonResponse({'error': 'invalid_image'}, status=400)
+        raise writes.Rejected('invalid_image', 400)
+    return ContentFile(raw), ext
 
-    profile, _ = UserProfile.objects.get_or_create(user=request.user)
 
-    filename = f'avatar_{request.user.id}.{ext}'
-    profile.avatar.save(filename, ContentFile(raw), save=True)
+def _notify_avatar(user_id, version):
+    from .avatar_events import notify_subject
 
-    avatar_url = ''
-    try:
-        timestamp = int(profile.updated_at.timestamp())
-        avatar_url = request.build_absolute_uri(f"{profile.avatar.url}?t={timestamp}")
-    except Exception:
+    if UserProfile.objects.filter(user_id=user_id, avatar_revision=version).exists():
+        notify_subject(user_id, version)
+
+
+def _locked_refresh(request):
+    uid, digest, instance, profile_id, _, _ = writes.unpack(
+        request.headers['X-Avatar-Refresh'], writes.DOCUMENT_SALT)
+    if uid != request.user.pk or digest != writes.scope(request):
+        raise writes.Rejected('profile_session_changed', 403)
+    profile = writes.lock_actor(request)
+    if profile.pk != profile_id:
+        raise writes.Rejected('stale_profile')
+    return profile, instance
+
+
+@login_required(login_url='login')
+@require_GET
+@never_cache
+def peer_avatar_view(request, user_id):
+    if 'X-Avatar-Refresh' in request.headers:
         try:
-            avatar_url = request.build_absolute_uri(profile.avatar.url)
-        except Exception:
-            pass
+            with transaction.atomic():
+                _locked_refresh(request)
+                return _peer_avatar(request.user.pk, user_id)
+        except (writes.Rejected, OperationalError) as exc:
+            return _command_error(exc)
+    return _peer_avatar(request.user.pk, user_id)
 
-    # Find contacts and active conversation members to notify of profile change
-    peer_ids = set()
-    try:
-        from django.db.models import Q
-        from chat.models import ConversationMember
-        from .models import Contact
 
-        contacts = Contact.objects.filter(Q(user=request.user) | Q(contact=request.user))
-        for c in contacts:
-            peer_ids.add(c.contact_id if c.user_id == request.user.id else c.user_id)
-
-        my_convs = ConversationMember.objects.filter(
-            user=request.user,
-            status=ConversationMember.Status.ACTIVE
-        ).values_list('conversation_id', flat=True)
-        
-        other_members = ConversationMember.objects.filter(
-            conversation_id__in=my_convs,
-            status=ConversationMember.Status.ACTIVE
-        ).exclude(user=request.user).values_list('user_id', flat=True)
-        
-        peer_ids.update(other_members)
-    except Exception:
-        pass
-
-    # Broadcast event via Channels
-    try:
-        from channels.layers import get_channel_layer
-        from asgiref.sync import async_to_sync
-        channel_layer = get_channel_layer()
-        if channel_layer:
-            display_name = profile.nickname or request.user.get_full_name() or request.user.username
-            for pid in peer_ids:
-                async_to_sync(channel_layer.group_send)(
-                    f"user_{pid}",
-                    {
-                        "type": "profile.updated",
-                        "data": {
-                            "user_id": request.user.id,
-                            "username": request.user.username,
-                            "display_name": display_name,
-                            "avatar_url": avatar_url,
-                        }
-                    }
-                )
-    except Exception:
-        pass
-
+def _peer_avatar(viewer, user_id):
+    if not is_avatar_peer(viewer, user_id):
+        raise Http404
+    profile = get_object_or_404(UserProfile.objects.select_related('user'), user_id=user_id, user__is_active=True)
+    user = profile.user
+    avatar_url = authorized_avatar_url(viewer, user)
     return JsonResponse({
-        'ok': True,
-        'avatar': avatar_url,
-        'profile': _profile_payload(request, profile),
+        'viewer_id': viewer, 'user_id': user_id,
+        'avatar_revision': profile.avatar_revision if avatar_url else 0,
+        'avatar_url': avatar_url,
+        'display_name': profile.nickname or user.get_full_name() or user.username,
     })
 
 
 @login_required(login_url='login')
-def profile_edit_view(request):
-    """Edit nickname, bio, avatar, username, and name fields."""
-    profile, _ = UserProfile.objects.get_or_create(user=request.user)
+@require_POST
+@never_cache
+def avatar_crop_save_view(request):
+    if request.FILES:
+        return JsonResponse({'error':'invalid_avatar_fields'}, status=400)
+    payload = request.POST.dict()
+    payload.pop('_profile_command', None)
+    payload.pop('csrfmiddlewaretoken', None)
+    clear = payload.get('clear') == '1'
 
-    is_sidebar = request.POST.get('_sidebar') if request.method == 'POST' else False
+    def prepare(ticket):
+        allowed = {'clear'} if clear else {'cropped_data', 'is_circle'}
+        if payload.keys() - allowed:
+            raise writes.Rejected('invalid_avatar_fields', 400)
+        if not clear:
+            writes.stage_image(request, ticket, *_decode_avatar(payload.get('cropped_data', '').strip()))
 
-    if request.method == 'POST':
-        form = ProfileForm(
-            request.POST, request.FILES, instance=profile, user=request.user,
-        )
-        if form.is_valid():
-            form.save()
-            # Save User model fields
-            user = request.user
-            user.first_name = form.cleaned_data.get('first_name', '').strip()
-            user.last_name = form.cleaned_data.get('last_name', '').strip()
-            new_username = form.cleaned_data.get('username', '').strip().lower()
-            if new_username and new_username != user.username:
-                user.username = new_username
-            user.save(update_fields=['first_name', 'last_name', 'username'])
-            messages.success(request, 'Profile updated.')
+    def commit(user, profile, command):
+        if not clear and not command.staged_name:
+            raise writes.Rejected('missing_image')
+        if not clear or profile.avatar:
+            profile.avatar = command.staged_name
+            profile.avatar_revision += 1
+            profile.save(update_fields=['avatar', 'avatar_revision', 'updated_at'])
+            transaction.on_commit(lambda: _notify_avatar(user.pk, profile.avatar_revision), robust=True)
+        data = _profile_result(request, user, profile, command)
+        return JsonResponse({**data, 'ok': True, 'avatar': data['profile']['avatar']})
+
+    try:
+        return writes.execute(request, {'clear' if clear else 'avatar'}, payload, commit, prepare)
+    except (writes.Rejected, IntegrityError, OperationalError, OSError) as exc:
+        return _command_error(exc)
+
+
+class InvalidProfile(Exception):
+    def __init__(self, form):
+        self.form = form
+
+
+def _profile_form_write(request, values, *, standalone=False):
+    values = values.copy()
+    for key in ('csrfmiddlewaretoken', '_sidebar', '_profile_command'):
+        values.pop(key, None)
+    if request.FILES or 'avatar' in values or 'avatar-clear' in values:
+        raise writes.Rejected('avatar_command_required', 400)
+
+    def commit(user, profile, command):
+        user_fields = {'username', 'first_name', 'last_name'}
+        profile_fields = {'nickname', 'bio', 'phone_number', 'location', 'birthday'}
+        allowed = user_fields | profile_fields
+        if standalone:
+            allowed = user_fields | {'nickname', 'bio'}
+        if command.operation == 'birthday':
+            allowed = {'birthday'}
+        if not values or values.keys() - allowed or any(not isinstance(v, str) for v in values.values()):
+            raise writes.Rejected('invalid_profile_fields', 400)
+        initial = {key: getattr(user, key) for key in user_fields}
+        initial.update({key: getattr(profile, key) or '' for key in profile_fields})
+        form = ProfileForm({**initial, **values}, instance=profile, user=user)
+        # A partial save must not revalidate unrelated legacy values. The two
+        # full forms also echo usernames valid at registration but not for rename.
+        submitted = set(values)
+        if values.get('username') == user.username:
+            submitted.discard('username')
+        all_fields = form.fields
+        form.fields = {key: field for key, field in all_fields.items() if key in submitted}
+        if not form.is_valid():
+            form.fields = all_fields  # keep the complete standalone error form
+            raise InvalidProfile(form)
+        changed = user_fields & submitted
+        for key in changed:
+            value = form.cleaned_data[key].strip()
+            setattr(user, key, value.lower() if key == 'username' else value)
+        if changed:
+            user.save(update_fields=changed)
+        profile.profile_revision += 1
+        profile.save(update_fields=(profile_fields & values.keys()) | {'profile_revision', 'updated_at'})
+        if standalone:
+            if request.headers.get('Accept') == 'application/json':
+                return JsonResponse({'redirect': reverse('index'), 'state': 'committed'})
+            transaction.on_commit(lambda: messages.success(request, 'Profile updated.'))
             return redirect('index')
-        for field, errors in form.errors.items():
-            for error in errors:
-                messages.error(request, error)
+        return JsonResponse(_profile_result(request, user, profile, command))
+
+    ops = {'standalone'} if standalone else {'profile', 'birthday'}
+    return writes.execute(request, ops, values, commit)
+
+
+@login_required(login_url='login')
+@require_http_methods(['GET', 'POST'])
+@never_cache
+def profile_edit_view(request):
+    is_sidebar = request.method == 'POST' and request.POST.get('_sidebar')
+    if request.method == 'POST':
+        try:
+            return _profile_form_write(request, request.POST.dict(), standalone=True)
+        except InvalidProfile as exc:
+            if request.headers.get('Accept') == 'application/json':
+                return JsonResponse({'errors': exc.form.errors}, status=400)
+            form = exc.form
+            profile = form.instance
+            for errors in form.errors.values():
+                for error in errors:
+                    messages.error(request, error)
+        except (writes.Rejected, IntegrityError, OperationalError) as exc:
+            return _command_error(exc)
     else:
-        form = ProfileForm(instance=profile, user=request.user, initial={
-            'first_name': request.user.first_name,
-            'last_name': request.user.last_name,
-            'username': request.user.username,
+        profile = writes.snapshot(request)
+        if profile is None:
+            return JsonResponse({'error':'missing_profile'}, status=409)
+        form = ProfileForm(instance=profile, user=profile.user, initial={
+            'first_name': profile.user.first_name, 'last_name': profile.user.last_name,
+            'username': profile.user.username,
         })
-
     template = 'pages/profile_edit_sidebar.html' if is_sidebar else 'pages/profile_edit.html'
-    return render(request, template, {
-        'form': form,
-        'profile': profile,
-    })
+    return render(request, template, {'form': form, 'profile': profile})
 
 
-# ── Group views (consolidated to chat.Conversation — T22) ────────────
+def _profile_result(request, user, profile, command=None):
+    return {
+        'profile': _profile_payload(request, profile, user),
+        'document': writes.document(request, profile, command.document_id.hex if command else None),
+        **({**writes.describe(command), 'state': 'committed'} if command else {}),
+    }
 
 
-def _profile_payload(request, profile):
+def _profile_payload(request, profile, user):
     avatar_url = ''
     if profile.avatar:
         try:
-            timestamp = int(profile.updated_at.timestamp())
+            timestamp = profile.avatar_revision
             avatar_url = request.build_absolute_uri(f"{profile.avatar.url}?t={timestamp}")
         except Exception:
             try:
@@ -972,16 +1045,18 @@ def _profile_payload(request, profile):
             except ValueError:
                 avatar_url = ''
 
-    display_name = profile.nickname or request.user.get_full_name() or request.user.username
+    display_name = profile.nickname or user.get_full_name() or user.username
     from chat.views import _avatar_color
     return {
-        'user_id': request.user.id,
-        'username': request.user.username,
-        'first_name': request.user.first_name,
-        'last_name': request.user.last_name,
+        'user_id': user.id,
+        'profile_revision': profile.profile_revision,
+        'avatar_revision': profile.avatar_revision,
+        'username': user.username,
+        'first_name': user.first_name,
+        'last_name': user.last_name,
         'nickname': profile.nickname,
         'display_name': display_name,
-        'initials': (display_name[:1] or request.user.username[:1] or '?').upper(),
+        'initials': (display_name[:1] or user.username[:1] or '?').upper(),
         'bio': profile.bio,
         'avatar': avatar_url,
         'avatar_color': _avatar_color(display_name),
@@ -991,57 +1066,49 @@ def _profile_payload(request, profile):
     }
 
 
-def _save_profile_form(request, form):
-    profile = form.save()
-    user = request.user
-    user.first_name = form.cleaned_data.get('first_name', '').strip()
-    user.last_name = form.cleaned_data.get('last_name', '').strip()
-    new_username = form.cleaned_data.get('username', '').strip().lower()
-    if new_username and new_username != user.username:
-        user.username = new_username
-    user.save(update_fields=['first_name', 'last_name', 'username'])
-    return profile
-
-
 @login_required(login_url='login')
 @require_http_methods(['GET', 'POST', 'PUT'])
+@never_cache
 def profile_me_api_view(request):
-    """Return or update the current user's profile for the Telegram-style sidebar."""
-    profile, _ = UserProfile.objects.get_or_create(user=request.user)
-
     if request.method == 'GET':
-        return JsonResponse({'profile': _profile_payload(request, profile)})
-
-    if request.method == 'PUT':
-        payload = _json_body(request)
-        if payload is None:
-            return JsonResponse({'error': 'invalid_json'}, status=400)
-        data = {
-            'username': payload.get('username', request.user.username),
-            'first_name': payload.get('first_name', request.user.first_name),
-            'last_name': payload.get('last_name', request.user.last_name),
-            'nickname': payload.get('nickname', profile.nickname),
-            'bio': payload.get('bio', profile.bio),
-            'phone_number': payload.get('phone_number', profile.phone_number),
-            'location': payload.get('location', profile.location),
-            'birthday': payload.get('birthday', profile.birthday.isoformat() if profile.birthday else ''),
-        }
-        form = ProfileForm(data, instance=profile, user=request.user)
-    else:
-        post_data = request.POST.copy()
-        post_data.setdefault('username', request.user.username)
-        post_data.setdefault('nickname', profile.nickname)
-        post_data.setdefault('bio', profile.bio)
-        form = ProfileForm(post_data, request.FILES, instance=profile, user=request.user)
-
-    if not form.is_valid():
-        return JsonResponse({'errors': form.errors}, status=400)
-
-    profile = _save_profile_form(request, form)
-    return JsonResponse({'profile': _profile_payload(request, profile)})
+        if 'X-Avatar-Receipt' in request.headers:
+            try:
+                with transaction.atomic():
+                    profile, command = writes.locked_command(request, request.headers['X-Avatar-Receipt'])
+                    if command.operation != 'avatar' or command.state != writes.State.COMMITTED:
+                        raise writes.Rejected('invalid_avatar_receipt')
+                    return JsonResponse(_profile_result(request, profile.user, profile, command))
+            except (writes.Rejected, OperationalError) as exc:
+                return _command_error(exc)
+        if 'X-Avatar-Refresh' in request.headers:
+            # A legacy return is only a hint. Keep its read in the original
+            # document and login, including logout followed by same-user login.
+            try:
+                with transaction.atomic():
+                    profile, instance = _locked_refresh(request)
+                    return JsonResponse({
+                        'profile': _profile_payload(request, profile, profile.user),
+                        'document': writes.document(request, profile, instance),
+                    })
+            except (writes.Rejected, OperationalError) as exc:
+                return _command_error(exc)
+        profile = writes.snapshot(request)
+        if profile is None:
+            return JsonResponse({'error':'missing_profile'}, status=409)
+        return JsonResponse(_profile_result(request, profile.user, profile))
+    try:
+        values = _json_body(request) if request.method == 'PUT' else request.POST.dict()
+        if not isinstance(values, dict):
+            raise writes.Rejected('invalid_json', 400)
+        return _profile_form_write(request, values)
+    except InvalidProfile as exc:
+        return JsonResponse({'errors': exc.form.errors}, status=400)
+    except (writes.Rejected, IntegrityError, OperationalError) as exc:
+        return _command_error(exc)
 
 
 @login_required(login_url='login')
+@never_cache
 def group_list_view(request):
     """Show all groups the user is a member of."""
     memberships = ChatMember.objects.filter(
@@ -1058,32 +1125,28 @@ def group_list_view(request):
 
 
 @login_required(login_url='login')
+@never_cache
 def group_create_view(request):
     """Create a new group."""
+    from chat.group_commands import document as group_document
     if request.method == 'POST':
-        name = request.POST.get('name', '').strip()
-
-        if not name:
-            messages.error(request, 'Group name is required.')
-            return redirect('groups')
+        from chat.group_commands import Draft
 
         try:
-            with transaction.atomic():
-                check_locked_actor(request.user.pk, request_session(request))
-                conversation = Conversation.objects.create(
-                    type=Conversation.Type.GROUP,
-                    name=name,
-                    created_by=request.user,
-                )
-                ChatMember.objects.create(
-                    conversation=conversation,
-                    user=request.user,
-                    role=ChatMember.Role.OWNER,
-                )
+            draft = Draft(request, standalone=True)
+            if 'action' in request.POST:
+                return draft.control(request.POST['action'])
+            if request.FILES or request.POST.keys() - {'name', 'description', '_group_document', 'csrfmiddlewaretoken'}:
+                raise writes.Rejected('invalid_group_fields', 400)
+            result = draft.submit({'name': request.POST.get('name', ''),
+                                   'description': request.POST.get('description', '')})
+        except writes.Rejected as error:
+            return error.response()
         except PayloadError as error:
             return error_response(error.code)
-        messages.success(request, f'Group "{name}" created.')
-        return redirect('group_detail', group_id=conversation.id)
+        if request.headers.get('Accept') == 'application/json' or result.status_code not in (200, 201):
+            return result
+        return redirect('group_detail', group_id=json.loads(result.content)['id'])
 
     memberships = ChatMember.objects.filter(
         user=request.user,
@@ -1095,17 +1158,19 @@ def group_create_view(request):
         'open_settings': False,
         'open_groups': True,
         'show_create': True,
+        'standalone_draft': group_document(request, 'standalone'),
         'groups': group_list,
     })
 
 
 @login_required(login_url='login')
+@never_cache
 def group_detail_view(request, group_id):
     """Show group details and member list."""
     conversation = get_object_or_404(
         Conversation, id=group_id, type=Conversation.Type.GROUP,
     )
-    members = conversation.members.select_related('user')
+    members = conversation.members.filter(status=ChatMember.Status.ACTIVE).select_related('user')
     current = members.filter(user=request.user).first()
 
     if not current or current.status != ChatMember.Status.ACTIVE:
@@ -2030,25 +2095,26 @@ def notification_settings_update_view(request):
 
 @login_required
 @require_GET
+@never_cache
 def qr_card_view(request):
-    """Return the current user's public card data for QR code sharing."""
+    """Return the current user's public card data for QR code sharing.
+
+    The QR card is meant to be shared outside established chats, so only
+    fields whose visibility policy is 'everyone' are embedded (this matches
+    the phone-number rule and is stricter than the in-app chat payloads,
+    which honour 'contacts' too).  Unimplemented toggles are not consulted.
+    """
     profile, _ = UserProfile.objects.get_or_create(user=request.user)
-    privacy, _ = UserPrivacySettings.objects.get_or_create(user=request.user)
-    avatar_url = ''
-    if profile.avatar and privacy.profile_photo_visibility != 'nobody':
-        try:
-            timestamp = int(profile.updated_at.timestamp())
-            avatar_url = request.build_absolute_uri(f"{profile.avatar.url}?t={timestamp}")
-        except Exception:
-            avatar_url = request.build_absolute_uri(profile.avatar.url)
-            
+    privacy = UserPrivacySettings.objects.filter(user=request.user).first()
+    avatar_url = _avatar_url(request, request.user) if privacy and privacy.profile_photo_visibility == 'everyone' else ''
+
     return JsonResponse({
         'user_id': request.user.id,
         'username': request.user.username,
         'nickname': profile.nickname or request.user.username,
         'avatar': avatar_url,
-        'bio': profile.bio if privacy.bio_visibility != 'nobody' else '',
-        'phone_number': profile.phone_number if privacy.phone_number_visibility == 'everyone' else '',
+        'bio': profile.bio if privacy and privacy.bio_visibility == 'everyone' else '',
+        'phone_number': profile.phone_number if privacy and privacy.phone_number_visibility == 'everyone' else '',
     })
 
 

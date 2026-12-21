@@ -6,8 +6,12 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.AssetFileDescriptor;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
+import android.os.CancellationSignal;
+import android.provider.OpenableColumns;
 import android.util.Base64;
 import android.webkit.WebView;
 import androidx.activity.result.ActivityResultLauncher;
@@ -16,11 +20,14 @@ import androidx.core.app.NotificationCompat;
 import androidx.webkit.JavaScriptReplyProxy;
 import androidx.webkit.WebMessageCompat;
 import androidx.webkit.WebViewCompat;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.Collections;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
 import org.json.JSONObject;
 
 /** Main-frame chat controls. File destinations are exclusively system picker results. */
@@ -32,16 +39,33 @@ final class NativeChatBridge {
     private final NotificationManager notifications;
     private final ActivityResultLauncher<String> permission;
     private final ActivityResultLauncher<String> picker;
+    private final ActivityResultLauncher<String[]> openPicker;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final ThreadPoolExecutor sourceReads = NativeDocumentRead.newReadExecutor();
+    private final ExecutorService sourceCleanup = Executors.newFixedThreadPool(2);
     private JavaScriptReplyProxy permissionReply;
     private long permissionId;
     private JavaScriptReplyProxy pending;
     private long pendingId, pendingSize, owner, clickedOwner, clickedConversation;
-    private boolean picking;
+    private boolean picking, pickingSource;
+    private Source source;
     // Only accessed on the serial IO executor.
     private OutputStream output;
     private long remaining, written;
     private String token;
+
+    private final class Source {
+        final long requestId;
+        final String token = UUID.randomUUID().toString();
+        final CancellationSignal opening = new CancellationSignal();
+        final NativeDocumentRead read = new NativeDocumentRead(sourceReads, sourceCleanup, opening::cancel);
+        boolean busy; // UI thread
+        long bytes; // Read executor, one operation at a time
+
+        Source(long requestId) {
+            this.requestId = requestId;
+        }
+    }
 
     NativeChatBridge(MainActivity activity, WebView web, String origin) {
         this.activity = activity;
@@ -59,6 +83,7 @@ final class NativeChatBridge {
         });
         picker = activity.registerForActivityResult(new ActivityResultContracts.CreateDocument("application/octet-stream"),
             this::picked);
+        openPicker = activity.registerForActivityResult(new ActivityResultContracts.OpenDocument(), this::opened);
         WebViewCompat.addWebMessageListener(web, "IChatNative", Collections.singleton(origin),
             (view, message, source, main, reply) -> {
                 if (!main || !OriginPolicy.isSameOrigin(source.toString(), origin)
@@ -115,6 +140,32 @@ final class NativeChatBridge {
                 long conversation = request.getLong("conversation");
                 if (owner > 0 && conversation > 0 && allowed()) showNotification(conversation);
                 break;
+            case "supportsOpen":
+                respond(reply, id, true);
+                return;
+            case "pickSource":
+                if (picking || source != null) { respond(reply, id, null); return; }
+                if (NativeDocumentRead.isSaturated(sourceReads)) {
+                    respond(reply, id, null, "source_busy");
+                    return;
+                }
+                openPicker.launch(new String[]{"*/*"});
+                pending = reply;
+                pendingId = id;
+                picking = true;
+                pickingSource = true;
+                return;
+            case "cancelSourcePick":
+                long requestId = request.getLong("requestId");
+                if (pickingSource && pendingId == requestId) pending = null;
+                if (source != null && source.requestId == requestId) closeSource();
+                break;
+            case "readChunk":
+                readSource(request, id, reply);
+                return;
+            case "closeSource":
+                if (source != null && source.token.equals(request.optString("sourceToken"))) closeSource();
+                break;
             case "pickSaveTarget":
                 if (picking) { respond(reply, id, null); return; }
                 String name = request.getString("fileName").replaceAll("[\\\\/\\p{Cntrl}]", "_");
@@ -154,6 +205,109 @@ final class NativeChatBridge {
             .setSmallIcon(android.R.drawable.stat_notify_chat).setContentTitle("iChat Pro")
             .setContentText("收到一条新消息").setContentIntent(click).setAutoCancel(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build());
+    }
+
+    // Some providers report SIZE=0 for a non-empty SAF document. Read to EOF
+    // from the selection itself. Never accept a URI or path supplied by JS.
+    private void opened(Uri uri) {
+        picking = false;
+        pickingSource = false;
+        JavaScriptReplyProxy reply = pending;
+        pending = null;
+        if (reply == null) return;
+        long id = pendingId;
+        try {
+            if (uri == null) {
+                respond(reply, id, new JSONObject().put("canceled", true));
+                return;
+            }
+            if (!"content".equals(uri.getScheme())) throw new IllegalArgumentException();
+            Source selection = new Source(id);
+            source = selection;
+            runSource(selection, id, reply, () -> {
+                String name = "attachment";
+                try (Cursor cursor = activity.getContentResolver().query(uri,
+                        new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null, selection.opening)) {
+                    if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) name = cursor.getString(0);
+                }
+                String type = activity.getContentResolver().getType(uri);
+                AssetFileDescriptor descriptor = activity.getContentResolver()
+                    .openAssetFileDescriptor(uri, "r", selection.opening);
+                if (descriptor == null) throw new IllegalStateException();
+                InputStream input;
+                try {
+                    input = descriptor.createInputStream();
+                } catch (Exception error) {
+                    descriptor.close();
+                    throw error;
+                }
+                if (selection.read.attach(input)) {
+                    finishSource(selection, id, reply, new JSONObject().put("sourceToken", selection.token)
+                        .put("name", name.replaceAll("[\\\\/\\p{Cntrl}]", "_")).put("type", type), false);
+                }
+            });
+        } catch (Exception error) {
+            closeSource();
+            respond(reply, id, null);
+        }
+    }
+
+    private void readSource(JSONObject request, long id, JavaScriptReplyProxy reply) throws Exception {
+        Source selection = source;
+        if (selection == null || selection.busy || !selection.token.equals(request.optString("sourceToken"))) {
+            respond(reply, id, null);
+            return;
+        }
+        long offset = request.getLong("offset");
+        runSource(selection, id, reply, () -> {
+            InputStream input = selection.read.stream();
+            if (input == null || offset != selection.bytes) throw new IllegalArgumentException();
+            byte[] buffer = new byte[128 * 1024];
+            int count = input.read(buffer);
+            if (count < 0) {
+                finishSource(selection, id, reply, new JSONObject().put("done", true), true);
+            } else {
+                selection.bytes += count;
+                if (count == 0 || selection.bytes > 100L * 1024 * 1024) {
+                    finishSource(selection, id, reply, new JSONObject().put("tooLarge", count > 0), true);
+                } else {
+                    finishSource(selection, id, reply, new JSONObject()
+                        .put("data", Base64.encodeToString(buffer, 0, count, Base64.NO_WRAP)), false);
+                }
+            }
+        });
+    }
+
+    private interface SourceOperation {
+        void run() throws Exception;
+    }
+
+    private void runSource(Source selection, long id, JavaScriptReplyProxy reply, SourceOperation op) {
+        selection.busy = true;
+        try {
+            selection.read.submit(() -> {
+                try { op.run(); }
+                catch (Exception error) { finishSource(selection, id, reply, null, true); }
+            });
+        } catch (RejectedExecutionException error) {
+            closeSource();
+            respond(reply, id, null, "source_busy");
+        }
+    }
+
+    private void finishSource(Source selection, long id, JavaScriptReplyProxy reply, Object value, boolean done) {
+        web.post(() -> {
+            if (source != selection) return;
+            selection.busy = false;
+            if (done) closeSource();
+            respond(reply, id, value);
+        });
+    }
+
+    private void closeSource() {
+        Source selection = source;
+        source = null;
+        if (selection != null) selection.read.cancel();
     }
 
     private void picked(Uri uri) {
@@ -197,10 +351,14 @@ final class NativeChatBridge {
     }
 
     private void respond(JavaScriptReplyProxy reply, long id, Object value) {
+        respond(reply, id, value, "write_failed");
+    }
+
+    private void respond(JavaScriptReplyProxy reply, long id, Object value, String errorCode) {
         web.post(() -> {
             try {
                 JSONObject result = new JSONObject().put("id", id).put("ok", value != null);
-                if (value == null) result.put("code", "write_failed");
+                if (value == null) result.put("code", errorCode);
                 else result.put("value", value);
                 reply.postMessage(result.toString());
             } catch (Exception ignored) { /* document already gone */ }
@@ -216,8 +374,14 @@ final class NativeChatBridge {
         permissionReply = null;
         pending = null;
         owner = 0;
+        closeSource();
         io.execute(this::discard);
     }
 
-    void close() { reset(); io.shutdown(); }
+    void close() {
+        reset();
+        io.shutdown();
+        sourceReads.shutdownNow();
+        sourceCleanup.shutdown();
+    }
 }

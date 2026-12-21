@@ -1,12 +1,18 @@
 from django.contrib.auth import views as auth_views
 from django.urls import path, reverse_lazy
 from . import e2ee_views
+from .forms import ResetPasswordOnlyForm
 
-from . import email_auth, qr_login, views
+from . import email_auth, login_step, qr_login, views
 
 urlpatterns = [
     # Auth
     path('login/', views.login_view, name='login'),
+    # Optional email second step for password login
+    path('login/step/', login_step.login_step_view, name='login-step'),
+    path('login/step/code/', login_step.send_login_step_code, name='login-step-code'),
+    path('settings/login-step/', login_step.login_step_settings_view, name='login-step-settings'),
+    path('settings/login-step/code/', login_step.send_login_step_setting_code, name='login-step-setting-code'),
     path('login/qr/start/', qr_login.start, name='qr-login-start'),
     path('login/qr/status/', qr_login.status, name='qr-login-status'),
     path('login/qr/confirm/<str:token>/', qr_login.confirm, name='qr-login-confirm'),
@@ -27,6 +33,7 @@ urlpatterns = [
     path(
         'reset/<uidb64>/<token>/',
         auth_views.PasswordResetConfirmView.as_view(
+            form_class=ResetPasswordOnlyForm,
             template_name='pages/password_reset.html',
             success_url=reverse_lazy('password_reset_complete'),
             extra_context={'stage': 'confirm'},
@@ -46,6 +53,8 @@ urlpatterns = [
     # Profile
     path('profile/edit/', views.profile_edit_view, name='profile_edit'),
     path('profile/avatar/edit/', views.avatar_editor_view, name='avatar_editor'),
+    path('api/profile/peers/<int:user_id>/avatar/', views.peer_avatar_view, name='peer-avatar'),
+    path('api/profile/commands/', views.profile_command_view, name='profile-command'),
     path('api/profile/me/', views.profile_me_api_view, name='api-profile-me'),
     path('api/profile/avatar/crop/', views.avatar_crop_save_view, name='api-avatar-crop'),
 

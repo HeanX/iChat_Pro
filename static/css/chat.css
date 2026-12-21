@@ -1,3 +1,6 @@
+/* Auto-built from static/css/src/*.css — edit files in static/css/src/ and run `npm run build:chat-css` */
+
+/* >>> src/01-base-timeline.css */
 /* ==========================================================================
    iChat Pro CSS - chat.css
    ========================================================================== */
@@ -291,9 +294,9 @@ body.sidebar-resizing .sidebar-resize-handle::after {
   font-weight: 600;
 }
 
-.chat-details-heading span {
+.chat-details-heading > span {
   color: #707579;
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1.25;
   font-weight: 400;
 }
@@ -4138,6 +4141,7 @@ input:checked + .slider:before {
   transition: color 0.15s ease, fill 0.15s ease;
 }
 
+/* >>> src/02-overlays-menus.css */
 /* ==========================================================================
    Premium Glassmorphism & Custom Dropdown Styles (Telegram style)
    ========================================================================== */
@@ -4155,6 +4159,27 @@ input:checked + .slider:before {
 
 .animate-fadeIn {
   animation: menuFadeIn 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+
+/* Raise chat/AI header stacking context above footer while More menu is open (#05) */
+#chat-header-normal:has(#chat-header-more-dropdown:not(.hidden)),
+#ai-header-normal:has(#ai-header-more-dropdown:not(.hidden)) {
+  z-index: 40;
+}
+
+/* Constrain header More dropdowns to viewport height on short landscape screens (#04) */
+#chat-header-more-dropdown,
+#ai-header-more-dropdown {
+  max-height: calc(100dvh - 76px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Position emoji picker above dynamic multiline composer on all viewports (#07) */
+#emoji-picker {
+  bottom: calc(var(--chat-composer-height, 72px) + 8px);
+  max-height: calc(100dvh - var(--chat-composer-height, 72px) - 80px);
+  overflow-y: auto;
 }
 
 /* Glassmorphism containers with backdrop-filter */
@@ -4242,6 +4267,11 @@ input:checked + .slider:before {
   cursor: pointer;
   transition: background-color 0.15s ease;
   text-align: left;
+}
+
+.menu-item-custom.hidden,
+.main-menu-item-custom.hidden {
+  display: none !important;
 }
 
 .menu-item-custom:hover {
@@ -4787,6 +4817,29 @@ input:checked + .slider:before {
   flex: 1;
   min-width: 0;
   height: 44px;
+}
+
+/* The header already uses gap. Avoid counting the utility margin twice. */
+@media (min-width: 769px) {
+  #sidebar-chat-header > .sidebar-telegram-menu,
+  #sidebar-chat-header > .sidebar-telegram-search {
+    margin-inline: 0;
+  }
+
+  #sidebar-chat-list .telegram-chat-title .user-role-badge {
+    flex: none;
+    margin-inline: 0;
+    padding: 2px 6px;
+    border-radius: 999px;
+    font-size: 11px !important;
+    line-height: 14px !important;
+    font-weight: 500 !important;
+  }
+
+  #sidebar-chat-header #sidebar-search:focus-visible {
+    outline: 2px solid #3390ec;
+    outline-offset: 2px;
+  }
 }
 
 .sidebar-telegram-search span {
@@ -5400,6 +5453,7 @@ input:checked + .slider:before {
   color: #9aa7b8 !important;
 }
 
+/* >>> src/03-settings-groups.css */
 /* ==========================================================================
    P2 T09: Contacts FAB (Floating Action Button)
    ========================================================================== */
@@ -6701,6 +6755,7 @@ input:checked + .slider:before {
    File Transfer — upload progress, file bubbles, download button
    ═══════════════════════════════════════════════════════════════════════════ */
 
+/* >>> src/04-file-transfer.css */
 /* ── Upload progress bar ─────────────────────────────────────────────── */
 
 .file-upload-progress-layer {
@@ -7331,6 +7386,7 @@ input:checked + .slider:before {
   border: 1px solid var(--color-border);
 }
 
+/* >>> src/05-layout-webk.css */
 /* ==========================================================================
    Landscape & Desktop 3-Column Multi-Resolution Architecture (>= 768px)
    Strictly scoped to >= 768px so portrait mobile (<= 767px) stays isolated.
@@ -7692,17 +7748,17 @@ input:checked + .slider:before {
   }
 }
 
-/* ── Tier 1 & Tier 2: Narrow & Medium Landscape (768px – 1279px) ──────────
-   Keep 2 main columns spacious; right info panel slides in as an overlay
-   floating card so the center chat header & composer are never crushed. */
-@media (min-width: 768px) and (max-width: 1279px) {
+/* ── Tier 1: Narrow Landscape / Split-Screen (768px – 999px) ───────────────
+   Below 1000px keep 2 main columns spacious; right info panel slides in cleanly
+   as an elevated floating drawer so the center chat is never crushed. */
+@media (min-width: 768px) and (max-width: 999px) {
   #right-panel.chat-details-panel {
     position: absolute !important;
     top: var(--workspace-gutter) !important;
     right: var(--workspace-gutter) !important;
     bottom: var(--workspace-gutter) !important;
     left: auto !important;
-    width: min(344px, calc(100% - (var(--workspace-gutter) * 2))) !important;
+    width: min(332px, calc(100% - (var(--workspace-gutter) * 2))) !important;
     min-width: 0 !important;
     max-width: calc(100% - (var(--workspace-gutter) * 2)) !important;
     height: calc(100% - (var(--workspace-gutter) * 2)) !important;
@@ -7720,12 +7776,48 @@ input:checked + .slider:before {
   }
 
   #right-panel.chat-details-panel.collapsed {
-    width: min(344px, calc(100% - (var(--workspace-gutter) * 2))) !important;
+    width: min(332px, calc(100% - (var(--workspace-gutter) * 2))) !important;
     min-width: 0 !important;
     max-width: calc(100% - (var(--workspace-gutter) * 2)) !important;
     margin: 0 !important;
     border: 1px solid var(--workspace-card-border) !important;
     transform: translateX(calc(100% + 28px)) !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+}
+
+/* ── Docked 3-Column Right Panel (>= 1000px): ZERO overlap with chat pane ─ */
+@media (min-width: 1000px) and (max-width: 1279px) {
+  .chat-layout {
+    --right-panel-width: 312px;
+  }
+
+  .chat-layout:has(#right-panel:not(.collapsed)) .sidebar,
+  .chat-layout:has(#right-panel:not(.collapsed)) #sidebar-container {
+    width: clamp(260px, 26vw, 310px) !important;
+    min-width: clamp(260px, 26vw, 310px) !important;
+    max-width: clamp(260px, 26vw, 310px) !important;
+  }
+
+  #right-panel.chat-details-panel {
+    position: relative !important;
+    width: var(--right-panel-width, 312px) !important;
+    min-width: var(--right-panel-width, 312px) !important;
+    max-width: var(--right-panel-width, 312px) !important;
+    height: calc(100% - 28px) !important;
+    margin: 14px 14px 14px 0 !important;
+    flex-shrink: 0 !important;
+    overflow: hidden !important;
+    transition: width 0.22s cubic-bezier(0.22, 1, 0.36, 1), min-width 0.22s cubic-bezier(0.22, 1, 0.36, 1), margin 0.22s ease, opacity 0.18s ease !important;
+  }
+
+  #right-panel.chat-details-panel.collapsed {
+    width: 0 !important;
+    min-width: 0 !important;
+    max-width: 0 !important;
+    margin: 0 !important;
+    border: 0 !important;
     opacity: 0 !important;
     pointer-events: none !important;
   }
@@ -8445,6 +8537,7 @@ input:checked + .slider:before {
   color: #ff3b30;
 }
 
+/* >>> src/06-portrait-ios.css */
 /* ==========================================================================
    Portrait Mobile (< 768px) — Material 3 + Liquid Glass System
    Strictly isolated to <= 767px; preserves existing monochrome light/dark
@@ -9287,6 +9380,16 @@ input:checked + .slider:before {
     padding: 106px 0 calc(92px + env(safe-area-inset-bottom, 0px)) 0 !important;
   }
 
+  /* The notice is outside the list. Reserve the header's actual height
+     above the notice and remove the duplicate gap inside the list. */
+  #sidebar-chat-view:has(> .key-sync-notice:not([hidden])) > #sidebar-chat-header {
+    position: relative !important;
+  }
+
+  #sidebar-chat-view:has(> .key-sync-notice:not([hidden])) > #sidebar-chat-list {
+    padding-top: 0 !important;
+  }
+
   #sidebar-contacts-content,
   #sidebar-view-groups > .overflow-y-auto {
     padding: 108px 0 calc(92px + env(safe-area-inset-bottom, 0px)) 0 !important;
@@ -9556,6 +9659,35 @@ input:checked + .slider:before {
 
   .contacts-row {
     padding: 11px 16px;
+  }
+
+  .contacts-row-name,
+  .contacts-row-sub {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  @media (max-width: 420px) {
+    #sidebar-contacts-content .contacts-row {
+      gap: 8px;
+      padding-inline: 12px;
+    }
+
+    #sidebar-contacts-content .contacts-msg-btn {
+      width: 40px;
+      height: 40px;
+      padding: 0;
+    }
+
+    /* Keep the localized label accessible beside the message icon. */
+    #sidebar-contacts-content .contacts-msg-btn > span {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
   }
 
   .contacts-row:not(:last-child)::after,
@@ -10458,7 +10590,8 @@ input:checked + .slider:before {
   /* Full-bleed message timeline glides behind floating header & composer */
   #message-history-container,
   #ai-history-container {
-    padding: 72px 12px calc(92px + env(safe-area-inset-bottom, 0px)) 12px !important;
+    padding: 72px 12px max(calc(92px + env(safe-area-inset-bottom, 0px)),
+      calc(var(--chat-composer-height, 0px) + 8px)) 12px !important;
   }
 
   .message-bubble-custom {
@@ -10491,6 +10624,16 @@ input:checked + .slider:before {
     pointer-events: none;
   }
 
+  /* A wrapping key notice can exceed the floating composer's 92px inset. */
+  .chat-footer:has(> .key-sync-notice:not([hidden])) {
+    position: relative !important;
+  }
+
+  #message-history-container:has(~ .chat-footer > .key-sync-notice:not([hidden])) {
+    padding-bottom: 0 !important;
+  }
+
+  .chat-footer > .key-sync-notice,
   #chat-input-normal-wrapper,
   #chat-input-select-mode-banner,
   #ai-input-wrapper {
@@ -10584,7 +10727,12 @@ input:checked + .slider:before {
   }
 
   #emoji-picker {
-    bottom: calc(68px + env(safe-area-inset-bottom, 0px)) !important;
+    bottom: max(
+      calc(68px + env(safe-area-inset-bottom, 0px)),
+      calc(var(--chat-composer-height, 0px) + 8px)
+    ) !important;
+    max-height: calc(100dvh - var(--chat-composer-height, 72px) - 88px);
+    overflow-y: auto;
     right: 10px !important;
     left: auto !important;
     z-index: 30;
@@ -10593,6 +10741,7 @@ input:checked + .slider:before {
   }
 }
 
+/* >>> src/07-touch-fallbacks.css */
 /* ── Touch / No-Hover Interaction Fallbacks ───────────────────────────── */
 @media (hover: none), (pointer: coarse) {
   .profile-edit-avatar-icon,

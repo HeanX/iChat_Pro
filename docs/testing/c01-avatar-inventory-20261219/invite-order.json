@@ -1,0 +1,47 @@
+{
+  "runtime": "v24.14.1",
+  "source": "static/js/chat.js:6357-6417",
+  "normalizedSHA256": "bd766c261c15a9afdc8aa1019fd1b9f731db5d15ef0882b48b65d69715d556b6",
+  "facts": [
+    {
+      "oldSnippet": false,
+      "newCandidate": true,
+      "sourceRow": false,
+      "emptyUrl": true,
+      "retainedHTML": false,
+      "hasImage": false,
+      "oldImage": false,
+      "rowImage": false
+    },
+    {
+      "oldSnippet": true,
+      "newCandidate": true,
+      "sourceRow": false,
+      "emptyUrl": true,
+      "retainedHTML": true,
+      "hasImage": true,
+      "oldImage": true,
+      "rowImage": false
+    },
+    {
+      "oldSnippet": false,
+      "newCandidate": true,
+      "sourceRow": true,
+      "emptyUrl": true,
+      "retainedHTML": false,
+      "hasImage": false,
+      "oldImage": false,
+      "rowImage": false
+    },
+    {
+      "oldSnippet": false,
+      "newCandidate": false,
+      "sourceRow": true,
+      "emptyUrl": false,
+      "retainedHTML": true,
+      "hasImage": true,
+      "oldImage": false,
+      "rowImage": true
+    }
+  ]
+}

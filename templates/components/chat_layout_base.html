@@ -4,7 +4,7 @@
 {% block title %}{% block layout_title %}iChat Pro{% endblock %}{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261208-t19-portrait-lg14">
+<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261215-t19-sync5">
 {% block extra_layout_css %}{% endblock %}
 {% endblock %}
 
@@ -153,8 +153,9 @@
     window.location.href = '{% url "groups" %}';
   };
 
-  // Close menus when clicking outside
+  // Close menus when clicking outside (standalone pages only; chat.js owns workspace menus)
   document.addEventListener('click', function() {
+    if (window.__ICHAT_CHAT_JS_LOADED__) return;
     const dropdown = document.getElementById("main-menu-dropdown");
     if (dropdown) dropdown.classList.add("hidden");
     const submenu = document.getElementById("main-menu-more-submenu");

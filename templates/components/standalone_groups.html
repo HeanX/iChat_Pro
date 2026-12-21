@@ -10,7 +10,7 @@
       </a>
       <div class="leading-tight">
         <h1 class="text-sm font-bold text-textMain" data-i18n="groups">Groups</h1>
-        <p class="text-[10px] text-textSecondary" data-i18n="groups_subtitle">Manage and create group conversations</p>
+        <p class="text-[10px] text-textSecondary" data-i18n="groups_subtitle">管理和创建群组对话</p>
       </div>
     </div>
     
@@ -24,8 +24,8 @@
 </header>
 
 <!-- Scrollable Content Area -->
-<div class="flex-1 overflow-y-auto custom-scrollbar px-6 pb-6 pt-2">
-  <div class="max-w-2xl mx-auto p-6 standalone-content-card backdrop-blur-md rounded-custom-lg shadow-lg text-textMain space-y-8">
+<div class="flex-1 overflow-y-auto custom-scrollbar px-4 sm:px-6 pb-8 pt-2">
+  <div class="max-w-[780px] mx-auto p-5 standalone-content-card backdrop-blur-md rounded-2xl shadow-sm text-textMain space-y-6">
     
     {% if messages %}
     <div class="space-y-2">
@@ -43,8 +43,9 @@
     {% if show_create %}
     <section>
       <h2 class="text-sm font-semibold text-textSecondary uppercase tracking-wide mb-3" data-i18n="new_group_title">Create New Group</h2>
-      <form method="POST" action="{% url 'group_create' %}" class="space-y-4 p-5 bg-bgSidebar border border-borderColor rounded-custom-md">
+      <form id="standalone-create-group" method="POST" action="{% url 'group_create' %}" class="space-y-4 p-5 bg-bgSidebar border border-borderColor rounded-custom-md">
         {% csrf_token %}
+        <input type="hidden" name="_group_document" value="{{ standalone_draft }}">
         <div class="space-y-1.5">
           <label for="group-name" class="block text-sm font-semibold text-textMain" data-i18n="group_name_label">Group Name</label>
           <input type="text" id="group-name" name="name" required
@@ -64,7 +65,110 @@
             Create Group
           </button>
         </div>
+        <output aria-live="polite"></output>
       </form>
+      <script nonce="{{ request.csp_nonce }}">
+      (() => {
+        const form = document.getElementById('standalone-create-group');
+        const button = form.querySelector('button[type=submit]');
+        const report = form.querySelector('output');
+        const proof = form.elements._group_document.value;
+        const cookie = () => document.cookie.split(';').map(s => s.trim()).find(s => s.startsWith('csrftoken='));
+        const login = cookie();
+        let generation = 0;
+        let leaving = false;
+        let ended = false;
+        window.addEventListener('ichat:session-leaving', () => {
+          generation++;
+          leaving = true;
+        });
+        window.addEventListener('ichat:session-kept', () => { leaving = false; });
+        window.addEventListener('ichat:session-ended', () => {
+          generation++;
+          ended = true;
+          button.disabled = true;
+          form.reset();
+          report.textContent = '';
+        });
+        window.addEventListener('pagehide', () => { generation++; });
+        const cancel = form.querySelector('a[data-i18n=cancel_btn]');
+        const exit = cancel.href;
+        function lockCancel(locked) {
+          if (locked) cancel.removeAttribute('href');
+          else cancel.href = exit;
+          cancel.setAttribute('aria-disabled', String(locked));
+        }
+        cancel.addEventListener('click', event => {
+          if (busy || uncertain) {
+            event.preventDefault();
+            report.textContent = '建群结果待确认，暂时无法取消';
+          }
+        });
+        let uncertain = false;
+        let busy = false;
+        async function send(action, fields) {
+          const body = fields || new FormData();
+          body.set('_group_document', proof);
+          if (action) body.set('action', action);
+          const response = await fetch(form.action, {
+            method: 'POST', body, redirect: 'error', cache: 'no-store',
+            headers: {'X-CSRFToken': form.elements.csrfmiddlewaretoken.value,
+                      'X-iChat-E2EE-Cap': 'v3', Accept: 'application/json'},
+            signal: AbortSignal.timeout(30000)
+          });
+          if (!response.ok) throw Error();
+          return response.json();
+        }
+        form.addEventListener('submit', async event => {
+          event.preventDefault();
+          if (busy) return;
+          const page = generation;
+          const current = () => !ended && !leaving && page === generation && !!login && login === cookie();
+          if (!current()) return;
+          busy = button.disabled = true;
+          lockCancel(true);
+          report.textContent = '正在确认建群结果';
+          try {
+            if (!uncertain) {
+              const fields = new FormData(form);
+              const name = fields.get('name').trim();
+              if (!name || Array.from(name).length > 100) {
+                report.textContent = '请输入 1 至 100 个字符的群名';
+                return;
+              }
+              form.elements.namedItem('name').readOnly = form.elements.description.readOnly = true;
+              const ready = await send('begin');
+              if (!current()) return;
+              uncertain = true;
+              if (ready.state === 'pending') await send(null, fields);
+            }
+            if (!current()) return;
+            let result = await send('status');
+            if (!current()) return;
+            if (result.state === 'pending') result = await send('cancel');
+            if (!current()) return;
+            if (result.state === 'committed' && result.id) {
+              location.assign("{% url 'group_detail' group_id=1 %}".replace('/1/', '/' + result.id + '/'));
+              return;
+            }
+            if (['failed', 'cancelled', 'expired'].includes(result.state)) {
+              uncertain = false;
+              form.dataset.finished = 'true';
+            }
+            report.textContent = result.state === 'processing' ? '处理中，再次点击仅查询状态' : '未创建，请重新打开建群页';
+          } catch {
+            if (!current()) return;
+            report.textContent = uncertain ? '结果待确认，再次点击仅查询状态' : '初始化失败，请核对登录状态后重试';
+          } finally {
+            if (ended) return;
+            if (!uncertain) form.elements.namedItem('name').readOnly = form.elements.description.readOnly = false;
+            busy = false;
+            button.disabled = form.dataset.finished === 'true';
+            lockCancel(uncertain);
+          }
+        });
+      })();
+      </script>
     </section>
     {% endif %}
 

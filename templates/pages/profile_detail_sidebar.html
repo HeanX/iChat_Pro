@@ -68,7 +68,7 @@
 
       <!-- Call (placeholder - phase 3) -->
       <div class="px-4 py-3.5 flex items-center justify-between cursor-pointer hover:bg-bgSearch transition-colors opacity-60"
-           data-ichat-onclick="showToast(currentLanguage === 'zh' ? '通话功能将在 Phase 3 接入' : 'Voice/Video calls coming in Phase 3')">
+           data-ichat-onclick="openMediaDevicesCheck()">
         <div class="flex items-center space-x-3">
           <div class="p-1.5 rounded-lg bg-green-500/10 text-green-500">
             <i data-lucide="phone" class="w-4 h-4"></i>
@@ -91,8 +91,7 @@
       </div>
 
       <!-- Disable Sharing (placeholder - phase 3) -->
-      <div class="px-4 py-3.5 flex items-center justify-between cursor-pointer hover:bg-bgSearch transition-colors opacity-60"
-           data-ichat-onclick="showToast(currentLanguage === 'zh' ? '共享设置将在 Phase 3 接入' : 'Sharing controls coming in Phase 3')">
+      <div class="px-4 py-3.5 flex items-center justify-between opacity-60 cursor-default" aria-disabled="true">
         <div class="flex items-center space-x-3">
           <div class="p-1.5 rounded-lg bg-purple-500/10 text-purple-500">
             <i data-lucide="share-2" class="w-4 h-4"></i>

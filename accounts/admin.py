@@ -16,6 +16,27 @@ from .models import (
 class UserProfileAdmin(admin.ModelAdmin):
     list_display = ('user', 'nickname', 'created_at', 'updated_at')
     search_fields = ('user__username', 'nickname')
+    readonly_fields = ('avatar', 'avatar_revision', 'profile_revision')
+
+    def has_delete_permission(self, request, obj=None):
+        # Never reset the revision lineage by removing a standalone profile.
+        # The user admin still needs its normal cascade permission check.
+        match = request.resolver_match
+        if match and getattr(match.func, 'model_admin', None) is self:
+            return False
+        return super().has_delete_permission(request, obj)
+
+    def get_readonly_fields(self, request, obj=None):
+        return self.readonly_fields + (('user',) if obj else ())
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            return super().save_model(request, obj, form, change)
+        # Admin edits must not restore the stale file reference of a bound form.
+        from django.db.models import F
+        obj.profile_revision = F('profile_revision') + 1
+        obj.save(update_fields=[*form.changed_data, 'profile_revision', 'updated_at'])
+        obj.refresh_from_db()
 
 
 @admin.register(FriendRequest)
@@ -45,6 +66,10 @@ class ContactAdmin(admin.ModelAdmin):
     list_display = ('user', 'contact', 'created_at')
     search_fields = ('user__username', 'contact__username')
 
+    def get_readonly_fields(self, request, obj=None):
+        # Changing principals in place would bypass withdrawal for the old pair.
+        return ('user', 'contact') if obj else ()
+
 
 @admin.register(UserPrivacySettings)
 class UserPrivacySettingsAdmin(admin.ModelAdmin):
@@ -58,6 +83,10 @@ class UserPrivacySettingsAdmin(admin.ModelAdmin):
         'passcode_lock_enabled',
     )
     search_fields = ('user__username',)
+
+    def get_readonly_fields(self, request, obj=None):
+        # Changing principals in place would bypass withdrawal for the old pair.
+        return ('user',) if obj else ()
 
 
 @admin.register(BlockedUser)

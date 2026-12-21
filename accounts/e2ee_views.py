@@ -13,22 +13,23 @@ from django.contrib.auth.hashers import check_password
 from django.contrib.sessions.models import Session
 from django.core.cache import cache
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Q
 from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
 from chat.errors import PayloadError
-from chat.models import AdminOperationLog
+from chat.models import AdminOperationLog, Conversation, ConversationMember
 
 from . import e2ee_crypto as crypto
 from . import e2ee_vault as vault_ops
 from .e2ee_access import ACTIVE, LEGACY, REVOKED, access_error, error_response, request_session, session_access
 from .e2ee_vault import MSK, PIN, RECOVERY, SSK, USK, fail, integer, opaque_id, require, secret_blob, signed
 from .models import (
-    DevicePairingSession, UserBackupKey, UserCrossSigningKey, UserDevice, UserDeviceCertificate, UserDeviceVmkWrap, UserDeviceSession,
-    UserKeyVault, UserKeyVaultSlot, UserPublicKey, UserRootKeyEnvelope,
+    BlockedUser, Contact, DevicePairingSession, UserBackupKey, UserCrossSigningKey, UserDevice,
+    UserDeviceCertificate, UserDeviceVmkWrap, UserDeviceSession, UserKeyVault, UserKeyVaultSlot,
+    UserPublicKey, UserRootKeyEnvelope,
 )
 
 
@@ -147,32 +148,116 @@ def _public_cross_key(key):
     }
 
 
-def _device_directory(user_id):
-    mode = UserKeyVault.objects.filter(user_id=user_id).values_list('account_mode', flat=True).first() or LEGACY
-    keys = list(UserCrossSigningKey.objects.filter(user_id=user_id, kind__in=[MSK, SSK]).order_by('key_version'))
-    masters = {key.root_version: key for key in keys if key.kind == MSK}
-    devices = UserDevice.objects.filter(user_id=user_id).order_by('device_id')
+def _allowed_directory_user_ids(viewer_id, requested_ids):
+    candidate_ids = {uid for uid in requested_ids if uid != viewer_id}
+    allowed = {viewer_id} if viewer_id in requested_ids else set()
+    if not candidate_ids:
+        return allowed
+    blocked_pairs = BlockedUser.objects.filter(
+        Q(blocker_id=viewer_id, blocked_id__in=candidate_ids)
+        | Q(blocked_id=viewer_id, blocker_id__in=candidate_ids)
+    ).values_list('blocker_id', 'blocked_id')
+    excluded = {uid for pair in blocked_pairs for uid in pair if uid != viewer_id}
+    candidate_ids -= excluded
+    if not candidate_ids:
+        return allowed
+    contact_pairs = Contact.objects.filter(
+        Q(user_id=viewer_id, contact_id__in=candidate_ids)
+        | Q(contact_id=viewer_id, user_id__in=candidate_ids)
+    ).values_list('user_id', 'contact_id')
+    allowed.update(uid for pair in contact_pairs for uid in pair if uid != viewer_id)
+    remaining = candidate_ids - allowed
+    if remaining:
+        viewer_conversations = ConversationMember.objects.filter(
+            user_id=viewer_id,
+            status=ConversationMember.Status.ACTIVE,
+            conversation__status=Conversation.Status.ACTIVE,
+        ).values('conversation_id')
+        shared_peers = ConversationMember.objects.filter(
+            conversation_id__in=viewer_conversations,
+            user_id__in=remaining,
+            status=ConversationMember.Status.ACTIVE,
+        ).values_list('user_id', flat=True)
+        allowed.update(shared_peers)
+    return allowed
+
+
+def _device_directories(ordered_user_ids):
+    if not ordered_user_ids:
+        return []
+    modes = dict(
+        UserKeyVault.objects.filter(user_id__in=ordered_user_ids).values_list('user_id', 'account_mode')
+    )
+    compat_ids = [uid for uid in ordered_user_ids if modes.get(uid, LEGACY) == UserKeyVault.Mode.COMPAT]
+    rolled_back = (
+        set(
+            AdminOperationLog.objects.filter(
+                action=AdminOperationLog.Action.ROLLBACK_V3,
+                target_type='user',
+                target_id__in=compat_ids,
+            ).values_list('target_id', flat=True)
+        )
+        if compat_ids
+        else set()
+    )
+    keys_by_user = {uid: [] for uid in ordered_user_ids}
+    masters_by_user = {uid: {} for uid in ordered_user_ids}
+    for key in UserCrossSigningKey.objects.filter(
+        user_id__in=ordered_user_ids, kind__in=[MSK, SSK],
+    ).order_by('key_version'):
+        keys_by_user[key.user_id].append(key)
+        if key.kind == MSK:
+            masters_by_user[key.user_id][key.root_version] = key
+
+    devices_by_user = {uid: [] for uid in ordered_user_ids}
+    device_user_map = {}
+    for device in UserDevice.objects.filter(user_id__in=ordered_user_ids).order_by('device_id'):
+        devices_by_user[device.user_id].append(device)
+        device_user_map[device.pk] = device.user_id
+
     certificates = {}
-    for cert in UserDeviceCertificate.objects.filter(device__user_id=user_id).select_related('ssk').order_by(
-        'ssk__key_version',
+    if device_user_map:
+        for cert in UserDeviceCertificate.objects.filter(
+            device__user_id__in=ordered_user_ids,
+        ).select_related('ssk').order_by('ssk__key_version'):
+            owner_id = device_user_map.get(cert.device_id)
+            master = masters_by_user.get(owner_id, {}).get(cert.ssk.root_version)
+            if master is not None:
+                certificates.setdefault(cert.device_id, []).append(vault_ops.public_certificate(cert, master))
+
+    backups_by_user = {uid: [] for uid in ordered_user_ids}
+    for row in UserBackupKey.objects.filter(user_id__in=ordered_user_ids).order_by('backup_epoch').values(
+        'user_id', 'backup_epoch', 'public_spki', 'ssk_signature', 'is_active', ssk_version=F('ssk__key_version'),
     ):
-        certificates.setdefault(cert.device_id, []).append(vault_ops.public_certificate(cert, masters[cert.ssk.root_version]))
-    return {
-        'user_id': user_id, 'account_mode': mode, 'compat_rollback': compat_rollback(user_id, mode),
-        'master_keys': [_public_cross_key(key) for key in masters.values()],
-        'self_signing_keys': [_public_cross_key(key) for key in keys if key.kind == SSK],
-        'devices': [
-            {
-                'device_id': device.device_id, 'device_enc_public_spki': device.device_enc_public_spki,
-                'device_sign_public_spki': device.device_sign_public_spki, 'is_revoked': device.is_revoked,
-                'revoked_at': device.revoked_at, **vault_ops.message_boundaries(device),
-                'certificates': certificates.get(device.pk, []),
-            } for device in devices
-        ],
-        'backup_keys': list(UserBackupKey.objects.filter(user_id=user_id).order_by('backup_epoch').values(
-            'backup_epoch', 'public_spki', 'ssk_signature', 'is_active', ssk_version=F('ssk__key_version'),
-        )),
-    }
+        uid = row.pop('user_id')
+        backups_by_user[uid].append(row)
+
+    results = []
+    for user_id in ordered_user_ids:
+        mode = modes.get(user_id, LEGACY)
+        masters = masters_by_user[user_id]
+        keys = keys_by_user[user_id]
+        results.append({
+            'user_id': user_id,
+            'account_mode': mode,
+            'compat_rollback': user_id in rolled_back,
+            'master_keys': [_public_cross_key(key) for key in masters.values()],
+            'self_signing_keys': [_public_cross_key(key) for key in keys if key.kind == SSK],
+            'devices': [
+                {
+                    'device_id': device.device_id,
+                    'device_enc_public_spki': device.device_enc_public_spki,
+                    'device_sign_public_spki': device.device_sign_public_spki,
+                    'is_revoked': device.is_revoked,
+                    'revoked_at': device.revoked_at,
+                    **vault_ops.message_boundaries(device),
+                    'certificates': certificates.get(device.pk, []),
+                }
+                for device in devices_by_user[user_id]
+            ],
+            'backup_keys': backups_by_user[user_id],
+        })
+    return results
 
 
 @never_cache
@@ -184,26 +269,38 @@ def lookup_devices(request):
         if request.method == 'GET':
             user_ids = [int(request.GET.get('user_id', request.user.pk))]
         else:
-            user_ids = json.loads(request.body)['user_ids']
+            body = json.loads(request.body)
+            require(isinstance(body, dict))
+            user_ids = body['user_ids']
         require(isinstance(user_ids, list) and 0 < len(user_ids) <= 100)
         require(all(type(user_id) is int and 0 < user_id < 2**63 for user_id in user_ids))
     except (PayloadError, TypeError, ValueError, KeyError):
         return error_response('invalid_payload')
-    with transaction.atomic():
-        users = get_user_model().objects.select_for_update().filter(
-            pk__in={request.user.pk, *user_ids}, is_active=True,
-        ).order_by('pk')
-        locked_ids = set(users.values_list('pk', flat=True))
-        context = request_session(request)
-        access = session_access(request.user.pk, context.key)
-        code = access_error(access, context.v3)
-        if request.user.pk not in locked_ids or code == 'device_revoked':
-            return error_response('device_revoked', caller_session_revoked=True)
-        if code:
-            return error_response(code)
-        return JsonResponse({'users': [
-            _device_directory(user_id) for user_id in dict.fromkeys(user_ids) if user_id in locked_ids
-        ]})
+
+    context = request_session(request)
+    access = session_access(request.user.pk, context.key)
+    code = access_error(access, context.v3)
+    if code == 'device_revoked':
+        return error_response('device_revoked', caller_session_revoked=True)
+    if code:
+        return error_response(code)
+
+    unique_ids = list(dict.fromkeys(user_ids))
+    allowed_ids = _allowed_directory_user_ids(request.user.pk, unique_ids)
+    active_ids = set(
+        get_user_model().objects.filter(pk__in=allowed_ids, is_active=True).values_list('pk', flat=True)
+    )
+    ordered_visible_ids = [uid for uid in unique_ids if uid in active_ids]
+    before_versions = dict(
+        UserKeyVault.objects.filter(user_id__in=ordered_visible_ids).values_list('user_id', 'vault_version')
+    )
+    directories = _device_directories(ordered_visible_ids)
+    after_versions = dict(
+        UserKeyVault.objects.filter(user_id__in=ordered_visible_ids).values_list('user_id', 'vault_version')
+    )
+    if after_versions != before_versions:
+        directories = _device_directories(ordered_visible_ids)
+    return JsonResponse({'users': directories})
 
 
 def install_root(request, data, vault=None, *, force_new=False):

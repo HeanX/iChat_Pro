@@ -18,7 +18,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
 from django.core.paginator import Paginator
 from django.db import IntegrityError, OperationalError, transaction
-from django.db.models import Q
+from django.db.models import Case, IntegerField, Q, When
 from django.http import FileResponse, HttpResponse, JsonResponse, RawPostDataException
 from django.http.multipartparser import MultiPartParser, MultiPartParserError
 from django.shortcuts import render
@@ -256,38 +256,40 @@ def _can_send_private_message(sender, receiver):
 
 
 def _json_body(request):
-    """Parse and return the JSON body of a request, or empty dict on error."""
+    """Parse and return the JSON object body of a request, or empty dict on error."""
     try:
-        return json.loads(request.body.decode("utf-8"))
-    except (json.JSONDecodeError, UnicodeDecodeError):
+        parsed = json.loads(request.body.decode("utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError, RawPostDataException):
         return {}
+    return parsed if isinstance(parsed, dict) else {}
 
 
 def _rate_limit(request, bucket, *, limit, window_seconds):
     user_id = request.user.pk if request.user.is_authenticated else 'anon'
     key = f'rl:{bucket}:{user_id}'
-    count = cache.get(key, 0)
-    if count >= limit:
-        return JsonResponse({'error': 'rate_limited', 'retry_after_seconds': window_seconds}, status=429)
-    if count == 0:
+    if cache.add(key, 1, window_seconds):
+        return None
+    try:
+        count = cache.incr(key)
+    except ValueError:
         cache.set(key, 1, window_seconds)
-    else:
-        try:
-            cache.incr(key)
-        except ValueError:
-            cache.set(key, 1, window_seconds)
+        return None
+    if count > limit:
+        return JsonResponse({'error': 'rate_limited', 'retry_after_seconds': window_seconds}, status=429)
     return None
 
 
 def _parse_int(value, default=0, min_value=None, max_value=None):
     """Safely parse an integer from user input.
 
-    Returns *default* on ValueError/TypeError instead of raising 500.
+    Returns *default* on bool/ValueError/TypeError/OverflowError instead of raising 500.
     Optionally clamps to [min_value, max_value].
     """
+    if isinstance(value, bool):
+        return default
     try:
         result = int(value)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, OverflowError):
         return default
     if min_value is not None:
         result = max(min_value, result)
@@ -1191,6 +1193,8 @@ def message_status_view(request, conversation_id, message_id):
         return JsonResponse({'error': 'Conversation not found or not a member.'}, status=404)
 
     conversation = member.conversation
+    if conversation.status != Conversation.Status.ACTIVE:
+        return JsonResponse({'error': 'Conversation not found or not a member.'}, status=404)
 
     if conversation.type == Conversation.Type.SINGLE:
         try:
@@ -1214,6 +1218,11 @@ def message_status_view(request, conversation_id, message_id):
         try:
             group_message = GroupMessage.objects.get(pk=message_id, conversation_id=conversation_id)
         except GroupMessage.DoesNotExist:
+            return JsonResponse({'error': 'Message not found.'}, status=404)
+
+        if group_message.sender_id != request.user.pk and not _visible_group_recipients_queryset(member).filter(
+            group_message=group_message,
+        ).exists():
             return JsonResponse({'error': 'Message not found.'}, status=404)
 
         recipients = GroupMessageRecipient.objects.filter(
@@ -2121,6 +2130,14 @@ def user_presence_view(request, user_id):
             'presence_visibility': presence.presence_visibility,
         })
 
+    if _is_blocked_by(target, request.user) or _is_blocked_by(request.user, target):
+        return JsonResponse({
+            'user_id': target.pk,
+            'is_online': False,
+            'last_seen': None,
+            'status': 'offline',
+        })
+
     # Apply the Privacy & Security setting first; fall back to the older
     # presence-specific visibility for clients that still use it.
     last_seen_visibility = _privacy_settings_for(target).last_seen_visibility
@@ -2181,18 +2198,19 @@ def update_presence_view(request):
 
     # Broadcast presence change
     channel_layer = get_channel_layer()
-    async_to_sync(channel_layer.group_send)(
-        f'user_{request.user.pk}',
-        {
-            'type': 'presence.updated',
-            'data': {
-                'user_id': request.user.pk,
-                'is_online': presence.is_online,
-                'status': presence.status,
-                'last_seen': presence.last_seen.isoformat() if presence.last_seen else None,
+    if channel_layer is not None:
+        async_to_sync(channel_layer.group_send)(
+            f'user_{request.user.pk}',
+            {
+                'type': 'presence.updated',
+                'data': {
+                    'user_id': request.user.pk,
+                    'is_online': presence.is_online,
+                    'status': presence.status,
+                    'last_seen': presence.last_seen.isoformat() if presence.last_seen else None,
+                },
             },
-        },
-    )
+        )
 
     return JsonResponse({
         'user_id': request.user.pk,
@@ -2747,6 +2765,9 @@ def privacy_settings_view(request):
 
 # ──── T27: Auto-delete messages API ──────────────────────────────────────────────────────────────────────
 
+_MAX_AUTO_DELETE_SECONDS = 365 * 86400
+
+
 @login_required(login_url='login')
 def auto_delete_setting_view(request):
     """GET/PUT global auto-delete default. PUT with {'seconds': N} or {'disabled': true}."""
@@ -2762,7 +2783,11 @@ def auto_delete_setting_view(request):
         })
     if request.method == 'PUT':
         data = _json_body(request)
-        seconds = None if data.get('disabled') else _parse_int(data.get('seconds', 0) or 0, 0, min_value=0)
+        seconds = (
+            None
+            if data.get('disabled')
+            else _parse_int(data.get('seconds', 0) or 0, 0, min_value=0, max_value=_MAX_AUTO_DELETE_SECONDS)
+        )
         seconds = seconds if seconds and seconds > 0 else None
         Conversation.objects.filter(
             type=Conversation.Type.SINGLE,
@@ -2920,21 +2945,95 @@ def delete_synced_contacts_view(request):
 
 
 @login_required(login_url='login')
+@transaction.atomic
 def delete_account_view(request):
     """Permanently deactivate the current user's account."""
     if request.method != 'POST':
         return JsonResponse({'error': 'Method not allowed.'}, status=405)
 
-    user = request.user
+    from accounts.e2ee_vault import end_device_session, revoke_all_user_sessions
+    from accounts.models import UserProfile
 
-    # Anonymize personal data before deactivation
-    timestamp = str(int(timezone.now().timestamp()))
-    user.username = f'deleted_{timestamp}'
+    user = User.objects.select_for_update().get(pk=request.user.pk)
+    current_session_key = request.session.session_key
+
+    # Anonymize personal data before deactivation with collision-free username
+    user.username = f'deleted_{user.pk}_{uuid_lib.uuid4().hex[:8]}'
     user.email = ''
     user.first_name = ''
     user.last_name = ''
     user.is_active = False
-    user.save()
+    user.save(update_fields=['username', 'email', 'first_name', 'last_name', 'is_active'])
+
+    UserProfile.objects.filter(user=user).update(
+        nickname='',
+        bio='',
+        phone_number='',
+        location='',
+        birthday=None,
+        verified_email='',
+        avatar='',
+    )
+    UserLLMConfig.objects.filter(user=user).delete()
+
+    # Exit active group memberships cleanly (lock Conversation -> ConversationMember in pk order
+    # to match _lock_group_for_write and avoid PostgreSQL deadlocks).
+    group_conv_ids = sorted(
+        ConversationMember.objects.filter(
+            user=user,
+            status=ConversationMember.Status.ACTIVE,
+            conversation__type=Conversation.Type.GROUP,
+            conversation__status=Conversation.Status.ACTIVE,
+        ).values_list('conversation_id', flat=True)
+    )
+    locked_convs = {
+        c.pk: c
+        for c in Conversation.objects.select_for_update().filter(pk__in=group_conv_ids).order_by('pk')
+    }
+    group_memberships = list(
+        ConversationMember.objects.select_for_update()
+        .filter(
+            user=user,
+            conversation_id__in=group_conv_ids,
+            status=ConversationMember.Status.ACTIVE,
+        )
+        .order_by('conversation_id')
+    )
+    for gm in group_memberships:
+        conv = locked_convs.get(gm.conversation_id)
+        if conv is None or conv.status != Conversation.Status.ACTIVE:
+            continue
+        if gm.role == ConversationMember.Role.OWNER:
+            successor = (
+                ConversationMember.objects.select_for_update()
+                .filter(conversation=conv, status=ConversationMember.Status.ACTIVE)
+                .exclude(user_id=user.pk)
+                .annotate(
+                    role_rank=Case(
+                        When(role=ConversationMember.Role.OWNER, then=0),
+                        When(role=ConversationMember.Role.ADMIN, then=1),
+                        default=2,
+                        output_field=IntegerField(),
+                    )
+                )
+                .order_by('role_rank', 'joined_at')
+                .first()
+            )
+            if successor is not None:
+                successor.role = ConversationMember.Role.OWNER
+                successor.save(update_fields=['role'])
+                _commit_group_membership_change(
+                    conv, user.pk, gm, 'member_left', status=ConversationMember.Status.LEFT,
+                )
+            else:
+                conv.status = Conversation.Status.DELETED
+                _commit_group_membership_change(
+                    conv, user.pk, gm, 'group_dissolved', status=ConversationMember.Status.LEFT,
+                )
+        else:
+            _commit_group_membership_change(
+                conv, user.pk, gm, 'member_left', status=ConversationMember.Status.LEFT,
+            )
 
     # Remove contacts and blocks
     Contact.objects.filter(
@@ -2944,7 +3043,10 @@ def delete_account_view(request):
         Q(blocker=user) | Q(blocked=user),
     ).delete()
 
-    # Log the user out
+    # Revoke all sessions, E2EE device bindings, and live WebSockets
+    revoke_all_user_sessions(user.pk, except_session_key=current_session_key)
+    if current_session_key:
+        end_device_session(user.pk, current_session_key)
     logout(request)
 
     return JsonResponse({
@@ -2967,8 +3069,13 @@ def conversation_auto_delete_view(request, conversation_id):
         })
     if request.method == 'PUT':
         data = _json_body(request)
-        seconds = 0 if data.get('disabled') else _parse_int(data.get('seconds', 0) or 0, 0, min_value=0)
-        seconds = seconds if seconds and seconds >= 0 else None
+        if data.get('disabled'):
+            seconds = 0
+        else:
+            parsed = _parse_int(
+                data.get('seconds', 0) or 0, 0, min_value=0, max_value=_MAX_AUTO_DELETE_SECONDS,
+            )
+            seconds = parsed if parsed > 0 else None
         member.auto_delete_seconds = seconds
         member.save(update_fields=['auto_delete_seconds'])
         return JsonResponse({'status': 'ok', 'auto_delete_seconds': seconds})
@@ -3086,8 +3193,7 @@ def group_promote_view(request, conversation_id, user_id):
         return JsonResponse({'error': 'Already an admin or owner.'}, status=409)
     target.role = ConversationMember.Role.ADMIN
     target.save(update_fields=['role'])
-    conv.membership_version += 1
-    conv.save(update_fields=['membership_version', 'updated_at'])
+    _publish_group_membership_change(conv, request.user.pk, 'member_promoted', user_id)
     return JsonResponse({'status': 'ok', 'user_id': user_id, 'role': 'admin'})
 
 
@@ -3111,8 +3217,7 @@ def group_demote_view(request, conversation_id, user_id):
         return JsonResponse({'error': 'Target is not an admin.'}, status=409)
     target.role = ConversationMember.Role.MEMBER
     target.save(update_fields=['role'])
-    conv.membership_version += 1
-    conv.save(update_fields=['membership_version', 'updated_at'])
+    _publish_group_membership_change(conv, request.user.pk, 'member_demoted', user_id)
     return JsonResponse({'status': 'ok', 'user_id': user_id, 'role': 'member'})
 
 
@@ -3131,8 +3236,11 @@ def group_transfer_view(request, conversation_id):
     if conv is None or conv.status != Conversation.Status.ACTIVE:
         return JsonResponse({'error': 'Group not found or not active.'}, status=404)
     data = _json_body(request)
-    new_owner_id = data.get('user_id')
-    if not new_owner_id:
+    raw_new_owner_id = data.get('user_id')
+    if isinstance(raw_new_owner_id, bool):
+        return JsonResponse({'error': 'user_id is required.'}, status=400)
+    new_owner_id = _parse_int(raw_new_owner_id, 0, min_value=0)
+    if new_owner_id <= 0:
         return JsonResponse({'error': 'user_id is required.'}, status=400)
     target = _get_member(conversation_id, new_owner_id)
     if not target or target.status != ConversationMember.Status.ACTIVE:
@@ -3143,8 +3251,7 @@ def group_transfer_view(request, conversation_id):
     member.save(update_fields=['role'])
     target.role = ConversationMember.Role.OWNER
     target.save(update_fields=['role'])
-    conv.membership_version += 1
-    conv.save(update_fields=['membership_version', 'updated_at'])
+    _publish_group_membership_change(conv, request.user.pk, 'ownership_transferred', new_owner_id)
     return JsonResponse({'status': 'ok', 'new_owner_id': new_owner_id})
 
 
@@ -3240,9 +3347,15 @@ def group_members_advanced_view(request, conversation_id):
     except Conversation.DoesNotExist:
         return JsonResponse({'error': 'Group not found.'}, status=404)
 
-    members = ConversationMember.objects.filter(
-        conversation=conv, status=ConversationMember.Status.ACTIVE,
-    ).select_related('user__profile')
+    members = list(
+        ConversationMember.objects.filter(
+            conversation=conv, status=ConversationMember.Status.ACTIVE,
+        ).select_related('user__profile')
+    )
+    active_owner_id = next(
+        (m.user_id for m in members if m.role == ConversationMember.Role.OWNER),
+        conv.created_by_id,
+    )
     pending_invitations = []
     if member.role in (ConversationMember.Role.OWNER, ConversationMember.Role.ADMIN):
         pending_invitations = [
@@ -3268,7 +3381,7 @@ def group_members_advanced_view(request, conversation_id):
     return JsonResponse({
         'group_id': conv.id,
         'name': conv.name,
-        'owner_id': conv.created_by_id,
+        'owner_id': active_owner_id,
         'membership_version': conv.membership_version,
         'pending_invitations': pending_invitations,
         'members': [
@@ -3297,6 +3410,7 @@ _MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024       # 100 MiB
 _MAX_IMAGE_SIZE_BYTES = 20 * 1024 * 1024        # 20 MiB
 _MAX_STICKER_SIZE_BYTES = 2 * 1024 * 1024       # 2 MiB
 _MAX_CHUNK_SIZE_BYTES = 1 * 1024 * 1024         # 1 MiB
+_MAX_CHUNK_COUNT = 256
 _UPLOAD_EXPIRY_HOURS = 24
 _MAX_CONCURRENT_UPLOADS = 5
 
@@ -3345,6 +3459,8 @@ def _get_encrypted_file_or_error(file_id, user):
 
     if ef.status == EncryptedFile.Status.DELETED:
         return None, JsonResponse({'error': 'file_unavailable', 'detail': 'File has been deleted.'}, status=410)
+    if ef.expires_at and ef.expires_at <= timezone.now():
+        return None, JsonResponse({'error': 'file_unavailable', 'detail': 'File has expired.'}, status=410)
 
     # Owner always has access
     if ef.owner_id == user.pk:
@@ -3415,13 +3531,17 @@ def create_upload_session_view(request):
             'detail': f'File size must be between 1 and {size_limit} bytes for {message_kind}.',
         }, status=400)
 
-    if chunk_count < 1:
-        return JsonResponse({'error': 'invalid_file_metadata', 'detail': 'chunk_count must be at least 1.'}, status=400)
-
     if chunk_size_bytes < 1 or chunk_size_bytes > _MAX_CHUNK_SIZE_BYTES:
         return JsonResponse({
             'error': 'invalid_file_metadata',
             'detail': f'chunk_size_bytes must be between 1 and {_MAX_CHUNK_SIZE_BYTES}.',
+        }, status=400)
+
+    expected_chunks = (total_size_bytes + chunk_size_bytes - 1) // chunk_size_bytes
+    if chunk_count < 1 or chunk_count > _MAX_CHUNK_COUNT or chunk_count != expected_chunks:
+        return JsonResponse({
+            'error': 'invalid_file_metadata',
+            'detail': f'chunk_count must equal {expected_chunks} and not exceed {_MAX_CHUNK_COUNT}.',
         }, status=400)
 
     # ── Verify conversation membership ──
@@ -3430,7 +3550,7 @@ def create_upload_session_view(request):
         return JsonResponse({'error': 'conversation_forbidden'}, status=403)
 
     try:
-        conversation = Conversation.objects.get(pk=conversation_id)
+        conversation = Conversation.objects.get(pk=conversation_id, status=Conversation.Status.ACTIVE)
     except Conversation.DoesNotExist:
         return JsonResponse({'error': 'conversation_forbidden'}, status=403)
 
@@ -3667,7 +3787,8 @@ def query_upload_view(request, upload_id):
 
     uploaded = (list(ef.chunks.order_by('chunk_index').values_list('chunk_index', flat=True))
                 if ef.status == EncryptedFile.Status.AVAILABLE else _stored_upload_chunks(ef))
-    missing = [i for i in range(ef.chunk_count) if i not in uploaded]
+    uploaded_set = set(uploaded)
+    missing = [i for i in range(ef.chunk_count) if i not in uploaded_set]
 
     return JsonResponse({
         'upload_id': ef.upload_id,
@@ -3692,15 +3813,17 @@ def _publish_upload_completion(file_id):
     ).first()
     if file is None:
         return
-    async_to_sync(get_channel_layer().group_send)(ChatConsumer.user_group(file.owner_id), {
-        'type': 'file.upload.completed',
-        'data': {
-            'file_id': file.pk,
-            'conversation_id': file.conversation_id,
-            'message_kind': file.message_kind,
-            'status': 'available',
-        },
-    })
+    layer = get_channel_layer()
+    if layer is not None:
+        async_to_sync(layer.group_send)(ChatConsumer.user_group(file.owner_id), {
+            'type': 'file.upload.completed',
+            'data': {
+                'file_id': file.pk,
+                'conversation_id': file.conversation_id,
+                'message_kind': file.message_kind,
+                'status': 'available',
+            },
+        })
     file.completion_notification_pending = False
     file.save(update_fields=['completion_notification_pending'])
 
@@ -3757,6 +3880,9 @@ def complete_upload_view(request, upload_id):
     merged_path = django_settings.MEDIA_ROOT / ef.merged_storage_path
     merged_path.parent.mkdir(parents=True, exist_ok=True)
     sha256 = hashlib.sha256()
+    size_limit = _SIZE_LIMITS.get(ef.message_kind, _MAX_FILE_SIZE_BYTES)
+    merged_bytes = 0
+    chunk_offsets = []
     temporary_path = None
     try:
         with tempfile.NamedTemporaryFile(
@@ -3773,8 +3899,22 @@ def complete_upload_view(request, upload_id):
                     chunk.ciphertext_sha256 and hashlib.sha256(data).hexdigest() != chunk.ciphertext_sha256
                 ):
                     return JsonResponse({'error': 'invalid_chunk_hash'}, status=400)
+                if merged_bytes + len(data) > size_limit or merged_bytes + len(data) > ef.total_size_bytes:
+                    return JsonResponse({
+                        'error': 'file_too_large',
+                        'detail': 'Merged ciphertext exceeds declared file size.',
+                    }, status=400)
+                if chunk.offset_bytes != merged_bytes:
+                    chunk.offset_bytes = merged_bytes
+                    chunk_offsets.append(chunk)
                 dst.write(data)
                 sha256.update(data)
+                merged_bytes += len(data)
+            if merged_bytes != ef.total_size_bytes:
+                return JsonResponse({
+                    'error': 'invalid_file_metadata',
+                    'detail': 'Merged ciphertext size does not match declared total_size_bytes.',
+                }, status=400)
             computed_hash = sha256.hexdigest()
             if client_hash and client_hash != computed_hash:
                 return JsonResponse({
@@ -3791,6 +3931,9 @@ def complete_upload_view(request, upload_id):
                 os.unlink(temporary_path)
             except FileNotFoundError:
                 pass
+
+    if chunk_offsets:
+        EncryptedFileChunk.objects.bulk_update(chunk_offsets, ['offset_bytes'])
 
     # Keep the source chunks until the file and its metadata are committed.
     ef.storage_path = ef.merged_storage_path
@@ -3860,13 +4003,15 @@ def conversation_sync_view(request, conversation_id):
     except PayloadError as error:
         return _sync_cursor_response_error(error)
 
-    events = list(
+    raw_events = list(
         ConversationEvent.objects.filter(
             conversation=conversation,
             sequence__gt=after,
             sequence__lte=high_water,
-        ).order_by('sequence')[:limit]
+        ).order_by('sequence')[:limit + 1]
     )
+    has_more = len(raw_events) > limit
+    events = raw_events[:limit]
 
     # Read projections mirror the history endpoints EXACTLY (review fix):
     # cleared_at, auto-delete cutoff, personal deletions and the private
@@ -3937,8 +4082,7 @@ def conversation_sync_view(request, conversation_id):
             'message': payload,
         })
 
-    last_sequence = events[-1].sequence if events else after
-    has_more = last_sequence < high_water
+    last_sequence = events[-1].sequence if (has_more and events) else high_water
     # The cursor is ALWAYS returned: while the walk is incomplete it points
     # at the next page; once the walk reaches the high-water mark it binds
     # to that mark so the client's next sync receives only the delta.
@@ -4292,17 +4436,25 @@ def download_file_view(request, file_id):
     if ef.status != EncryptedFile.Status.AVAILABLE:
         return JsonResponse({'error': 'file_unavailable'}, status=410)
 
+    if not ef.storage_path:
+        return JsonResponse({'error': 'file_not_found', 'detail': 'File missing from storage.'}, status=404)
     file_path = django_settings.MEDIA_ROOT / ef.storage_path
-    if not file_path.exists():
+    try:
+        fh = open(file_path, 'rb')
+    except (FileNotFoundError, IsADirectoryError):
+        return JsonResponse({'error': 'file_not_found', 'detail': 'File missing from storage.'}, status=404)
+    try:
+        file_size = os.fstat(fh.fileno()).st_size
+    except OSError:
+        fh.close()
         return JsonResponse({'error': 'file_not_found', 'detail': 'File missing from storage.'}, status=404)
 
     response = FileResponse(
-        open(file_path, 'rb'),
+        fh,
         content_type='application/octet-stream',
         as_attachment=False,
     )
-    response['Content-Length'] = file_path.stat().st_size
-    response['Accept-Ranges'] = 'bytes'
+    response['Content-Length'] = file_size
     response['X-iChat-File-SHA256'] = ef.ciphertext_sha256 or ''
     return response
 
@@ -4325,13 +4477,15 @@ def download_chunk_view(request, file_id, chunk_index):
     if not chunk:
         return JsonResponse({'error': 'invalid_chunk_index', 'detail': 'Chunk not found.'}, status=400)
 
-    file_path = django_settings.MEDIA_ROOT / ef.storage_path
-    if not file_path.exists():
+    if not ef.storage_path:
         return JsonResponse({'error': 'file_not_found', 'detail': 'File missing from storage.'}, status=404)
-
-    with open(file_path, 'rb') as f:
-        f.seek(chunk.offset_bytes)
-        data = f.read(chunk.size_bytes)
+    file_path = django_settings.MEDIA_ROOT / ef.storage_path
+    try:
+        with open(file_path, 'rb') as f:
+            f.seek(chunk.offset_bytes)
+            data = f.read(chunk.size_bytes)
+    except (FileNotFoundError, IsADirectoryError):
+        return JsonResponse({'error': 'file_not_found', 'detail': 'File missing from storage.'}, status=404)
 
     response = HttpResponse(data, content_type='application/octet-stream')
     response['Content-Length'] = len(data)
@@ -4582,10 +4736,14 @@ def ai_config_view(request):
         data = _json.loads(request.body)
     except Exception:
         return JsonResponse({'error': 'Invalid request body.'}, status=400)
+    if not isinstance(data, dict):
+        return JsonResponse({'error': 'Invalid request body.'}, status=400)
 
     raw_endpoint = str(data.get('endpoint') or '').strip()
     raw_api_key = _normalize_ai_api_key(data.get('api_key'))
     assistant_id = _normalize_ai_assistant_id(data.get('assistant_id'))
+    if len(raw_api_key) > 4096:
+        return JsonResponse({'error': 'API key is too long.'}, status=400)
 
     # Allow clearing the config by sending empty endpoint and empty api_key
     if not raw_endpoint and not raw_api_key:
@@ -4612,6 +4770,8 @@ def ai_config_view(request):
     except ValueError as e:
         logger.warning("AI config rejected an invalid model endpoint")
         return JsonResponse({'error': str(e)}, status=400)
+    if len(normalized_endpoint) > 255:
+        return JsonResponse({'error': 'Model endpoint URL is too long.'}, status=400)
 
     with transaction.atomic():
         user_config, _ = UserLLMConfig.objects.select_for_update().get_or_create(
@@ -4685,9 +4845,18 @@ def ai_chat_view(request):
 
     try:
         data = json.loads(request.body)
-        user_message = data.get('message', '').strip()
+        if not isinstance(data, dict):
+            return JsonResponse({'error': 'Invalid request body.'}, status=400)
+        raw_message = data.get('message', '')
+        if not isinstance(raw_message, str):
+            return JsonResponse({'error': 'Invalid request body.'}, status=400)
+        user_message = raw_message.strip()
         history = data.get('history', [])
+        if not isinstance(history, list):
+            return JsonResponse({'error': 'Invalid request body.'}, status=400)
         raw_model_config = data.get('model_config') or {}
+        if not isinstance(raw_model_config, dict):
+            raw_model_config = {}
         raw_mode = str(data.get('mode') or AI_DEFAULT_MODE).strip()
         stream_requested = bool(data.get('stream'))
     except Exception:
@@ -4702,16 +4871,26 @@ def ai_chat_view(request):
     model_config = _trusted_ai_model_config(request.user, client_model_config)
     mode = raw_mode if raw_mode in AI_SUPPORTED_MODES else AI_DEFAULT_MODE
 
-    # Format history (role: user/assistant, content: text)
+    # Format history (role: user/assistant, content: bounded plain text)
     formatted_messages = []
+    total_history_chars = 0
     for turn in history[-10:]:
+        if not isinstance(turn, dict):
+            continue
         role = turn.get('role')
         content = turn.get('content')
-        if role in ('user', 'assistant') and content:
-            formatted_messages.append({
-                "role": role,
-                "content": content
-            })
+        if role not in ('user', 'assistant') or not isinstance(content, str):
+            continue
+        content = content.strip()
+        if not content:
+            continue
+        if len(content) > 4000 or total_history_chars + len(content) > 24000:
+            return JsonResponse({'error': 'Conversation history is too long.'}, status=400)
+        total_history_chars += len(content)
+        formatted_messages.append({
+            "role": role,
+            "content": content,
+        })
 
     formatted_messages.append({
         "role": "user",

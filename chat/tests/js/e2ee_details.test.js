@@ -963,3 +963,86 @@ test('R3: conflict priority is kept when the outer type disagrees with the envel
     'cross_conversation'
   );
 });
+
+test('public open/toggle/close helpers bind the header badge opener and restore focus', () => {
+  const doc = fakeDoc();
+  const state = { conv: CONV, messages: [v3Message()], language: 'zh' };
+  const win = fakeWindow(state, doc);
+  const opener = makeElement();
+  opener.id = 'chat-header-e2ee-badge';
+  let focused = 0;
+  opener.focus = () => { focused += 1; };
+
+  const controller = details.bootstrap({
+    document: doc,
+    window: win,
+    getState: () => state,
+  });
+
+  assert.equal(controller.isOpen(), false);
+  details.toggle(opener);
+  const sheet = doc.getElementById('e2ee-details-sheet');
+  assert.ok(sheet);
+  assert.equal(controller.isOpen(), true);
+  assert.equal(sheet.classList.contains('is-open'), true);
+
+  details.toggle(opener);
+  assert.equal(controller.isOpen(), false);
+  assert.equal(sheet.classList.contains('is-open'), false);
+  assert.equal(focused, 1, 'closing via toggle restores focus to opener');
+
+  details.open(opener);
+  assert.equal(controller.isOpen(), true);
+  details.close();
+  assert.equal(controller.isOpen(), false);
+  assert.equal(focused, 2, 'closing via close() restores focus to opener');
+});
+
+test('chat-sync header E2EE badge attribute dispatches cleanly through event-dispatcher.js', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+
+  const chatSyncSrc = fs.readFileSync(
+    path.resolve(__dirname, '../../../static/js/services/chat-sync.js'),
+    'utf8'
+  );
+  const match = chatSyncSrc.match(/id="chat-header-e2ee-badge"[^>]*data-ichat-onclick="([^"]+)"/);
+  assert.ok(match, 'expected data-ichat-onclick on #chat-header-e2ee-badge');
+  const handlerExpr = match[1];
+
+  const dispatcherSrc = fs.readFileSync(
+    path.resolve(__dirname, '../../../static/js/event-dispatcher.js'),
+    'utf8'
+  );
+  let calledWith = null;
+  let stopped = false;
+  let clickListener = null;
+  const badge = {
+    getAttribute(name) { return name === 'data-ichat-onclick' ? handlerExpr : null; },
+    closest(sel) { return sel === '[data-ichat-onclick]' ? badge : null; },
+  };
+  const sandbox = {
+    document: {
+      addEventListener(name, fn) { if (name === 'click') clickListener = fn; },
+      querySelectorAll() { return []; },
+    },
+    window: {
+      openHeaderE2eeDetails(el) { calledWith = el; },
+    },
+    console,
+    Event: function() {},
+  };
+  sandbox.window.window = sandbox.window;
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(dispatcherSrc, sandbox);
+  assert.equal(typeof clickListener, 'function');
+
+  clickListener({
+    target: badge,
+    stopPropagation() { stopped = true; },
+    preventDefault() {},
+  });
+  assert.equal(stopped, true);
+  assert.equal(calledWith, badge, 'header badge click must invoke window.openHeaderE2eeDetails(this)');
+});

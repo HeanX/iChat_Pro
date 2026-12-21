@@ -1272,6 +1272,12 @@ async function fetchConversations(autoSelect = true) {
     }
     conversationsById = {};
     conversations.forEach(c => { conversationsById[c.id] = c; });
+    if (activeChatId != null && conversationsById[activeChatId]) {
+      const activeConv = conversationsById[activeChatId];
+      const securityBanner = document.getElementById("chat-input-security-banner");
+      if (securityBanner) securityBanner.classList.toggle("hidden", !activeConv.is_secure);
+      if (typeof updateHeaderPresence === 'function') updateHeaderPresence(activeConv);
+    }
     // Decrypt last message preview for each conversation client-side
     for (const conv of conversations) {
       if (conv.last_message_data && conv.previewId === undefined) {

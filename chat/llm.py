@@ -3,16 +3,20 @@ import json
 import logging
 import ipaddress
 import socket
+import time
 import urllib.request
 import urllib.error
 from socket import getaddrinfo as _resolve_host
 from urllib.parse import urlencode, urlparse, urlunparse
 from http.client import HTTPException, HTTPSConnection
-from concurrent.futures import ThreadPoolExecutor
 
 logger = logging.getLogger(__name__)
-executor = ThreadPoolExecutor(max_workers=4)
 ANTHROPIC_DEFAULT_MODEL = "claude-sonnet-4-6"
+OPENAI_MAX_TOKENS = 4096
+MAX_COMPLETION_RESPONSE_BYTES = 2 * 1024 * 1024
+MAX_STREAM_LINE_BYTES = 64 * 1024
+MAX_STREAM_TOTAL_BYTES = 2 * 1024 * 1024
+MAX_STREAM_DURATION_SECONDS = 90.0
 
 DEFAULT_ALLOWED_LLM_HOSTS = {
     "api.anthropic.com",
@@ -137,6 +141,36 @@ def _provider_url(endpoint, *, catalog=False):
     return urlunparse(parsed._replace(path=path))
 
 
+def _read_bounded_response(response, *, max_bytes=MAX_COMPLETION_RESPONSE_BYTES):
+    raw = response.read(max_bytes + 1)
+    if len(raw) > max_bytes:
+        raise ValueError("Model API response too large.")
+    return raw.decode("utf-8")
+
+
+def _iter_bounded_sse_lines(
+    response,
+    *,
+    max_line_bytes=MAX_STREAM_LINE_BYTES,
+    max_total_bytes=MAX_STREAM_TOTAL_BYTES,
+    max_duration_seconds=MAX_STREAM_DURATION_SECONDS,
+):
+    deadline = time.monotonic() + max_duration_seconds
+    total_bytes = 0
+    while True:
+        if time.monotonic() > deadline:
+            raise TimeoutError("Model stream exceeded maximum duration.")
+        raw_line = response.readline(max_line_bytes + 1)
+        if not raw_line:
+            break
+        if len(raw_line) > max_line_bytes:
+            raise ValueError("Model stream line too large.")
+        total_bytes += len(raw_line)
+        if total_bytes > max_total_bytes:
+            raise ValueError("Model stream exceeded maximum size.")
+        yield raw_line
+
+
 class _NoModelRedirects(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -255,6 +289,8 @@ class OpenAICompatibleProvider(LlmProvider):
             "messages": api_messages,
             "temperature": 0.7,
         }
+        if not self.model.lower().startswith(("o1", "o3", "o4", "gpt-5")):
+            payload["max_tokens"] = OPENAI_MAX_TOKENS
         return self._request(payload)
 
     def stream(self, *, messages, system=None):
@@ -268,6 +304,8 @@ class OpenAICompatibleProvider(LlmProvider):
             "messages": api_messages,
             "temperature": 0.7,
         }
+        if not self.model.lower().startswith(("o1", "o3", "o4", "gpt-5")):
+            base_payload["max_tokens"] = OPENAI_MAX_TOKENS
         stream_payload = {**base_payload, "stream": True}
         yielded = False
         try:
@@ -305,7 +343,7 @@ class OpenAICompatibleProvider(LlmProvider):
 
         try:
             with _provider_opener().open(req, timeout=30) as response:
-                res_body = response.read().decode("utf-8")
+                res_body = _read_bounded_response(response)
                 data = json.loads(res_body)
                 choices = data.get("choices") or []
                 if choices:
@@ -345,7 +383,7 @@ class OpenAICompatibleProvider(LlmProvider):
 
         try:
             with _provider_opener().open(req, timeout=60) as response:
-                for raw_line in response:
+                for raw_line in _iter_bounded_sse_lines(response):
                     line = raw_line.decode("utf-8", errors="replace").strip()
                     if not line or line.startswith(":"):
                         continue
@@ -398,7 +436,7 @@ class AnthropicMessagesProvider(LlmProvider):
         try:
             # Set a 20-second timeout to prevent blocking thread pool indefinitely
             with _provider_opener().open(req, timeout=20) as response:
-                res_body = response.read().decode("utf-8")
+                res_body = _read_bounded_response(response)
                 data = json.loads(res_body)
                 content = _content_to_text(data.get("content"))
                 if content:
@@ -441,7 +479,7 @@ class AnthropicMessagesProvider(LlmProvider):
         yielded = False
         try:
             with _provider_opener().open(req, timeout=60) as response:
-                for raw_line in response:
+                for raw_line in _iter_bounded_sse_lines(response):
                     line = raw_line.decode("utf-8", errors="replace").strip()
                     if not line or line.startswith(":") or not line.startswith("data:"):
                         continue

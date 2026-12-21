@@ -71,16 +71,21 @@ class CustomUserAdmin(BaseUserAdmin):
             UserProfile.objects.filter(user_id=obj.pk).update(profile_revision=F('profile_revision') + 1)
 
     @admin.action(description=_("Activate selected users"))
+    @transaction.atomic
     def activate_users(self, request, queryset):
-        updated = queryset.update(is_active=True)
-        for user in queryset:
-            AdminOperationLog.objects.create(
+        # Materialize under lock before update so filtered admin querysets keep audit logs.
+        users = list(queryset.select_for_update().only('id', 'username'))
+        updated = User.objects.filter(pk__in=[user.pk for user in users]).update(is_active=True)
+        AdminOperationLog.objects.bulk_create([
+            AdminOperationLog(
                 admin=request.user,
                 action=AdminOperationLog.Action.ACTIVATE_USER,
                 target_type="User",
                 target_id=user.id,
                 details=f"Admin {request.user.username} activated {user.username}",
             )
+            for user in users
+        ])
         self.message_user(request, _(f"{updated} user(s) activated."))
 
     @admin.action(description=_("Deactivate selected users"))
@@ -88,11 +93,13 @@ class CustomUserAdmin(BaseUserAdmin):
     def deactivate_users(self, request, queryset):
         from functools import partial
         from accounts.avatar_events import notify_subject
+        from accounts.e2ee_vault import revoke_all_user_sessions
 
         # Bulk update bypasses post_save and can change the admin list filter.
         users = list(queryset.select_for_update().only('id', 'username'))
         updated = User.objects.filter(pk__in=[user.pk for user in users]).update(is_active=False)
         for user in users:
+            revoke_all_user_sessions(user.pk)
             transaction.on_commit(partial(notify_subject, user.pk), robust=True)
             AdminOperationLog.objects.create(
                 admin=request.user,
@@ -239,6 +246,18 @@ class GroupMessageAdmin(admin.ModelAdmin):
     list_filter = ["message_type", "status"]
     search_fields = ["conversation__id", "sender__username"]
     readonly_fields = ["created_at", "updated_at"]
+    # Exclude ciphertext / nonce / auth_tag / signature / sender_copy fields (PR #19):
+    # admins only see routing and lifecycle metadata, never encrypted payloads.
+    fields = [
+        "conversation",
+        "sender",
+        "message_type",
+        "algorithm",
+        "status",
+        "created_at",
+        "updated_at",
+        "recalled_at",
+    ]
 
 
 @admin.register(GroupMessageRecipient)

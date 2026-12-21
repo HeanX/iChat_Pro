@@ -124,8 +124,8 @@ def validate_private_message(data):
         raise PayloadError("invalid_payload", "client_message_id is missing or invalid.")
 
     reply_to = data.get("reply_to_message_id")
-    if reply_to is not None and not isinstance(reply_to, int):
-        raise PayloadError("invalid_payload", "reply_to_message_id must be an integer.")
+    if reply_to is not None and (isinstance(reply_to, bool) or not isinstance(reply_to, int) or reply_to <= 0 or reply_to >= 2**63):
+        raise PayloadError("invalid_payload", "reply_to_message_id must be a positive integer.")
 
     result = {
         "conversation_id": require_positive_integer(data, "conversation_id"),
@@ -183,8 +183,8 @@ def validate_group_message(data):
         raise PayloadError("invalid_payload", "client_message_id is missing or invalid.")
 
     reply_to = data.get("reply_to_message_id")
-    if reply_to is not None and not isinstance(reply_to, int):
-        raise PayloadError("invalid_payload", "reply_to_message_id must be an integer.")
+    if reply_to is not None and (isinstance(reply_to, bool) or not isinstance(reply_to, int) or reply_to <= 0 or reply_to >= 2**63):
+        raise PayloadError("invalid_payload", "reply_to_message_id must be a positive integer.")
 
     sender_copy = data.get("sender_copy")
     if sender_copy is not None:
@@ -226,11 +226,11 @@ def validate_group_message(data):
     return result
 
 
-def require_positive_integer(data, field):
+def require_positive_integer(data, field, *, max_value=2**63 - 1):
     if not isinstance(data, dict):
         raise PayloadError("invalid_payload", "Message payload must be an object.")
     value = data.get(field)
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0 or value > max_value:
         raise PayloadError("invalid_payload", f"{field} must be a positive integer.")
     return value
 
@@ -343,7 +343,7 @@ def validate_attached_file(*, file_id, sender_id, conversation, message_type,
                            required_holder_ids, enforce_conversation=True,
                            pending_keys=None):
     try:
-        attached_file = EncryptedFile.objects.get(pk=file_id)
+        attached_file = EncryptedFile.objects.select_for_update().get(pk=file_id)
     except EncryptedFile.DoesNotExist as error:
         raise PayloadError("file_not_found", "Attached file not found.") from error
 
@@ -352,7 +352,9 @@ def validate_attached_file(*, file_id, sender_id, conversation, message_type,
     holds_key = EncryptedFileKey.objects.filter(file=attached_file, holder_id=sender_id).exists()
     if attached_file.owner_id != sender_id and not holds_key:
         raise PayloadError("file_forbidden", "Attached file is not owned by the sender.")
-    if attached_file.status != EncryptedFile.Status.AVAILABLE:
+    if attached_file.status != EncryptedFile.Status.AVAILABLE or (
+        attached_file.expires_at and attached_file.expires_at <= timezone.now()
+    ):
         raise PayloadError("file_unavailable", "Attached file is not available.")
     # Direct sends require the file to live in the message's conversation;
     # forwards intentionally carry a file from another conversation (the
@@ -823,7 +825,9 @@ def _validate_v3_attachment(data, conversation, sender_id, expected, enforce_con
         _reject("file_not_found")
     if file.owner_id != sender_id and not file.keys.filter(holder_id=sender_id).exists():
         _reject("file_forbidden")
-    if file.status != EncryptedFile.Status.AVAILABLE:
+    if file.status != EncryptedFile.Status.AVAILABLE or (
+        file.expires_at and file.expires_at <= timezone.now()
+    ):
         _reject("file_unavailable")
     if enforce_conversation and file.conversation_id != conversation.pk:
         _reject("file_forbidden")
@@ -1129,9 +1133,25 @@ def send_private_message(sender_id, data, *, enforce_file_conversation=True, pen
         # Step 5: new-message-only checks and insert.
         _check_protocol(data, participant_ids)
         if is_v3:
-            message = _write_v3_message(
-                conversation, data, sender_id, participant_ids, access, incoming_digest, enforce_file_conversation,
-            )
+            try:
+                with transaction.atomic():
+                    message = _write_v3_message(
+                        conversation, data, sender_id, participant_ids, access, incoming_digest, enforce_file_conversation,
+                    )
+            except IntegrityError:
+                existing = (
+                    EncryptedMessage.objects.filter(
+                        sender_id=sender_id, client_message_id=client_message_id
+                    ).first()
+                    if client_message_id
+                    else None
+                )
+                if existing is not None:
+                    return _replay_or_conflict(
+                        existing, incoming_digest,
+                        None if existing.v3_request_digest else _private_stored_payload(existing),
+                    )
+                raise
             _record_message(conversation, message, active_members.filter(user_id=data["receiver_id"]))
             return _created_message(message, on_created)
 
@@ -1279,9 +1299,25 @@ def send_group_message(sender_id, data, *, enforce_file_conversation=True, pendi
             )
 
         if is_v3:
-            message = _write_v3_message(
-                conversation, data, sender_id, active_member_ids, access, incoming_digest, enforce_file_conversation,
-            )
+            try:
+                with transaction.atomic():
+                    message = _write_v3_message(
+                        conversation, data, sender_id, active_member_ids, access, incoming_digest, enforce_file_conversation,
+                    )
+            except IntegrityError:
+                existing = (
+                    GroupMessage.objects.filter(
+                        sender_id=sender_id, client_message_id=client_message_id
+                    ).first()
+                    if client_message_id
+                    else None
+                )
+                if existing is not None:
+                    return _replay_or_conflict(
+                        existing, incoming_digest,
+                        None if existing.v3_request_digest else _group_stored_payload(existing),
+                    )
+                raise
             _record_message(conversation, message, active_members.exclude(user_id=sender_id))
             return _created_message(message, on_created)
 

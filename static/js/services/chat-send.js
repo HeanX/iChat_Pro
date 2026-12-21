@@ -133,6 +133,9 @@ async function sendMessage() {
           reply_to_message_id: tempMsg.reply_to || undefined,
         };
       }
+      if (typeof window.markConversationSecure === 'function') {
+        window.markConversationSecure(conv);
+      }
       return { event: wsEvent, request_id: clientMsgId, data: wsData };
     };
     const httpUrl = `/api/conversations/${conv.id}/messages/${conv.type === 'group' ? 'send-group' : 'send'}/`;

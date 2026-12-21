@@ -882,8 +882,7 @@ class UserLLMConfig(models.Model):
         null=True,
         help_text="Custom request base URL or full Anthropic Messages endpoint URL"
     )
-    api_key = models.CharField(
-        max_length=255,
+    api_key = models.TextField(
         blank=True,
         null=True,
         help_text="Custom API Key for LLM provider"

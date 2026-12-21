@@ -100,11 +100,11 @@ class CSPMiddleware:
             "script-src": script_sources,
             # Style: allow self + inline; Tailwind CDN only needed in dev
             "style-src": style_sources,
-            # Connect: allow self + WebSocket (ws/wss)
+            # Connect: allow self + WebSocket (only wss in production)
             "connect-src": (
-                "'self' "
-                f"ws://{host} "
-                f"wss://{host}"
+                f"'self' ws://{host} wss://{host}"
+                if settings.DEBUG
+                else f"'self' wss://{host}"
             ),
             # Images: allow self + data URIs (favicons, emoji) + blob URLs
             # (image previews / file transfers via URL.createObjectURL)

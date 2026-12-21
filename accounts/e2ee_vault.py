@@ -128,11 +128,43 @@ def consume_challenge(user_id, session_key, purpose, nonce):
 
 def account_sessions(user_id, except_key):
     """Find both device-bound sessions and legacy, never-bound Django sessions."""
-    sessions = Session.objects.exclude(session_key=except_key).only('session_key', 'session_data')
-    return [
-        session.session_key for session in sessions.iterator()
-        if session.get_decoded().get(SESSION_KEY) == str(user_id)
-    ]
+    sessions = Session.objects.filter(expire_date__gt=timezone.now()).exclude(
+        session_key=except_key or '',
+    ).only('session_key', 'session_data')
+    matched = []
+    for session in sessions.iterator():
+        try:
+            decoded = session.get_decoded()
+        except Exception:
+            continue
+        if decoded.get(SESSION_KEY) == str(user_id):
+            matched.append(session.session_key)
+    return matched
+
+
+def revoke_all_user_sessions(user_id, *, except_session_key=None, clear_vmk_wraps=True):
+    """Revoke all Django & E2EE device sessions for a user and close live sockets."""
+    session_keys = set(account_sessions(user_id, except_session_key))
+    bindings = list(
+        UserDeviceSession.objects.filter(device__user_id=user_id)
+        .exclude(session_key=except_session_key or '')
+        .select_related('device')
+    )
+    scopes = {key: None for key in session_keys}
+    device_ids = set()
+    for binding in bindings:
+        scopes[binding.session_key] = binding.device.device_id
+        session_keys.add(binding.session_key)
+        device_ids.add(binding.device_id)
+    if clear_vmk_wraps and device_ids:
+        UserDevice.objects.filter(pk__in=device_ids).update(requires_fresh_unlock=True)
+        UserDeviceVmkWrap.objects.filter(device_id__in=device_ids).delete()
+    if bindings:
+        UserDeviceSession.objects.filter(pk__in=[b.pk for b in bindings]).delete()
+    if session_keys:
+        Session.objects.filter(session_key__in=session_keys).delete()
+        purge_pending(user_id, UserKeyVault.objects.filter(user_id=user_id).first(), session_keys)
+        broadcast_revocation(user_id, scopes)
 
 
 def purge_pending(user_id, vault, session_keys):

@@ -30,12 +30,17 @@
   }
 
   function terminateSessionRequest(sessionId) {
+    var headers = {
+      'Content-Type': 'application/json',
+      'X-CSRFToken': sessionCsrfToken()
+    };
+    var capHeaders = window.iChatAuthenticatedE2EE && window.iChatAuthenticatedE2EE.capabilityHeaders;
+    if (capHeaders && typeof capHeaders === 'object') {
+      Object.assign(headers, capHeaders);
+    }
     return fetch('/api/sessions/terminate/', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-CSRFToken': sessionCsrfToken()
-      },
+      headers: headers,
       body: JSON.stringify({ session_id: String(sessionId) })
     })
       .then(function(resp) { return resp.json().then(function(data) { return { ok: resp.ok, data: data }; }); })

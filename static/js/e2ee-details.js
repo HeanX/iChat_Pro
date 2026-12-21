@@ -747,6 +747,7 @@
       selectedId = null;
       openConvId = null;
       lastSnapshot = null;
+      lastOpener = null;
       if (built) {
         const sheet = doc.getElementById('e2ee-details-sheet');
         if (sheet) {
@@ -859,10 +860,40 @@
         activeController.reset();
       }
     },
+    open(opener) {
+      if (!activeController || typeof activeController.open !== 'function') return;
+      if (opener && typeof activeController.setOpener === 'function') {
+        activeController.setOpener(opener);
+      }
+      activeController.open();
+    },
+    close() {
+      if (activeController && typeof activeController.close === 'function') {
+        activeController.close();
+      }
+    },
+    toggle(opener) {
+      if (!activeController || typeof activeController.isOpen !== 'function') return;
+      if (activeController.isOpen()) {
+        activeController.close();
+        return;
+      }
+      if (opener && typeof activeController.setOpener === 'function') {
+        activeController.setOpener(opener);
+      }
+      activeController.open();
+    },
   };
 
   if (typeof window !== 'undefined') {
     window.iChatE2EEDetails = api;
+    window.openHeaderE2eeDetails = function openHeaderE2eeDetails(opener) {
+      if (api && typeof api.toggle === 'function') {
+        api.toggle(opener);
+      } else if (typeof window.showFingerprintModal === 'function') {
+        window.showFingerprintModal();
+      }
+    };
   }
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;

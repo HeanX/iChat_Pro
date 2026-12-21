@@ -855,7 +855,7 @@ def _decode_avatar(cropped_data):
             else:
                 image.save(normalized, format=save_format, quality=90, optimize=True)
             raw = normalized.getvalue()
-    except (UnidentifiedImageError, OSError, ValueError):
+    except (Image.DecompressionBombError, UnidentifiedImageError, OSError, ValueError):
         raise writes.Rejected('invalid_image', 400)
     return ContentFile(raw), ext
 
@@ -1370,12 +1370,13 @@ def public_key_version_view(request, user_id, key_version):
 @require_POST
 def batch_public_keys_view(request):
     payload = _json_body(request)
-    if payload is None or not isinstance(payload.get('user_ids'), list):
+    if not isinstance(payload, dict) or not isinstance(payload.get('user_ids'), list):
         return JsonResponse({'error': 'user_ids_must_be_a_list'}, status=400)
 
-    user_ids = list(dict.fromkeys(payload['user_ids']))
-    if len(user_ids) > 100 or any(not isinstance(user_id, int) for user_id in user_ids):
+    raw_ids = payload['user_ids']
+    if len(raw_ids) > 100 or any(type(user_id) is not int or user_id <= 0 or user_id >= 2**63 for user_id in raw_ids):
         return JsonResponse({'error': 'invalid_user_ids'}, status=400)
+    user_ids = list(dict.fromkeys(raw_ids))
 
     public_keys = UserPublicKey.objects.filter(user_id__in=user_ids, is_active=True)
     return JsonResponse({'keys': [_serialize_key(public_key) for public_key in public_keys]})
@@ -1778,10 +1779,17 @@ def key_verification_requests_view(request):
         })
 
     payload = _json_body(request)
+    if not isinstance(payload, dict):
+        return JsonResponse({'error': 'Invalid JSON payload.'}, status=400)
     user_id = payload.get('user_id')
+    if isinstance(user_id, bool):
+        return JsonResponse({'error': 'User not found.'}, status=404)
     try:
-        target = User.objects.get(id=user_id, is_active=True)
-    except (TypeError, ValueError, User.DoesNotExist):
+        user_id_int = int(user_id)
+        if user_id_int <= 0 or user_id_int >= 2**63:
+            raise ValueError
+        target = User.objects.get(id=user_id_int, is_active=True)
+    except (TypeError, ValueError, OverflowError, User.DoesNotExist):
         return JsonResponse({'error': 'User not found.'}, status=404)
 
     if not _key_verification_allowed(request.user, target):
@@ -1822,6 +1830,8 @@ def key_verification_requests_view(request):
 @require_POST
 def key_verification_request_respond_view(request, request_id):
     payload = _json_body(request)
+    if not isinstance(payload, dict):
+        return JsonResponse({'error': 'Invalid JSON payload.'}, status=400)
     action = payload.get('action')
     if action not in {'accept', 'decline', 'cancel'}:
         return JsonResponse({'error': 'Invalid action.'}, status=400)
@@ -2059,11 +2069,13 @@ def notification_settings_update_view(request):
         user=request.user,
     )
     payload = _json_body(request)
-    if payload is None:
+    if not isinstance(payload, dict):
         return JsonResponse({'error': 'invalid_json'}, status=400)
 
     updated = False
     if 'volume' in payload:
+        if isinstance(payload['volume'], bool):
+            return JsonResponse({'error': 'invalid_volume'}, status=400)
         try:
             payload['volume'] = max(0, min(100, int(payload['volume'])))
         except (TypeError, ValueError):
@@ -2073,8 +2085,11 @@ def notification_settings_update_view(request):
         if sound_field in payload and payload[sound_field] not in ('default', 'off'):
             return JsonResponse({'error': f'invalid_{sound_field}'}, status=400)
 
+    _NON_BOOL_NOTIFICATION_FIELDS = {'volume', 'notification_sound', 'message_sent_sound'}
     for field in _NOTIFICATION_FIELDS:
         if field in payload:
+            if field not in _NON_BOOL_NOTIFICATION_FIELDS and not isinstance(payload[field], bool):
+                return JsonResponse({'error': f'invalid_{field}'}, status=400)
             setattr(settings_obj, field, payload[field])
             updated = True
     if updated:
@@ -2134,11 +2149,14 @@ def multi_account_view(request):
 def multi_account_update_view(request):
     from .models import MultiAccountContext
     payload = _json_body(request)
-    if payload is None:
+    if not isinstance(payload, dict):
         return JsonResponse({'error': 'invalid_json'}, status=400)
     ctx, _ = MultiAccountContext.objects.get_or_create(user=request.user)
     if 'context_json' in payload:
-        ctx.context_json = payload['context_json']
+        raw_ctx = payload['context_json']
+        if not isinstance(raw_ctx, (dict, list)) or len(json.dumps(raw_ctx)) > 65536:
+            return JsonResponse({'error': 'invalid_context_json'}, status=400)
+        ctx.context_json = raw_ctx
         ctx.save(update_fields=['context_json', 'updated_at'])
     return JsonResponse({'user_id': request.user.id, 'context_json': ctx.context_json})
 
@@ -2153,8 +2171,11 @@ def session_list_view(request):
 
     Returns opaque session IDs (index-based) rather than real session keys.
     """
+    from django.contrib.auth import HASH_SESSION_KEY
     from django.contrib.sessions.models import Session
+    from django.utils.crypto import constant_time_compare
     sessions = Session.objects.filter(expire_date__gte=timezone.now())
+    expected_hash = request.user.get_session_auth_hash()
     results = []
     # Build a temporary index → session_key mapping, stored server-side in
     # the request session so terminate_view can resolve the real key later.
@@ -2166,6 +2187,9 @@ def session_list_view(request):
         except Exception:
             continue
         if data.get('_auth_user_id') != str(request.user.id):
+            continue
+        session_hash = data.get(HASH_SESSION_KEY)
+        if not isinstance(session_hash, str) or not constant_time_compare(session_hash, expected_hash):
             continue
         idx += 1
         opaque_id = f'sid_{idx}'
@@ -2185,10 +2209,12 @@ def session_list_view(request):
 def session_terminate_view(request):
     """Terminate a specific session. Verifies session ownership before deleting."""
     from django.contrib.sessions.models import Session
-    payload = _json_body(request) or {}
+    payload = _json_body(request)
+    if not isinstance(payload, dict):
+        return JsonResponse({'error': 'Invalid JSON payload'}, status=400)
     session_id = payload.get('session_id', '')
 
-    if not session_id:
+    if not isinstance(session_id, str) or not session_id:
         return JsonResponse({'error': 'session_id required'}, status=400)
 
     # Resolve opaque session_id → real session_key via server-side index map
@@ -2239,7 +2265,11 @@ def profile_updates_view(request):
         user_id__in=visible_user_ids,
     ).order_by('-created_at')
     if since:
-        qs = qs.filter(created_at__gt=since)
+        from django.utils.dateparse import parse_datetime
+        parsed_since = parse_datetime(since)
+        if parsed_since is None:
+            return JsonResponse({'error': 'invalid_since'}, status=400)
+        qs = qs.filter(created_at__gt=parsed_since)
     qs = qs[:50]
     results = [{'id': e.id, 'user_id': e.user_id, 'username': e.user.username,
                 'created_at': e.created_at.isoformat()} for e in qs]

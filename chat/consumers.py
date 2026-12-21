@@ -6,7 +6,7 @@ from asgiref.sync import async_to_sync, sync_to_async
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from django.db import OperationalError, transaction
-from django.db.models import F
+from django.db.models import F, Q
 from django.utils import timezone
 
 from accounts.e2ee_access import (
@@ -84,7 +84,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         # Presence flips and broadcasts only on the FIRST connect / LAST
         # disconnect, so extra tabs no longer fake each other offline.
         connection_count = await self._bump_connection_count(user.pk, +1)
-        if connection_count == 1:
+        if connection_count in (1, None):
             # T22: mark online and broadcast BEFORE adding self to the group
             # so the connecting client doesn't receive its own event.
             await self._set_presence_online(user.pk)
@@ -108,7 +108,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             data={
                 **self.revocation_scope,
                 'heartbeat_interval_seconds': self.heartbeat_interval_seconds,
-                **await sync_to_async(avatar_checkpoints)(user.pk),
+                **await sync_to_async(avatar_checkpoints, thread_sensitive=False)(user.pk),
             },
         )
 
@@ -116,25 +116,26 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         user = self.scope.get('user')
         user_group_name = getattr(self, 'user_group_name', None)
 
-        if user_group_name:
-            await self.channel_layer.group_discard(user_group_name, self.channel_name)
-
-        if user_group_name and user and not user.is_anonymous:
-            remaining = await self._bump_connection_count(user.pk, -1)
-            if remaining == 0:
-                await self._set_presence_offline(user.pk)
-                await self.channel_layer.group_send(
-                    user_group_name or self.user_group(user.pk),
-                    {
-                        'type': 'presence.updated',
-                        'data': {
-                            'user_id': user.pk,
-                            'is_online': False,
-                            'status': 'offline',
-                            'last_seen': timezone.now().isoformat(),
+        try:
+            if user_group_name:
+                await self.channel_layer.group_discard(user_group_name, self.channel_name)
+        finally:
+            if user_group_name and user and not user.is_anonymous:
+                remaining = await self._bump_connection_count(user.pk, -1)
+                if remaining in (0, None):
+                    await self._set_presence_offline(user.pk)
+                    await self.channel_layer.group_send(
+                        user_group_name or self.user_group(user.pk),
+                        {
+                            'type': 'presence.updated',
+                            'data': {
+                                'user_id': user.pk,
+                                'is_online': False,
+                                'status': 'offline',
+                                'last_seen': timezone.now().isoformat(),
+                            },
                         },
-                    },
-                )
+                    )
 
     @staticmethod
     def _connection_count_key(user_id):
@@ -153,7 +154,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         thread where the TestCase connection lives.
         """
 
-        @sync_to_async
+        @sync_to_async(thread_sensitive=False)
         def bump():
             from django.core.cache import cache
 
@@ -177,19 +178,27 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
 
         return await bump()
 
+    MAX_WS_MESSAGE_BYTES = 2 * 1024 * 1024
+
     async def receive(self, text_data=None, bytes_data=None, **kwargs):
+        if (text_data and (len(text_data) > self.MAX_WS_MESSAGE_BYTES or len(text_data.encode('utf-8')) > self.MAX_WS_MESSAGE_BYTES)) or (
+            bytes_data and len(bytes_data) > self.MAX_WS_MESSAGE_BYTES
+        ):
+            await self.send_error(request_id=None, code='invalid_payload', message='消息体积超出限制')
+            return
         try:
             await super().receive(text_data=text_data, bytes_data=bytes_data, **kwargs)
         except ValueError:
             await self.send_error(request_id=None, code='invalid_payload', message='消息格式错误')
 
     async def receive_json(self, content, **kwargs):
-        event = content.get('event') if isinstance(content, dict) else None
+        raw_event = content.get('event') if isinstance(content, dict) else None
+        event = raw_event if isinstance(raw_event, str) else None
         request_id = content.get('request_id') if isinstance(content, dict) else None
         if not await self._authorize(event=event, outbound=False, request_id=request_id):
             return
-        if not isinstance(content, dict):
-            await self.send_error(request_id=None, code='invalid_payload', message='消息格式错误')
+        if not isinstance(content, dict) or (raw_event is not None and event is None):
+            await self.send_error(request_id=request_id, code='invalid_payload', message='消息格式错误')
             return
 
         # T31: protocol version gate (ADR-P4-02). Requests SHOULD carry
@@ -197,7 +206,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         # as "1.0" during the legacy compat window. Unsupported versions get
         # the registered error and a documented close code.
         version = content.get('protocol_version', PROTOCOL_VERSION)
-        if version not in SUPPORTED_PROTOCOL_VERSIONS:
+        if not isinstance(version, str) or version not in SUPPORTED_PROTOCOL_VERSIONS:
             await self.send_error(
                 request_id=request_id,
                 code='unsupported_protocol_version',
@@ -219,7 +228,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         if event == 'connection.ping':
             from accounts.avatar_events import avatar_checkpoints
             await self.send_event('connection.pong', request_id=request_id, data={
-                **await sync_to_async(avatar_checkpoints)(self.scope['user'].pk),
+                **await sync_to_async(avatar_checkpoints, thread_sensitive=False)(self.scope['user'].pk),
             })
             return
 
@@ -288,17 +297,17 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
                 return
 
             # T22: Typing indicators
-            if event == 'typing.start':
-                data = content.get('data', {})
-                conversation_id = data.get('conversation_id')
-                if not conversation_id:
+            if event in ('typing.start', 'typing.stop'):
+                data = content.get('data')
+                if not isinstance(data, dict):
                     raise ClientPayloadError('invalid_payload', 'conversation_id 缺失')
+                conversation_id = messaging.require_positive_integer(data, 'conversation_id')
                 await self._verify_conversation_membership(self.scope['user'].pk, conversation_id)
                 member_ids = await self._get_active_member_ids(conversation_id)
                 typing_data = {
                     'conversation_id': conversation_id,
                     'user_id': self.scope['user'].pk,
-                    'action': 'typing',
+                    'action': 'typing' if event == 'typing.start' else 'stop',
                 }
                 for uid in member_ids:
                     if uid != self.scope['user'].pk:
@@ -306,28 +315,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
                             self.user_group(uid),
                             {'type': 'typing.indicator', 'data': typing_data},
                         )
-                await self.send_event('typing.start.ack', request_id=request_id, data={'status': 'ok'})
-                return
-
-            if event == 'typing.stop':
-                data = content.get('data', {})
-                conversation_id = data.get('conversation_id')
-                if not conversation_id:
-                    raise ClientPayloadError('invalid_payload', 'conversation_id 缺失')
-                await self._verify_conversation_membership(self.scope['user'].pk, conversation_id)
-                member_ids = await self._get_active_member_ids(conversation_id)
-                typing_data = {
-                    'conversation_id': conversation_id,
-                    'user_id': self.scope['user'].pk,
-                    'action': 'stop',
-                }
-                for uid in member_ids:
-                    if uid != self.scope['user'].pk:
-                        await self.channel_layer.group_send(
-                            self.user_group(uid),
-                            {'type': 'typing.indicator', 'data': typing_data},
-                        )
-                await self.send_event('typing.stop.ack', request_id=request_id, data={'status': 'ok'})
+                await self.send_event(f'{event}.ack', request_id=request_id, data={'status': 'ok'})
                 return
         except ClientPayloadError as error:
             if error.code == 'device_revoked':
@@ -633,12 +621,34 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
 
     @database_sync_to_async
     def _verify_conversation_membership(self, user_id, conversation_id):
-        if not ConversationMember.objects.filter(
-            conversation_id=conversation_id,
-            user_id=user_id,
-            status=ConversationMember.Status.ACTIVE,
-        ).exists():
+        from accounts.models import BlockedUser
+
+        member = (
+            ConversationMember.objects.filter(
+                conversation_id=conversation_id,
+                user_id=user_id,
+                status=ConversationMember.Status.ACTIVE,
+                conversation__status=Conversation.Status.ACTIVE,
+            )
+            .select_related('conversation')
+            .first()
+        )
+        if member is None:
             raise ClientPayloadError('conversation_forbidden', 'Not a member of this conversation.')
+        if member.conversation.type == Conversation.Type.SINGLE:
+            peer_ids = list(
+                ConversationMember.objects.filter(
+                    conversation_id=conversation_id,
+                    status=ConversationMember.Status.ACTIVE,
+                )
+                .exclude(user_id=user_id)
+                .values_list('user_id', flat=True)
+            )
+            if peer_ids and BlockedUser.objects.filter(
+                Q(blocker_id=user_id, blocked_id__in=peer_ids)
+                | Q(blocked_id=user_id, blocker_id__in=peer_ids)
+            ).exists():
+                raise ClientPayloadError('conversation_forbidden', 'This conversation is blocked.')
 
     # ──── Private message send (service delegation) ───────────────────────────────────────
 

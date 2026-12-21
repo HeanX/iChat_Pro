@@ -3,13 +3,14 @@
 from dataclasses import dataclass
 
 from django.conf import settings
-from django.contrib.auth import SESSION_KEY
+from django.contrib.auth import HASH_SESSION_KEY, SESSION_KEY, get_user_model
 from django.contrib.sessions.middleware import SessionMiddleware
 from django.contrib.sessions.models import Session
 from django.http import JsonResponse
 from django.urls import Resolver404, resolve, reverse
 from django.utils import timezone
 from django.utils.cache import patch_vary_headers
+from django.utils.crypto import constant_time_compare
 
 from chat.errors import PayloadError, get_error
 
@@ -30,11 +31,13 @@ BOOTSTRAP_NAMES = {
 BOOTSTRAP_EVENTS = {'connection.ready', 'connection.ping', 'connection.pong',
                     'device.session.bind', 'pairing.updated'}
 PUBLIC_AUTH_NAMES = {
-    'login', 'qr-login-start', 'qr-login-status',
+    'login', 'login-step', 'login-step-code',
+    'qr-login-start', 'qr-login-status', 'qr-login-confirm',
     'register', 'register-email-code', 'register-check-password',
     'password_reset', 'password_reset_done', 'password_reset_confirm', 'password_reset_complete',
     'health_live', 'health_ready',
 }
+VAULT_READ_POST_NAMES = {'device-lookup', 'batch-public-keys'}
 
 
 @dataclass(frozen=True)
@@ -48,8 +51,17 @@ def session_access(user_id, session_key):
     session = Session.objects.filter(session_key=session_key, expire_date__gt=timezone.now()).first()
     if session is None:
         return SessionAccess(LEGACY, REVOKED)
-    data = session.get_decoded()
+    try:
+        data = session.get_decoded()
+    except Exception:
+        return SessionAccess(LEGACY, REVOKED)
     if data.get(SESSION_KEY) != str(user_id):
+        return SessionAccess(LEGACY, REVOKED)
+    user = get_user_model().objects.filter(pk=user_id, is_active=True).only('pk', 'password', 'is_active').first()
+    if user is None:
+        return SessionAccess(LEGACY, REVOKED)
+    session_hash = data.get(HASH_SESSION_KEY)
+    if not isinstance(session_hash, str) or not constant_time_compare(session_hash, user.get_session_auth_hash()):
         return SessionAccess(LEGACY, REVOKED)
     marker = data.get(BOUND_DEVICE)
     binding = UserDeviceSession.objects.filter(session_key=session_key).select_related('device').first()
@@ -196,13 +208,15 @@ class VaultAccessMiddleware:
             chat_api = bool(match and match.func.__module__ == 'chat.views' and request.path_info.startswith('/api/'))
             # Upload has the vault-managed idempotency check under the owner lock.
             upload = name == 'upload-public-key'
+            vault_write = vault_api and name not in BOOTSTRAP_NAMES and name not in VAULT_READ_POST_NAMES and not upload
+            account_sensitive_write = name == 'session-terminate'
             code = access_error(
                 access, context.v3, bootstrap=name in BOOTSTRAP_NAMES,
-                sensitive=(vault_api or chat_api) and not upload,
+                sensitive=(vault_api or chat_api or account_sensitive_write) and not upload,
                 vault=vault_api,
-                write=(chat_api or upload) and request.method not in ('GET', 'HEAD', 'OPTIONS') and not (
-                    upload and access.mode != LEGACY
-                ),
+                write=(chat_api or upload or vault_write or account_sensitive_write)
+                and request.method not in ('GET', 'HEAD', 'OPTIONS')
+                and not (upload and access.mode != LEGACY),
             )
             if code == 'device_revoked' and not request.path_info.startswith('/api/'):
                 request.session.flush()

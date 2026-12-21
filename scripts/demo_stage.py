@@ -249,10 +249,40 @@ def locate_message(page, body):
     return info.json_value()
 
 
+def _open_e2ee_details(page):
+    """打开当前会话的加密详情弹层:等待可见入口并点击(顶栏锁形徽章或旧版底栏横幅)。"""
+    from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+    combined = page.locator("#chat-header-e2ee-badge, #chat-input-security-banner").first
+    try:
+        combined.wait_for(state="visible", timeout=15000)
+    except PlaywrightTimeoutError:
+        raise DemoCheckError("未找到可见的端到端加密详情入口（顶栏徽章或底栏横幅）")
+    combined.click(timeout=15000)
+
+
+def _capture_failure_artifacts(output, pages, errors, exc):
+    """失败时尽力留存双端截图与错误日志,便于 CI/排障复核(#184/#196)。"""
+    try:
+        output.mkdir(parents=True, exist_ok=True)
+        for idx, page in enumerate(pages):
+            name = "failure-wanqing.png" if idx == 0 else f"failure-client-{idx + 1}.png"
+            try:
+                page.screenshot(path=str(output / name), animations="disabled")
+            except Exception:
+                pass
+        log_lines = [f"Exception: {type(exc).__name__}: {exc}"]
+        if errors:
+            log_lines.append("Page/API errors:")
+            log_lines.extend(f"  - {e}" for e in errors)
+        (output / "failure-errors.log").write_text("\n".join(log_lines) + "\n", encoding="utf8")
+    except Exception:
+        pass
+
+
 def extract_detail(page, mid, label):
     """打开详情页,经选择器切换到指定编号并回传实际渲染内容。"""
     from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
-    page.click("#chat-input-security-banner")
+    _open_e2ee_details(page)
     page.wait_for_selector("#e2ee-details-sheet", state="visible", timeout=15000)
     button = f'#e2ee-details-sheet [data-e2ee-id="{mid}"]'
     try:
@@ -480,85 +510,89 @@ def run(url, passwords, output, temp, check, first_client=None):
             page.on("pageerror", lambda e: errors.append("pageerror: " + str(e)[:300]))
             page.on("response", lambda r: errors.append(f"{r.status} {r.url[:200]}")
                     if r.status >= 500 and "/api/" in r.url else None)
-        wanqing = login(pages[0], url, "demo_wanqing", passwords[0], first=True)
-        zhiyuan = login(pages[1], url, "demo_zhiyuan", passwords[1], first=True)
-        print("两位用户登录并完成端到端密钥库初始化 OK")
+        try:
+            wanqing = login(pages[0], url, "demo_wanqing", passwords[0], first=True)
+            zhiyuan = login(pages[1], url, "demo_zhiyuan", passwords[1], first=True)
+            print("两位用户登录并完成端到端密钥库初始化 OK")
 
-        chat(wanqing, "早上好,志远!今晚的项目演示材料准备好了吗?")
-        seen(zhiyuan, "演示材料准备好了吗")
-        chat(zhiyuan, "早上好,晚晴!刚整理完,我先把我这套演示主题的配色样张发给你看看。")
-        seen(wanqing, "配色样张发给你看看")
-        print("中文加密文本消息双向收发 OK")
+            chat(wanqing, "早上好,志远!今晚的项目演示材料准备好了吗?")
+            seen(zhiyuan, "演示材料准备好了吗")
+            chat(zhiyuan, "早上好,晚晴!刚整理完,我先把我这套演示主题的配色样张发给你看看。")
+            seen(wanqing, "配色样张发给你看看")
+            print("中文加密文本消息双向收发 OK")
 
-        assets = temp / "assets"
-        assets.mkdir(exist_ok=True)
-        sunset = assets / "配色样张·晚霞橙.png"
-        sunset.write_bytes(make_png(320, 180, (255, 176, 96), (196, 64, 122)))
-        azure = assets / "配色样张·青蓝.png"
-        azure.write_bytes(make_png(320, 180, (88, 190, 214), (24, 62, 140)))
-        note_zhiyuan = assets / "项目说明·陈志远.txt"
-        note_zhiyuan.write_text("项目说明(陈志远):\n"
-                                "1. 演示主视觉采用晚霞橙渐变配色样张,传递温暖醒目的第一印象。\n"
-                                "2. 消息与附件在发送端加密,服务端仅见密文。\n"
-                                "3. 接收端本地解密后渲染配色样张与文件预览。\n", encoding="utf8")
-        note_wanqing = assets / "项目说明·林晚晴.txt"
-        note_wanqing.write_text("项目说明(林晚晴):\n"
-                                "1. 演示对照配色采用青蓝渐变样张,与晚霞橙形成冷暖互补。\n"
-                                "2. 密钥经密钥库安全分发,新设备扫码配对。\n"
-                                "3. 两种色调的样张均经端到端加密传输并逐字节核验。\n", encoding="utf8")
+            assets = temp / "assets"
+            assets.mkdir(exist_ok=True)
+            sunset = assets / "配色样张·晚霞橙.png"
+            sunset.write_bytes(make_png(320, 180, (255, 176, 96), (196, 64, 122)))
+            azure = assets / "配色样张·青蓝.png"
+            azure.write_bytes(make_png(320, 180, (88, 190, 214), (24, 62, 140)))
+            note_zhiyuan = assets / "项目说明·陈志远.txt"
+            note_zhiyuan.write_text("项目说明(陈志远):\n"
+                                    "1. 演示主视觉采用晚霞橙渐变配色样张,传递温暖醒目的第一印象。\n"
+                                    "2. 消息与附件在发送端加密,服务端仅见密文。\n"
+                                    "3. 接收端本地解密后渲染配色样张与文件预览。\n", encoding="utf8")
+            note_wanqing = assets / "项目说明·林晚晴.txt"
+            note_wanqing.write_text("项目说明(林晚晴):\n"
+                                    "1. 演示对照配色采用青蓝渐变样张,与晚霞橙形成冷暖互补。\n"
+                                    "2. 密钥经密钥库安全分发,新设备扫码配对。\n"
+                                    "3. 两种色调的样张均经端到端加密传输并逐字节核验。\n", encoding="utf8")
 
-        transfer(zhiyuan, wanqing, sunset, "image", 320, 1, 4)
-        chat(wanqing, "收到!晚霞橙这套很舒服,加密标识也显示了,效果不错。")
-        seen(zhiyuan, "效果不错")
-        transfer(zhiyuan, wanqing, note_zhiyuan, "file", None, 2, 4)
-        transfer(wanqing, zhiyuan, azure, "image", 320, 3, 4)
-        chat(zhiyuan, "青蓝这套也很好看!那把你的项目说明也发给我对照一下。")
-        seen(wanqing, "对照一下")
-        transfer(wanqing, zhiyuan, note_wanqing, "file", None, 4, 4)
+            transfer(zhiyuan, wanqing, sunset, "image", 320, 1, 4)
+            chat(wanqing, "收到!晚霞橙这套很舒服,加密标识也显示了,效果不错。")
+            seen(zhiyuan, "效果不错")
+            transfer(zhiyuan, wanqing, note_zhiyuan, "file", None, 2, 4)
+            transfer(wanqing, zhiyuan, azure, "image", 320, 3, 4)
+            chat(zhiyuan, "青蓝这套也很好看!那把你的项目说明也发给我对照一下。")
+            seen(wanqing, "对照一下")
+            transfer(wanqing, zhiyuan, note_wanqing, "file", None, 4, 4)
 
-        chat(wanqing, "好的,两边样张和说明都核对无误,晚上演示加油!🎉")
-        seen(zhiyuan, "晚上演示加油")
-        chat(zhiyuan, "加油!晚上见!🚀")
-        seen(wanqing, "晚上见")
-        print("双向图片与文件收发并逐字节核验 OK")
+            chat(wanqing, "好的,两边样张和说明都核对无误,晚上演示加油!🎉")
+            seen(zhiyuan, "晚上演示加油")
+            chat(zhiyuan, "加油!晚上见!🚀")
+            seen(wanqing, "晚上见")
+            print("双向图片与文件收发并逐字节核验 OK")
 
-        output.mkdir(parents=True, exist_ok=True)
-        clear_stale_screenshots(output)
-        details_available = all(
-            page.evaluate("!!window.iChatE2EEDetails") for page in (wanqing, zhiyuan))
-        if check:
-            require(details_available, "加密详情模块缺失,--check 无法核验消息详情")
-        for page in (wanqing, zhiyuan):
-            page.wait_for_function(
-                "document.querySelectorAll('#toast-container > *').length === 0")
-        wanqing.screenshot(path=str(output / "wanqing.png"))
-        zhiyuan.screenshot(path=str(output / "zhiyuan.png"))
-        saved = ["wanqing.png", "zhiyuan.png"]
-        if details_available:
-            wanqing.click("#chat-input-security-banner")
-            wanqing.wait_for_selector("#e2ee-details-sheet", state="visible")
-            # R6:不能"有数字"就算过,必须等到算法与编号卡片真正渲染。
-            wanqing.wait_for_function("""() => {
-                const sheet = document.querySelector('#e2ee-details-sheet');
-                const values = sheet ? sheet.querySelectorAll('.e2ee-detail-value') : [];
-                return values.length >= 2
-                    && values[0].textContent.trim().length > 0
-                    && /^#\\d+$/.test(values[1].textContent.trim());
-            }""", timeout=15000)
-            wanqing.screenshot(path=str(output / "encryption.png"), animations="disabled")
-            saved.append("encryption.png")
-            wanqing.keyboard.press("Escape")
-            wanqing.wait_for_selector("#e2ee-details-sheet", state="hidden")
-        failures = stale_screenshot_failures(output, started_at, tuple(saved))
-        require(not failures, "; ".join(failures))
-        print(f"截图已保存到 {output}")
-        if check:
-            verify_e2ee_details(wanqing, zhiyuan)
-            if first_client is not None:
-                verify_electron_logged_in(wanqing, zhiyuan)
-            require(not errors, "页面运行期间出现错误: " + "; ".join(errors))
-            print("无头自动验收通过")
-            return
+            output.mkdir(parents=True, exist_ok=True)
+            clear_stale_screenshots(output)
+            details_available = all(
+                page.evaluate("!!window.iChatE2EEDetails") for page in (wanqing, zhiyuan))
+            if check:
+                require(details_available, "加密详情模块缺失,--check 无法核验消息详情")
+            for page in (wanqing, zhiyuan):
+                page.wait_for_function(
+                    "document.querySelectorAll('#toast-container > *').length === 0")
+            wanqing.screenshot(path=str(output / "wanqing.png"))
+            zhiyuan.screenshot(path=str(output / "zhiyuan.png"))
+            saved = ["wanqing.png", "zhiyuan.png"]
+            if details_available:
+                _open_e2ee_details(wanqing)
+                wanqing.wait_for_selector("#e2ee-details-sheet", state="visible")
+                # R6:不能"有数字"就算过,必须等到算法与编号卡片真正渲染。
+                wanqing.wait_for_function("""() => {
+                    const sheet = document.querySelector('#e2ee-details-sheet');
+                    const values = sheet ? sheet.querySelectorAll('.e2ee-detail-value') : [];
+                    return values.length >= 2
+                        && values[0].textContent.trim().length > 0
+                        && /^#\\d+$/.test(values[1].textContent.trim());
+                }""", timeout=15000)
+                wanqing.screenshot(path=str(output / "encryption.png"), animations="disabled")
+                saved.append("encryption.png")
+                wanqing.keyboard.press("Escape")
+                wanqing.wait_for_selector("#e2ee-details-sheet", state="hidden")
+            failures = stale_screenshot_failures(output, started_at, tuple(saved))
+            require(not failures, "; ".join(failures))
+            print(f"截图已保存到 {output}")
+            if check:
+                verify_e2ee_details(wanqing, zhiyuan)
+                if first_client is not None:
+                    verify_electron_logged_in(wanqing, zhiyuan)
+                require(not errors, "页面运行期间出现错误: " + "; ".join(errors))
+                print("无头自动验收通过")
+                return
+        except Exception as exc:
+            _capture_failure_artifacts(output, pages, errors, exc)
+            raise
         print("演示就绪,浏览器保持打开;按 Ctrl+C 结束并清理。")
         try:
             while True:

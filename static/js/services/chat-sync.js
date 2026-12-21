@@ -1234,7 +1234,7 @@ function renderHeaderE2eeSuffix(conv) {
   const e2eeShort = _t4('E2EE', '端到端加密', '端對端加密', 'E2EE');
   const e2eeTitle = window.t('e2ee_badge', 'Chat messages are end-to-end encrypted');
   const lockSvg = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>';
-  return ` &middot; <button type="button" class="chat-header-e2ee-pill" data-ichat-onclick="event.stopPropagation(); showFingerprintModal();" title="${escapeHtml(e2eeTitle)}">${lockSvg}<span>${escapeHtml(e2eeShort)}</span></button>`;
+  return ` &middot; <button type="button" id="chat-header-e2ee-badge" class="chat-header-e2ee-pill" aria-haspopup="dialog" data-ichat-onclick="event.stopPropagation(); window.openHeaderE2eeDetails(this)" title="${escapeHtml(e2eeTitle)}">${lockSvg}<span>${escapeHtml(e2eeShort)}</span></button>`;
 }
 
 function updateHeaderPresence(conv) {

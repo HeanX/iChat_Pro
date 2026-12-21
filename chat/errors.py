@@ -116,6 +116,7 @@ REGISTRY = {
     # ── messages ──────────────────────────────────────────────────────
     "message_not_found": ProtocolError("message_not_found", 404, False, "消息不存在或无权访问"),
     "already_recalled": ProtocolError("already_recalled", 409, False, "消息已被撤回"),
+    "recall_forbidden": ProtocolError("recall_forbidden", 403, False, "无权撤回该消息"),
     "recall_timeout": ProtocolError("recall_timeout", 409, False, "已超过可撤回时间"),
     # registered in T31; raised by the unified messaging service in T32
     "idempotency_conflict": ProtocolError(

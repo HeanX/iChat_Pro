@@ -135,7 +135,16 @@ class PasswordOnlySaveMixin:
 
 
 class ResetPasswordOnlyForm(PasswordOnlySaveMixin, SetPasswordForm):
-    pass
+    def save(self, commit=True):
+        from django.db import transaction
+        from .e2ee_vault import revoke_all_user_sessions
+
+        if not commit:
+            return super().save(commit=False)
+        with transaction.atomic():
+            user = super().save(commit=True)
+            revoke_all_user_sessions(user.pk)
+        return user
 
 
 class StaffPasswordOnlyForm(PasswordOnlySaveMixin, StaffPasswordChangeForm):
@@ -143,7 +152,16 @@ class StaffPasswordOnlyForm(PasswordOnlySaveMixin, StaffPasswordChangeForm):
 
 
 class ManagedPasswordOnlyForm(PasswordOnlySaveMixin, AdminPasswordChangeForm):
-    pass
+    def save(self, commit=True):
+        from django.db import transaction
+        from .e2ee_vault import revoke_all_user_sessions
+
+        if not commit:
+            return super().save(commit=False)
+        with transaction.atomic():
+            user = super().save(commit=True)
+            revoke_all_user_sessions(user.pk)
+        return user
 
 
 class VerifiedPasswordResetForm(PasswordResetForm):

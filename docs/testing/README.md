@@ -11,6 +11,7 @@
 | 演示复现 | [演示步骤](stage-20261215.md) · [双浏览器原报告](ichat-progress-20261215-previous.md) | 本地脚本和真机联调分开记录 |
 | 发布和异常退出 | [PR #339](release-339.md) · [同步回归](sync-client-20261214.md) | 合成升级、弱网和浏览器恢复的历史记录 |
 | 基础设施与协议 | [模拟器和桌面专项](no-phone-20261215.md) · [HTTP 与 WebSocket 集成](p4-test-t13-http-ws-integration.md) | 保留各自运行日期、前置条件和跳过原因 |
+| Phase 4 体系化测试报告（2026-12-21） | [总体测试计划](master-test-plan.md) · [黑盒设计](blackbox-test-design.md) · [白盒设计](whitebox-test-design.md) · [安全测试](security-test-report.md) · [性能与稳定性](performance-stability-report.md) · [弱网与故障](weak-network-fault-report.md) · [兼容性矩阵](compatibility-matrix.md) | 对应 #190–#192、#198–#201，全部引用可复核实测数据 |
 
 ## 下一轮复测
 

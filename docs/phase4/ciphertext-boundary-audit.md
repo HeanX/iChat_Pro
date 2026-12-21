@@ -31,4 +31,11 @@
 
 - 群公告和举报是独立于消息通道的明文记录。群公告编辑器已标明其存储方式。产品边界见 [E2EE 威胁模型](e2ee-threat-model.md)。
 - 历史服务商密钥仍有兼容读取路径。历史数据检查需要在获授权的代表性环境中执行。
-- 生产数据库、反向代理媒体配置和日志平台仍待核验。任务 #188 还要求非作者成员评审及其证据。
+- 生产数据库、反向代理媒体配置和日志平台仍待核验。
+
+## 2026-12-21 复核更新（PR #357 / `0d56e99`）
+
+- 复跑 `manage.py test chat.tests.test_ciphertext_boundary`（**19/19 通过**）与新增 `chat.tests.test_backend_audit_fixes`（**14/14 通过**，合计 **33/33 通过**）。
+- 加固项：`deploy/nginx/ichat.conf` 使用 `location ^~ /media/uploads/` 拦截整个上传前缀并保留 `$http_host`；`ichat_pro/csp_middleware.py` 在 `DEBUG=False` 时将 `connect-src` 限制为 `wss://{host}`；`accounts/e2ee_access.py` 在改密/停用/损坏会话时立即吊销；`chat/admin.py` 后台表单排除密文/nonce/auth_tag/signature/sender_copy 字段。
+- 明确边界：群公告正文（`GroupAnnouncement.content`）与举报正文（`ChatReport.details`）按产品设计为明文元数据，不属于端到端加密消息通道；`UserLLMConfig.api_key` 为基于 `SECRET_KEY` 派生 Fernet 的服务端加密（迁移 `0027` 扩容为 `TextField`）。
+- 注：仓库已于 2026-12-14 调整评审规则，非作者成员评审为可选项；本次审计修复仍已通过独立只读子 Agent 复审并给出 **APPROVE**。

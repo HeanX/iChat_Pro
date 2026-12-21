@@ -355,3 +355,51 @@ sequenceDiagram
 2. 修改算法常数（曲线、`HKDF info`、nonce/tag 长度）必须先给出**版本升级路径**，并同步服务端 `algorithm` 字段与 [protocol.md](protocol.md)。
 3. 本文与 [浏览器端威胁模型](../iChat%20Pro%20浏览器端安全威胁模型.md) 冲突时，**以本文为准**（本文核对日期更新），但不得删除旧文档中的历史结论。
 4. 本文的完成与否只由 [tasks.md](tasks.md) 的 P4 T38 行与 Issue #165 的证据决定，**不由本文自身的存在决定**。
+
+
+---
+
+## 9. 2026-12-21 跨端扩展：Android、设备身份与 V3 密钥保险箱（#165 更新）
+
+> 以下内容将基线从 `cfe53be`（仅 Web + Windows）扩展至 `main`（PR #357 `0d56e99`），覆盖 Android 原生安全桥、V3 逐设备消息密钥（MEK）分发与设备撤销，以及密钥保险箱（VMK）配对与恢复。
+
+### 9.1 新增客户端敏感资产与存储边界
+
+| 编号 | 资产 | 平台 / 存储位置 | 保护机制 | 源码入口 |
+| --- | --- | --- | --- | --- |
+| A11 | Android VMK 包装密钥 | Android Keystore（硬件/系统密钥库，alias `ichat-vmk:<origin>:<uid>`） | `AES/GCM/NoPadding` 256-bit，仅同源 main frame 且校验 `OriginPolicy.isSameOrigin` | `mobile/android/app/src/main/java/com/ichat/pro/VmkKeystoreBridge.java` |
+| A12 | Android 文档读取流 | `NativeDocumentRead` 隔离双线程池 | 按选定文档分块读取（128 KiB/块，上限 100 MiB），取消时异步关闭流防阻塞 | `mobile/android/app/src/main/java/com/ichat/pro/NativeDocumentRead.java` |
+| A13 | 设备签名私钥与账号主密钥 | IndexedDB 不可导出 CryptoKey + VMK 加密保险箱槽 | V3 强制模式每条消息由发送设备 ECDSA P-256 逐条签名，接收端先验签再解密 | `static/js/cross-signing.js`、`static/js/key-vault.js` |
+| A14 | 六位 SAS 配对绑定码 | 一次性内存态会话 | 临时 P-256 ECDH + HKDF 派生校验密钥与交付密钥，HMAC-SHA-256 验证后才交付 VMK | `static/js/key-vault.js`（`sasMaterial`/`confirmSas`） |
+
+### 9.2 跨三端端到端信任与数据流图（DFD）
+
+```mermaid
+flowchart LR
+    subgraph Client["客户端可信域（Web / Electron / Android）"]
+        Vault["Key Vault (VMK)<br/>IndexedDB / DPAPI / Android Keystore"]
+        Crypto["HPKE-Auth-P256 / V3 MEK<br/>ECDSA P-256 逐条签名"]
+        Files["分块加密 1 MiB<br/>AES-256-GCM + 随机 nonce"]
+    end
+    subgraph Proxy["边缘传输层（Nginx TLS）"]
+        TLS["HTTPS 443 / 8443 + WSS<br/>CSP connect-src wss://"]
+        UploadGuard["location ^~ /media/uploads/ 403"]
+    end
+    subgraph Server["服务端（只读元数据，无私钥与消息明文）"]
+        API["Django / Daphne / Channels<br/>session_access + ENFORCED v3 校验"]
+        DB["PostgreSQL 16<br/>密文 / 封装 / 公告与举报明文"]
+        Redis["Redis 7<br/>实时事件分发"]
+    end
+    Vault --> Crypto
+    Crypto --> TLS
+    Files --> TLS
+    TLS --> API
+    API --> DB
+    API --> Redis
+```
+
+### 9.3 设备撤销与不可保存数据清单
+
+- **已撤销设备隔离**：设备被撤销后，`session_access` 立即返回 `device_revoked`；新消息 V3 MEK 封装列表剔除已撤销设备，后续历史与实时密文不再为其封装。
+- **绝不落盘或上传的秘密**：原始私钥、明文 VMK、明文恢复码、文件会话密钥明文（`fileKeyBytes`）、聊天正文与附件明文。
+- **服务端仍可见的明文/元数据边界**：收发账号、会话关系、时间戳、密文体积、`GroupAnnouncement.content`（明文）、`ChatReport.details`（明文）及经 Fernet 加密的 `UserLLMConfig.api_key`（见 [ciphertext-boundary-audit.md](ciphertext-boundary-audit.md)）。

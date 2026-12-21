@@ -248,6 +248,15 @@ jobs:
           node desktop/scripts/test-packaged-bridges.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Upload Windows acceptance evidence and failure artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-acceptance-evidence
+          path: ${{ runner.temp }}\ichat-acceptance-evidence
+          retention-days: 7
+          if-no-files-found: warn
+
       - name: Silent uninstall owned installation
         if: always() && steps.install.outcome == 'success'
         shell: pwsh

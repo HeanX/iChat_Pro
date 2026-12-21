@@ -1,0 +1,1904 @@
+/* ============================================================================
+ * 18B. Official Telegram-iOS AvatarPlaceholderColors Satin Gradients & CJK
+ * Applies smooth vertical 2-stop gradients to initial circles (never photos)
+ * and balances 2-character CJK avatar text across desktop & portrait.
+ * ============================================================================ */
+[data-tg-grad="0"]:not(:has(img)) {
+  background: linear-gradient(180deg, #ff885e 0%, #ff516a 100%) !important;
+  background-color: #ff516a !important;
+}
+[data-tg-grad="1"]:not(:has(img)) {
+  background: linear-gradient(180deg, #ffcd6a 0%, #ffa85c 100%) !important;
+  background-color: #ffa85c !important;
+}
+[data-tg-grad="2"]:not(:has(img)) {
+  background: linear-gradient(180deg, #82b1ff 0%, #665fff 100%) !important;
+  background-color: #665fff !important;
+}
+[data-tg-grad="3"]:not(:has(img)) {
+  background: linear-gradient(180deg, #a0de7e 0%, #54cb68 100%) !important;
+  background-color: #54cb68 !important;
+}
+[data-tg-grad="4"]:not(:has(img)) {
+  background: linear-gradient(180deg, #53edd6 0%, #28c9b7 100%) !important;
+  background-color: #28c9b7 !important;
+}
+[data-tg-grad="5"]:not(:has(img)) {
+  background: linear-gradient(180deg, #72d5fd 0%, #2a9ef1 100%) !important;
+  background-color: #2a9ef1 !important;
+}
+[data-tg-grad="6"]:not(:has(img)) {
+  background: linear-gradient(180deg, #e0a2f3 0%, #d669ed 100%) !important;
+  background-color: #d669ed !important;
+}
+[data-tg-grad="ai"]:not(:has(img)) {
+  background: linear-gradient(180deg, #8b7bff 0%, #5856d6 100%) !important;
+  background-color: #5856d6 !important;
+  color: #ffffff !important;
+}
+
+.telegram-chat-avatar:not(:has(img)),
+.groups-sidebar-avatar:not(:has(img)),
+.chat-header-avatar:not(:has(img)),
+.chat-details-member-avatar:not(:has(img)),
+.chat-details-avatar:not(:has(img)),
+.settings-template-avatar-wrap:not(:has(img)),
+.profile-edit-avatar:not(:has(img)),
+.result-avatar:not(:has(img)),
+.account-card-avatar:not(:has(img)),
+.group-invite-notification-avatar:not(:has(img)) {
+  font-family: 'SF Pro Rounded', ui-rounded, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', sans-serif;
+  color: #ffffff;
+}
+
+.tg-ai-avatar-glyph {
+  width: 24px;
+  height: 24px;
+  display: block;
+  color: #ffffff;
+}
+
+.telegram-chat-avatar[data-cjk-2="1"]:not(:has(img)),
+.groups-sidebar-avatar[data-cjk-2="1"]:not(:has(img)),
+.chat-details-member-avatar[data-cjk-2="1"]:not(:has(img)),
+.result-avatar[data-cjk-2="1"]:not(:has(img)),
+.account-card-avatar[data-cjk-2="1"]:not(:has(img)),
+.group-invite-notification-avatar[data-cjk-2="1"]:not(:has(img)) {
+  font-size: 16px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.01em !important;
+}
+
+.chat-header-avatar[data-cjk-2="1"]:not(:has(img)) {
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0 !important;
+}
+
+#details-avatar[data-cjk-2="1"]:not(:has(img)),
+.settings-template-avatar-wrap[data-cjk-2="1"]:not(:has(img)),
+.profile-edit-avatar[data-cjk-2="1"]:not(:has(img)) {
+  font-size: 26px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.01em !important;
+}
+
+/* ============================================================================
+ * 19. Authentic Telegram-iOS (iOS 26 Liquid Glass) Portrait Redesign (<= 767px)
+ * Modeled faithfully after TelegramMessenger/Telegram-iOS `master`:
+ * - Pure #ffffff/#f2f2f7 Light & OLED #000000/#1c1c1e Dark system palette
+ * - Seamless canvas-matched EdgeEffect top blur fade (zero gray slab/hard border)
+ * - 40px Liquid Glass circular bar buttons & unified multi-button right capsules
+ * - iOS `⋯` left action on Chats, dead-center 17px semibold titles
+ * - 38px full capsule search bar (`cornerRadius = height * 0.5`)
+ * - Satin gradient avatars, balanced CJK initials, green secret-chat lock before title
+ * - Responsive iOS 26 Liquid Glass Tab Bar (max-width: 460px, neutral resting platter)
+ * ============================================================================ */
+@media (max-width: 767px) {
+  /* Hide desktop scrollbar chrome on portrait mobile for clean symmetrical edges */
+  #sidebar-container *,
+  #chat-window-container *,
+  #right-panel * {
+    scrollbar-width: none;
+  }
+
+  #sidebar-container *::-webkit-scrollbar,
+  #chat-window-container *::-webkit-scrollbar,
+  #right-panel *::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  /* ── 19.1 Apple iOS 26 Light & OLED Night Dark System Tokens ─────────── */
+  :root {
+    --ios-tg-bg: #ffffff;
+    --ios-tg-grouped: #f2f2f7;
+    --ios-tg-card: #ffffff;
+    --ios-tg-elevated: #f2f2f7;
+    --ios-tg-search: rgba(118, 118, 128, 0.11);
+    --ios-tg-search-white: rgba(118, 118, 128, 0.11);
+    --ios-tg-search-grouped: #ffffff;
+    --ios-tg-hairline: rgba(60, 60, 67, 0.11);
+    --ios-tg-row-hairline: rgba(60, 60, 67, 0.10);
+    --ios-tg-ink: #000000;
+    --ios-tg-btn-ink: #1c1c1e;
+    --ios-tg-secondary: #8e8e93;
+    --ios-tg-section-label: #6d6d72;
+    --ios-tg-accent: #007aff;
+    --ios-tg-accent-soft: rgba(0, 122, 255, 0.12);
+    --ios-tg-switch-on: #34c759;
+    --ios-tg-switch-off: rgba(120, 120, 128, 0.18);
+    --ios-tg-destructive: #ff3b30;
+    --ios-tg-pill-bg: rgba(255, 255, 255, 0.84);
+    --ios-tg-pill-border: rgba(0, 0, 0, 0.065);
+    --ios-tg-pill-shadow: 0 2px 10px rgba(0, 0, 0, 0.055), inset 0 0.5px 0 rgba(255, 255, 255, 0.92);
+    --ios-tg-glass: rgba(255, 255, 255, 0.84);
+    --ios-tg-glass-border: rgba(0, 0, 0, 0.065);
+    --ios-tg-edge-white: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0.84) 68%, rgba(255, 255, 255, 0) 100%);
+    --ios-tg-edge-grouped: linear-gradient(180deg, rgba(242, 242, 247, 0.96) 0%, rgba(242, 242, 247, 0.84) 68%, rgba(242, 242, 247, 0) 100%);
+    --ios-tg-menu: #ffffff;
+    --ios-tg-out-bubble: #e1ffc7;
+    --ios-tg-out-ink: #000000;
+    --ios-tg-out-meta: #4fae4e;
+    --ios-tg-in-bubble: #ffffff;
+    --ios-tg-in-ink: #000000;
+    --lg-dock-active: #007aff;
+    --lg-accent: #007aff;
+    --lg-chat-list-bg: #ffffff;
+    --lg-grouped-bg: #f2f2f7;
+    --lg-card-bg: #ffffff;
+    --lg-ink-primary: #000000;
+    --lg-ink-secondary: #8e8e93;
+    --color-brand-light: #007aff;
+  }
+
+  [data-theme="dark"] {
+    --ios-tg-bg: #000000;
+    --ios-tg-grouped: #000000;
+    --ios-tg-card: #1c1c1e;
+    --ios-tg-elevated: #2c2c2e;
+    --ios-tg-search: #1c1c1e;
+    --ios-tg-search-white: #1c1c1e;
+    --ios-tg-search-grouped: #1c1c1e;
+    --ios-tg-hairline: rgba(84, 84, 88, 0.45);
+    --ios-tg-row-hairline: rgba(84, 84, 88, 0.40);
+    --ios-tg-ink: #ffffff;
+    --ios-tg-btn-ink: #ffffff;
+    --ios-tg-secondary: #8e8e93;
+    --ios-tg-section-label: #8e8e93;
+    --ios-tg-accent: #0a84ff;
+    --ios-tg-accent-soft: rgba(10, 132, 255, 0.20);
+    --ios-tg-switch-on: #30d158;
+    --ios-tg-switch-off: rgba(120, 120, 128, 0.36);
+    --ios-tg-destructive: #ff453a;
+    --ios-tg-pill-bg: rgba(38, 38, 42, 0.86);
+    --ios-tg-pill-border: rgba(255, 255, 255, 0.12);
+    --ios-tg-pill-shadow: 0 4px 14px rgba(0, 0, 0, 0.44), inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
+    --ios-tg-glass: rgba(38, 38, 42, 0.86);
+    --ios-tg-glass-border: rgba(255, 255, 255, 0.12);
+    --ios-tg-edge-white: linear-gradient(180deg, rgba(0, 0, 0, 0.96) 0%, rgba(0, 0, 0, 0.84) 68%, rgba(0, 0, 0, 0) 100%);
+    --ios-tg-edge-grouped: linear-gradient(180deg, rgba(0, 0, 0, 0.96) 0%, rgba(0, 0, 0, 0.84) 68%, rgba(0, 0, 0, 0) 100%);
+    --ios-tg-menu: #252528;
+    --ios-tg-out-bubble: #2b65d9;
+    --ios-tg-out-ink: #ffffff;
+    --ios-tg-out-meta: rgba(255, 255, 255, 0.72);
+    --ios-tg-in-bubble: #1c1c1e;
+    --ios-tg-in-ink: #ffffff;
+    --lg-dock-active: #0a84ff;
+    --lg-accent: #0a84ff;
+    --lg-chat-list-bg: #000000;
+    --lg-grouped-bg: #000000;
+    --lg-card-bg: #1c1c1e;
+    --lg-ink-primary: #ffffff;
+    --lg-ink-secondary: #8e8e93;
+    --color-brand-dark: #0a84ff;
+    --color-sidebar-bg: #000000;
+    --color-bg-sidebar: #000000;
+  }
+
+  /* ── 19.2 hidesBottomBarWhenPushed (UINavigationController Behavior) ─── */
+  .chat-layout:has(#sidebar-container > .sidebar-view:not(.hidden):not(#sidebar-view-settings-home):not(#sidebar-view-contacts):not(#sidebar-view-groups)) .mobile-liquid-dock-nav {
+    opacity: 0 !important;
+    pointer-events: none !important;
+    transform: translate3d(-50%, 24px, 0) scale(0.95) !important;
+  }
+
+  .chat-layout:has(#sidebar-container > .sidebar-view:not(.hidden):not(#sidebar-view-settings-home):not(#sidebar-view-contacts):not(#sidebar-view-groups)) .mobile-liquid-dock-nav .mobile-dock-bar {
+    pointer-events: none !important;
+  }
+
+  /* ── 19.3 iOS 26 Liquid Glass Bar Pills & Unified Multi-Icon Capsules ── */
+  #sidebar-container #sidebar-chat-header #drawer-btn,
+  #sidebar-container #sidebar-chat-header #drawer-btn.sidebar-telegram-menu,
+  #sidebar-container #sidebar-chat-header #drawer-btn.sidebar-telegram-menu:hover,
+  #sidebar-container #sidebar-chat-header #drawer-btn.sidebar-telegram-menu.active,
+  [data-theme="dark"] #sidebar-container #sidebar-chat-header #drawer-btn,
+  [data-theme="dark"] #sidebar-container #sidebar-chat-header #drawer-btn.sidebar-telegram-menu,
+  [data-theme="dark"] #sidebar-container #sidebar-chat-header #drawer-btn.sidebar-telegram-menu:hover,
+  [data-theme="dark"] #sidebar-container #sidebar-chat-header #drawer-btn.sidebar-telegram-menu.active,
+  #sidebar-container #sidebar-view-contacts .mobile-header-glass-btn,
+  #sidebar-container #sidebar-view-groups .mobile-header-glass-btn,
+  #sidebar-container #sidebar-view-groups .mobile-header-glass-btn-primary,
+  [data-theme="dark"] #sidebar-container #sidebar-view-contacts .mobile-header-glass-btn,
+  [data-theme="dark"] #sidebar-container #sidebar-view-groups .mobile-header-glass-btn,
+  [data-theme="dark"] #sidebar-container #sidebar-view-groups .mobile-header-glass-btn-primary,
+  #sidebar-container #sidebar-view-search .sidebar-search-back,
+  [data-theme="dark"] #sidebar-container #sidebar-view-search .sidebar-search-back {
+    width: 40px !important;
+    height: 40px !important;
+    min-width: 40px !important;
+    min-height: 40px !important;
+    padding: 0 !important;
+    border-radius: 999px !important;
+    background: var(--ios-tg-pill-bg) !important;
+    background-image: none !important;
+    border: 0.5px solid var(--ios-tg-pill-border) !important;
+    box-shadow: var(--ios-tg-pill-shadow) !important;
+    -webkit-backdrop-filter: blur(20px) saturate(185%) !important;
+    backdrop-filter: blur(20px) saturate(185%) !important;
+    color: var(--ios-tg-btn-ink) !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+  }
+
+  /* Swap Android hamburger SVG on portrait #drawer-btn to iOS horizontal `⋯` */
+  #sidebar-container #sidebar-chat-header #drawer-btn > svg {
+    display: none !important;
+  }
+
+  #sidebar-container #sidebar-chat-header #drawer-btn::after {
+    content: "";
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    opacity: 1 !important;
+    width: 20px !important;
+    height: 20px !important;
+    background: currentColor !important;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='5.5' cy='12' r='1.85' fill='%23000'/%3E%3Ccircle cx='12' cy='12' r='1.85' fill='%23000'/%3E%3Ccircle cx='18.5' cy='12' r='1.85' fill='%23000'/%3E%3C/svg%3E") center / contain no-repeat !important;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='5.5' cy='12' r='1.85' fill='%23000'/%3E%3Ccircle cx='12' cy='12' r='1.85' fill='%23000'/%3E%3Ccircle cx='18.5' cy='12' r='1.85' fill='%23000'/%3E%3C/svg%3E") center / contain no-repeat !important;
+  }
+
+  /* Unified right Liquid Glass capsule grouping adjacent icons (navigationBarRightSections) */
+  #sidebar-container #sidebar-chat-header .mobile-chat-header-actions,
+  #sidebar-container #sidebar-view-settings-home .settings-home-actions,
+  [data-theme="dark"] #sidebar-container #sidebar-chat-header .mobile-chat-header-actions,
+  [data-theme="dark"] #sidebar-container #sidebar-view-settings-home .settings-home-actions {
+    width: auto !important;
+    flex: 0 0 auto !important;
+    height: 40px !important;
+    padding: 0 4px !important;
+    gap: 2px !important;
+    border-radius: 999px !important;
+    background: var(--ios-tg-pill-bg) !important;
+    border: 0.5px solid var(--ios-tg-pill-border) !important;
+    box-shadow: var(--ios-tg-pill-shadow) !important;
+    -webkit-backdrop-filter: blur(20px) saturate(185%) !important;
+    backdrop-filter: blur(20px) saturate(185%) !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    margin-left: auto !important;
+    flex-shrink: 0 !important;
+  }
+
+  #sidebar-container #sidebar-view-settings-home .mobile-settings-qr-btn,
+  [data-theme="dark"] #sidebar-container #sidebar-view-settings-home .mobile-settings-qr-btn {
+    margin-right: 0 !important;
+  }
+
+  #sidebar-container #sidebar-chat-header #mobile-header-ai-btn,
+  #sidebar-container #sidebar-chat-header #mobile-header-compose-btn,
+  #sidebar-container #sidebar-chat-header .mobile-header-glass-btn,
+  #sidebar-container #sidebar-chat-header .mobile-header-glass-btn-primary,
+  [data-theme="dark"] #sidebar-container #sidebar-chat-header .mobile-header-glass-btn,
+  [data-theme="dark"] #sidebar-container #sidebar-chat-header .mobile-header-glass-btn-primary,
+  #sidebar-container #sidebar-view-settings-home .settings-home-icon-btn,
+  [data-theme="dark"] #sidebar-container #sidebar-view-settings-home .settings-home-icon-btn {
+    width: 34px !important;
+    height: 34px !important;
+    min-width: 34px !important;
+    min-height: 34px !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border-radius: 999px !important;
+    background: transparent !important;
+    background-image: none !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    color: var(--ios-tg-btn-ink) !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+  }
+
+  #sidebar-container .mobile-header-glass-btn::before,
+  #sidebar-container #sidebar-chat-header #drawer-btn::before,
+  #sidebar-container #sidebar-view-settings-home .settings-home-icon-btn::before {
+    display: none !important;
+  }
+
+  #sidebar-container #sidebar-chat-header #drawer-btn:active,
+  #sidebar-container .mobile-header-glass-btn:active,
+  #sidebar-container #sidebar-view-settings-home .settings-home-icon-btn:active,
+  #sidebar-container #sidebar-view-search .sidebar-search-back:active {
+    background: rgba(128, 128, 128, 0.14) !important;
+    transform: scale(0.94);
+  }
+
+  #sidebar-container .mobile-header-glass-btn svg,
+  #sidebar-container #sidebar-view-settings-home .settings-home-icon-btn svg,
+  #sidebar-container #sidebar-view-search .sidebar-search-back svg {
+    width: 19px !important;
+    height: 19px !important;
+    stroke-width: 1.9 !important;
+    color: var(--ios-tg-btn-ink) !important;
+  }
+
+  /* Hide desktop-only back arrow on the 4 root dock tabs */
+  #sidebar-container .mobile-dock-top-back,
+  [data-theme="dark"] #sidebar-container .mobile-dock-top-back,
+  #sidebar-container #sidebar-view-settings-home .settings-home-icon-btn.mobile-dock-top-back,
+  [data-theme="dark"] #sidebar-container #sidebar-view-settings-home .settings-home-icon-btn.mobile-dock-top-back {
+    display: none !important;
+  }
+
+  /* ── 19.4 Unified 38px Full-Capsule Search Bars (SearchBarPlaceholder) ── */
+  #sidebar-container #sidebar-search,
+  #sidebar-container #contacts-header-search,
+  #sidebar-container #groups-sidebar-search,
+  #sidebar-container #group-add-search-input,
+  #sidebar-container #search-sidebar-input,
+  [data-theme="dark"] #sidebar-container #sidebar-search,
+  [data-theme="dark"] #sidebar-container #contacts-header-search,
+  [data-theme="dark"] #sidebar-container #groups-sidebar-search,
+  [data-theme="dark"] #sidebar-container #group-add-search-input,
+  [data-theme="dark"] #sidebar-container #search-sidebar-input,
+  #right-panel #group-manage-member-search,
+  #right-panel #group-manage-invite-search,
+  [data-theme="dark"] #right-panel #group-manage-member-search,
+  [data-theme="dark"] #right-panel #group-manage-invite-search {
+    height: 38px !important;
+    min-height: 38px !important;
+    line-height: 38px !important;
+    border-radius: 999px !important;
+    background: var(--ios-tg-search-white) !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    outline: none !important;
+    font-size: 16px !important;
+    color: var(--ios-tg-ink) !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    padding-left: 38px !important;
+  }
+
+  #sidebar-container #contacts-header-search,
+  #sidebar-container #groups-sidebar-search,
+  #sidebar-container #group-add-search-input,
+  #sidebar-container #search-sidebar-input,
+  [data-theme="dark"] #sidebar-container #contacts-header-search,
+  [data-theme="dark"] #sidebar-container #groups-sidebar-search,
+  [data-theme="dark"] #sidebar-container #group-add-search-input,
+  [data-theme="dark"] #sidebar-container #search-sidebar-input {
+    background: var(--ios-tg-search-grouped) !important;
+  }
+
+  #sidebar-container #sidebar-search:focus,
+  #sidebar-container #contacts-header-search:focus,
+  #sidebar-container #groups-sidebar-search:focus,
+  #sidebar-container #group-add-search-input:focus,
+  #sidebar-container #search-sidebar-input:focus,
+  [data-theme="dark"] #sidebar-container #sidebar-search:focus,
+  [data-theme="dark"] #sidebar-container #contacts-header-search:focus,
+  [data-theme="dark"] #sidebar-container #groups-sidebar-search:focus,
+  [data-theme="dark"] #sidebar-container #group-add-search-input:focus,
+  [data-theme="dark"] #sidebar-container #search-sidebar-input:focus {
+    border: 0 !important;
+    box-shadow: none !important;
+    outline: none !important;
+  }
+
+  #sidebar-container #sidebar-search::placeholder,
+  #sidebar-container #contacts-header-search::placeholder,
+  #sidebar-container #groups-sidebar-search::placeholder,
+  #sidebar-container #group-add-search-input::placeholder,
+  #sidebar-container #search-sidebar-input::placeholder,
+  #right-panel #group-manage-member-search::placeholder,
+  #right-panel #group-manage-invite-search::placeholder {
+    color: var(--ios-tg-secondary) !important;
+  }
+
+  #sidebar-container .mobile-search-wrap > span,
+  #sidebar-container #sidebar-chat-header .sidebar-telegram-search > span,
+  #sidebar-container #sidebar-view-group-add-members .relative > span,
+  #sidebar-container .sidebar-search-icon {
+    color: var(--ios-tg-secondary) !important;
+  }
+
+  /* ── 19.5 Root Tab 1: Chats List — Seamless EdgeEffect + Telegram-iOS ─── */
+  #sidebar-container #sidebar-chat-view,
+  [data-theme="dark"] #sidebar-container #sidebar-chat-view {
+    background: var(--ios-tg-bg) !important;
+  }
+
+  #sidebar-container #sidebar-chat-header,
+  #sidebar-container #sidebar-chat-header.has-divider,
+  [data-theme="dark"] #sidebar-container #sidebar-chat-header,
+  [data-theme="dark"] #sidebar-container #sidebar-chat-header.has-divider {
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    height: auto !important;
+    background: transparent !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    border-bottom: 0 !important;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 16px 8px !important;
+    row-gap: 10px !important;
+    column-gap: 8px !important;
+    box-shadow: none !important;
+    z-index: 25 !important;
+  }
+
+  #sidebar-container #sidebar-chat-header::before {
+    display: block !important;
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    inset: 0 0 -14px 0;
+    z-index: -1;
+    background: var(--ios-tg-edge-white) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(180%) !important;
+    backdrop-filter: blur(18px) saturate(180%) !important;
+    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 70%, transparent 100%) !important;
+    mask-image: linear-gradient(to bottom, #000 0%, #000 70%, transparent 100%) !important;
+  }
+
+  #sidebar-container #sidebar-chat-header > .relative {
+    height: 40px !important;
+  }
+
+  /* Mathematically dead-center nav title (clear Tailwind v4 space-x margin-inline-end) */
+  #sidebar-container #sidebar-chat-header .mobile-ios-nav-title {
+    position: absolute !important;
+    top: calc(8px + env(safe-area-inset-top, 0px)) !important;
+    left: 96px !important;
+    right: 96px !important;
+    width: auto !important;
+    height: 40px !important;
+    margin: 0 !important;
+    margin-inline: 0 !important;
+    padding: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    pointer-events: none !important;
+  }
+
+  #sidebar-container #mobile-chat-title-text {
+    font-size: 17px !important;
+    font-weight: 600 !important;
+    letter-spacing: -0.02em !important;
+    color: var(--ios-tg-ink) !important;
+  }
+
+  /* Folder Tabs cleanly positioned beneath the absolute header when visible */
+  #sidebar-container #sidebar-folder-tabs:not(.hidden) {
+    position: relative !important;
+    z-index: 15 !important;
+    margin-top: calc(104px + env(safe-area-inset-top, 0px)) !important;
+    padding: 6px 16px 8px !important;
+    background: var(--ios-tg-bg) !important;
+    border-bottom: 0.5px solid var(--ios-tg-hairline) !important;
+  }
+
+  #sidebar-container #sidebar-folder-tabs .sidebar-folder-tab.is-active {
+    color: var(--ios-tg-accent) !important;
+    border-color: var(--ios-tg-accent) !important;
+  }
+
+  #sidebar-container #sidebar-chat-list {
+    background: var(--ios-tg-bg) !important;
+    padding: calc(108px + env(safe-area-inset-top, 0px)) 0 calc(114px + env(safe-area-inset-bottom, 0px)) 0 !important;
+  }
+
+  #sidebar-container #sidebar-chat-view:has(#sidebar-folder-tabs:not(.hidden)) #sidebar-chat-list {
+    padding-top: 4px !important;
+  }
+
+  /* Kill Tailwind divide-y full-width border cutting under avatars */
+  #sidebar-container #sidebar-chat-list > * + * {
+    border-top: 0 !important;
+    border-bottom: 0 !important;
+  }
+
+  #sidebar-container #sidebar-chat-list > *:last-child .chat-item-btn.telegram-chat-item::after {
+    display: none !important;
+  }
+
+  #sidebar-container #sidebar-chat-list .chat-item-btn.telegram-chat-item {
+    min-height: 74px !important;
+    padding: 9px 16px !important;
+    gap: 12px !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+  }
+
+  #sidebar-container #sidebar-chat-list .telegram-chat-avatar {
+    width: 56px !important;
+    height: 56px !important;
+    min-width: 56px !important;
+    font-size: 19px !important;
+    box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.06) !important;
+  }
+
+  #sidebar-container #sidebar-chat-list .telegram-chat-title {
+    font-size: 16.5px !important;
+    line-height: 21px !important;
+    font-weight: 600 !important;
+    color: var(--ios-tg-ink) !important;
+    letter-spacing: -0.015em !important;
+  }
+
+  /* Hide web-admin role pill on portrait chat list */
+  #sidebar-container #sidebar-chat-list .user-role-badge {
+    display: none !important;
+  }
+
+  /* Telegram Secret-Chat style green lock BEFORE title */
+  #sidebar-container #sidebar-chat-list .telegram-chat-title > svg,
+  #sidebar-container #sidebar-chat-list .telegram-chat-title > [data-lucide="lock"] {
+    order: -1 !important;
+    width: 13.5px !important;
+    height: 13.5px !important;
+    color: var(--ios-tg-switch-on) !important;
+    opacity: 1 !important;
+    margin-right: 1px !important;
+    flex-shrink: 0 !important;
+  }
+
+  #sidebar-container #sidebar-chat-list .telegram-chat-preview {
+    font-size: 14.5px !important;
+    line-height: 19px !important;
+    color: var(--ios-tg-secondary) !important;
+    margin-top: 2px !important;
+  }
+
+  #sidebar-container #sidebar-chat-list .telegram-chat-time {
+    font-size: 13px !important;
+    color: var(--ios-tg-secondary) !important;
+  }
+
+  #sidebar-container #sidebar-chat-list .chat-item-btn.telegram-chat-item::after {
+    left: 84px !important;
+    right: 0 !important;
+    height: 0.5px !important;
+    background: var(--ios-tg-row-hairline) !important;
+  }
+
+  #sidebar-container #sidebar-chat-list .unread-badge.telegram-chat-unread {
+    background: var(--ios-tg-accent) !important;
+    color: #ffffff !important;
+  }
+
+  /* ── 19.6 Root Tabs 2 & 3: Contacts & Groups + Global Search ─────────── */
+  #sidebar-container #sidebar-view-contacts,
+  #sidebar-container #sidebar-view-groups,
+  #sidebar-container #sidebar-view-search,
+  [data-theme="dark"] #sidebar-container #sidebar-view-contacts,
+  [data-theme="dark"] #sidebar-container #sidebar-view-groups,
+  [data-theme="dark"] #sidebar-container #sidebar-view-search {
+    background: var(--ios-tg-grouped) !important;
+  }
+
+  #sidebar-container #sidebar-view-contacts > .mobile-contacts-header,
+  #sidebar-container #sidebar-view-groups > .mobile-groups-header,
+  #sidebar-container #sidebar-view-groups > .mobile-groups-header.has-divider,
+  [data-theme="dark"] #sidebar-container #sidebar-view-contacts > .mobile-contacts-header,
+  [data-theme="dark"] #sidebar-container #sidebar-view-groups > .mobile-groups-header,
+  [data-theme="dark"] #sidebar-container #sidebar-view-groups > .mobile-groups-header.has-divider {
+    height: auto !important;
+    min-height: 0 !important;
+    background: transparent !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    border-bottom: 0 !important;
+    box-shadow: none !important;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 16px 8px !important;
+    gap: 10px !important;
+  }
+
+  #sidebar-container #sidebar-view-contacts > .mobile-contacts-header::before,
+  #sidebar-container #sidebar-view-groups > .mobile-groups-header::before {
+    display: block !important;
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    inset: 0 0 -14px 0;
+    z-index: -1;
+    background: var(--ios-tg-edge-grouped) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(180%) !important;
+    backdrop-filter: blur(18px) saturate(180%) !important;
+    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 70%, transparent 100%) !important;
+    mask-image: linear-gradient(to bottom, #000 0%, #000 70%, transparent 100%) !important;
+  }
+
+  #sidebar-container .mobile-ios-nav-row {
+    position: relative !important;
+    min-height: 40px !important;
+    width: 100% !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+  }
+
+  #sidebar-container .mobile-ios-nav-title-text {
+    position: absolute !important;
+    left: 56px !important;
+    right: 56px !important;
+    width: auto !important;
+    margin: 0 !important;
+    margin-inline: 0 !important;
+    text-align: center !important;
+    font-size: 17px !important;
+    font-weight: 600 !important;
+    letter-spacing: -0.02em !important;
+    color: var(--ios-tg-ink) !important;
+    pointer-events: none !important;
+  }
+
+  #sidebar-container #sidebar-contacts-content,
+  #sidebar-container #sidebar-view-groups > .overflow-y-auto {
+    background: var(--ios-tg-grouped) !important;
+    padding-top: calc(108px + env(safe-area-inset-top, 0px)) !important;
+    padding-bottom: calc(114px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  #sidebar-container #sidebar-view-contacts .contacts-card,
+  #sidebar-container #sidebar-view-groups .groups-sidebar-summary,
+  #sidebar-container #sidebar-view-groups .groups-sidebar-list-card,
+  #sidebar-container #sidebar-view-search .sidebar-search-results-card,
+  [data-theme="dark"] #sidebar-container #sidebar-view-contacts .contacts-card,
+  [data-theme="dark"] #sidebar-container #sidebar-view-groups .groups-sidebar-summary,
+  [data-theme="dark"] #sidebar-container #sidebar-view-groups .groups-sidebar-list-card,
+  [data-theme="dark"] #sidebar-container #sidebar-view-search .sidebar-search-results-card {
+    background: var(--ios-tg-card) !important;
+    border-radius: 12px !important;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+
+  #sidebar-container #sidebar-view-contacts .contacts-section-header,
+  #sidebar-container #sidebar-view-groups .groups-sidebar-section-head {
+    color: var(--ios-tg-section-label) !important;
+    font-size: 13px !important;
+    font-weight: 500 !important;
+  }
+
+  #sidebar-container #sidebar-view-contacts .contacts-add-input {
+    background: var(--ios-tg-search) !important;
+    border: 0 !important;
+    border-radius: 10px !important;
+    color: var(--ios-tg-ink) !important;
+  }
+
+  #sidebar-container #sidebar-view-contacts .contacts-add-btn,
+  #sidebar-container #sidebar-view-contacts .contacts-accept-btn {
+    background: var(--ios-tg-accent) !important;
+    color: #ffffff !important;
+    border: 0 !important;
+    border-radius: 10px !important;
+  }
+
+  #sidebar-container #sidebar-view-contacts .contacts-row + .contacts-row,
+  #sidebar-container #sidebar-view-groups .groups-sidebar-item + .groups-sidebar-item {
+    border-top: 0.5px solid var(--ios-tg-hairline) !important;
+  }
+
+  #sidebar-container #sidebar-view-groups .settings-template-row-title,
+  #sidebar-container #sidebar-view-groups .groups-sidebar-action {
+    color: var(--ios-tg-accent) !important;
+  }
+
+  #sidebar-container #sidebar-view-groups .groups-sidebar-summary .settings-template-row-icon {
+    background: var(--ios-tg-accent) !important;
+    color: #ffffff !important;
+    border-radius: 7px !important;
+  }
+
+  /* Keep Contacts top-right '+' dropdown visible & clean when toggled */
+  #sidebar-container #contacts-fab-container {
+    position: fixed !important;
+    top: calc(50px + env(safe-area-inset-top, 0px)) !important;
+    right: 12px !important;
+    bottom: auto !important;
+    z-index: 60 !important;
+    pointer-events: none;
+  }
+
+  #sidebar-container #contacts-fab-menu:not(.hidden) {
+    pointer-events: auto !important;
+    width: 208px !important;
+    padding: 6px !important;
+    color: var(--ios-tg-ink) !important;
+  }
+
+  #sidebar-container #contacts-fab-menu .fab-menu-item {
+    color: var(--ios-tg-ink) !important;
+    border-radius: 10px !important;
+  }
+
+  /* Global Search View */
+  #sidebar-container #sidebar-view-search .sidebar-search-header,
+  [data-theme="dark"] #sidebar-container #sidebar-view-search .sidebar-search-header {
+    height: auto !important;
+    background: var(--ios-tg-glass) !important;
+    -webkit-backdrop-filter: blur(22px) saturate(180%) !important;
+    backdrop-filter: blur(22px) saturate(180%) !important;
+    border-bottom: 0.5px solid var(--ios-tg-hairline) !important;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px !important;
+    gap: 8px !important;
+  }
+
+  #sidebar-container #sidebar-view-search #history-global-btn,
+  [data-theme="dark"] #sidebar-container #sidebar-view-search #history-global-btn {
+    color: var(--ios-tg-accent) !important;
+    background: var(--ios-tg-bg) !important;
+    border-bottom: 0.5px solid var(--ios-tg-hairline) !important;
+  }
+
+  #sidebar-container #sidebar-view-search .sidebar-search-tabs-wrap,
+  [data-theme="dark"] #sidebar-container #sidebar-view-search .sidebar-search-tabs-wrap {
+    background: var(--ios-tg-bg) !important;
+    border-bottom: 0.5px solid var(--ios-tg-hairline) !important;
+  }
+
+  #sidebar-container #sidebar-view-search .search-type-tab.active,
+  [data-theme="dark"] #sidebar-container #sidebar-view-search .search-type-tab.active {
+    color: var(--ios-tg-accent) !important;
+    border-bottom-color: var(--ios-tg-accent) !important;
+  }
+
+  #sidebar-container #sidebar-view-search .search-type-tab.active::after,
+  [data-theme="dark"] #sidebar-container #sidebar-view-search .search-type-tab.active::after {
+    background: var(--ios-tg-accent) !important;
+  }
+
+  #sidebar-container #sidebar-view-search .sidebar-search-card-title,
+  #sidebar-container #sidebar-view-search #search-scope-select {
+    color: var(--ios-tg-accent) !important;
+  }
+
+  #sidebar-container #sidebar-view-search .sidebar-search-results {
+    background: var(--ios-tg-grouped) !important;
+    padding: 12px 16px calc(28px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  /* ── 19.7 Root Tab 4: Settings Home — Native iOS Grouped Table ───────── */
+  #sidebar-container #sidebar-view-settings-home,
+  [data-theme="dark"] #sidebar-container #sidebar-view-settings-home {
+    background: var(--ios-tg-grouped) !important;
+  }
+
+  #sidebar-container #sidebar-view-settings-home .settings-home-header,
+  [data-theme="dark"] #sidebar-container #sidebar-view-settings-home .settings-home-header {
+    height: auto !important;
+    min-height: calc(52px + env(safe-area-inset-top, 0px)) !important;
+    background: transparent !important;
+    border-bottom: 0 !important;
+    box-shadow: none !important;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 16px 4px !important;
+    justify-content: flex-end !important;
+  }
+
+  #sidebar-container #sidebar-view-settings-home .settings-home-header::before {
+    display: block !important;
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    inset: 0 0 -10px 0;
+    z-index: -1;
+    background: var(--ios-tg-edge-grouped) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(180%) !important;
+    backdrop-filter: blur(18px) saturate(180%) !important;
+    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 66%, transparent 100%) !important;
+    mask-image: linear-gradient(to bottom, #000 0%, #000 66%, transparent 100%) !important;
+  }
+
+  #sidebar-container #sidebar-view-settings-home .settings-template-body,
+  [data-theme="dark"] #sidebar-container #sidebar-view-settings-home .settings-template-body {
+    background: var(--ios-tg-grouped) !important;
+    padding: 0 16px !important;
+    box-sizing: border-box !important;
+  }
+
+  #sidebar-container #sidebar-view-settings-home > .overflow-y-auto,
+  [data-theme="dark"] #sidebar-container #sidebar-view-settings-home > .overflow-y-auto {
+    background: var(--ios-tg-grouped) !important;
+    padding-bottom: calc(116px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  #sidebar-container #sidebar-view-settings-home .settings-template-hero {
+    padding: 4px 16px 16px !important;
+  }
+
+  #sidebar-container #sidebar-view-settings-home .settings-template-avatar {
+    width: 90px !important;
+    height: 90px !important;
+    font-size: 34px !important;
+  }
+
+  #sidebar-container #sidebar-view-settings-home .settings-template-name {
+    font-size: 22px !important;
+    font-weight: 700 !important;
+    color: var(--ios-tg-ink) !important;
+    letter-spacing: -0.02em !important;
+  }
+
+  #sidebar-container #sidebar-view-settings-home .settings-template-card,
+  #sidebar-container #sidebar-view-settings-home .settings-template-menu,
+  [data-theme="dark"] #sidebar-container #sidebar-view-settings-home .settings-template-card,
+  [data-theme="dark"] #sidebar-container #sidebar-view-settings-home .settings-template-menu {
+    margin: 0 0 16px !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+    border-radius: 12px !important;
+    background: var(--ios-tg-card) !important;
+    box-shadow: none !important;
+    border: 0 !important;
+    overflow: hidden !important;
+    padding: 0 !important;
+  }
+
+  #sidebar-container #sidebar-view-settings-home .settings-template-row-icon {
+    width: 29px !important;
+    height: 29px !important;
+    border-radius: 7px !important;
+  }
+
+  #sidebar-container #sidebar-view-settings-home .settings-template-row {
+    min-height: 46px !important;
+    padding: 8px 14px !important;
+    border-radius: 0 !important;
+    position: relative !important;
+  }
+
+  #sidebar-container #sidebar-view-settings-home .settings-template-row-title {
+    color: var(--ios-tg-ink) !important;
+    font-size: 16px !important;
+  }
+
+  #sidebar-container #sidebar-view-settings-home .settings-template-menu .settings-template-row + .settings-template-row::before {
+    content: "";
+    position: absolute;
+    left: 56px;
+    right: 0;
+    top: 0;
+    height: 0.5px;
+    background: var(--ios-tg-hairline);
+  }
+
+  #sidebar-container #sidebar-view-settings-home .settings-template-row + .settings-template-row {
+    border-top: 0 !important;
+  }
+
+  /* ── 19.8 ALL 12+ Pushed Subpages: UINavigationBar + insetGrouped ─────── */
+  #sidebar-container #sidebar-view-notifications,
+  #sidebar-container #sidebar-view-data-storage,
+  #sidebar-container #sidebar-view-privacy-security,
+  #sidebar-container #sidebar-view-privacy-keys,
+  #sidebar-container #sidebar-view-privacy-status,
+  #sidebar-container #sidebar-view-general-settings,
+  #sidebar-container #sidebar-view-chat-folders,
+  #sidebar-container #sidebar-view-stickers-emoji,
+  #sidebar-container #sidebar-view-language,
+  #sidebar-container #sidebar-view-sessions-shortcuts,
+  #sidebar-container #sidebar-view-settings-profile,
+  #sidebar-container #sidebar-view-settings-birthday,
+  #sidebar-container #sidebar-view-accounts-switcher,
+  #sidebar-container #sidebar-view-group-add-members,
+  #sidebar-container #sidebar-view-group-create-final,
+  [data-theme="dark"] #sidebar-container #sidebar-view-notifications,
+  [data-theme="dark"] #sidebar-container #sidebar-view-data-storage,
+  [data-theme="dark"] #sidebar-container #sidebar-view-privacy-security,
+  [data-theme="dark"] #sidebar-container #sidebar-view-privacy-keys,
+  [data-theme="dark"] #sidebar-container #sidebar-view-privacy-status,
+  [data-theme="dark"] #sidebar-container #sidebar-view-general-settings,
+  [data-theme="dark"] #sidebar-container #sidebar-view-chat-folders,
+  [data-theme="dark"] #sidebar-container #sidebar-view-stickers-emoji,
+  [data-theme="dark"] #sidebar-container #sidebar-view-language,
+  [data-theme="dark"] #sidebar-container #sidebar-view-sessions-shortcuts,
+  [data-theme="dark"] #sidebar-container #sidebar-view-settings-profile,
+  [data-theme="dark"] #sidebar-container #sidebar-view-settings-birthday,
+  [data-theme="dark"] #sidebar-container #sidebar-view-accounts-switcher,
+  [data-theme="dark"] #sidebar-container #sidebar-view-group-add-members,
+  [data-theme="dark"] #sidebar-container #sidebar-view-group-create-final {
+    background: var(--ios-tg-grouped) !important;
+  }
+
+  /* Sticky Frosted iOS UINavigationBar with Centered 17px Title */
+  #sidebar-container #sidebar-view-notifications > .settings-view-header,
+  #sidebar-container #sidebar-view-data-storage > .settings-view-header,
+  #sidebar-container #sidebar-view-privacy-security > .settings-view-header,
+  #sidebar-container #sidebar-view-privacy-keys > .settings-view-header,
+  #sidebar-container #sidebar-view-privacy-status > .settings-view-header,
+  #sidebar-container #sidebar-view-general-settings > .settings-view-header,
+  #sidebar-container #sidebar-view-chat-folders > .settings-view-header,
+  #sidebar-container #sidebar-view-stickers-emoji > .settings-view-header,
+  #sidebar-container #sidebar-view-language > .settings-view-header,
+  #sidebar-container #sidebar-view-sessions-shortcuts > .settings-view-header,
+  #sidebar-container #sidebar-view-settings-birthday > .settings-view-header,
+  #sidebar-container #sidebar-view-group-add-members > .settings-view-header,
+  #sidebar-container #sidebar-view-group-create-final > .settings-view-header,
+  #sidebar-container #sidebar-view-settings-profile > div:first-child,
+  #sidebar-container #sidebar-view-accounts-switcher > div:first-child,
+  [data-theme="dark"] #sidebar-container #sidebar-view-notifications > .settings-view-header,
+  [data-theme="dark"] #sidebar-container #sidebar-view-data-storage > .settings-view-header,
+  [data-theme="dark"] #sidebar-container #sidebar-view-privacy-security > .settings-view-header,
+  [data-theme="dark"] #sidebar-container #sidebar-view-privacy-keys > .settings-view-header,
+  [data-theme="dark"] #sidebar-container #sidebar-view-privacy-status > .settings-view-header,
+  [data-theme="dark"] #sidebar-container #sidebar-view-general-settings > .settings-view-header,
+  [data-theme="dark"] #sidebar-container #sidebar-view-chat-folders > .settings-view-header,
+  [data-theme="dark"] #sidebar-container #sidebar-view-stickers-emoji > .settings-view-header,
+  [data-theme="dark"] #sidebar-container #sidebar-view-language > .settings-view-header,
+  [data-theme="dark"] #sidebar-container #sidebar-view-sessions-shortcuts > .settings-view-header,
+  [data-theme="dark"] #sidebar-container #sidebar-view-settings-birthday > .settings-view-header,
+  [data-theme="dark"] #sidebar-container #sidebar-view-group-add-members > .settings-view-header,
+  [data-theme="dark"] #sidebar-container #sidebar-view-group-create-final > .settings-view-header,
+  [data-theme="dark"] #sidebar-container #sidebar-view-settings-profile > div:first-child,
+  [data-theme="dark"] #sidebar-container #sidebar-view-accounts-switcher > div:first-child {
+    position: relative !important;
+    height: calc(52px + env(safe-area-inset-top, 0px)) !important;
+    min-height: calc(52px + env(safe-area-inset-top, 0px)) !important;
+    padding: env(safe-area-inset-top, 0px) 16px 0 !important;
+    background: var(--ios-tg-grouped) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    border-bottom: 0 !important;
+    box-shadow: none !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 0 !important;
+  }
+
+  #sidebar-container .settings-view-header.has-divider,
+  [data-theme="dark"] #sidebar-container .settings-view-header.has-divider {
+    border-bottom: 0.5px solid var(--ios-tg-hairline) !important;
+  }
+
+  /* 40px iOS 26 Liquid Glass circular back buttons across ALL pushed subpages */
+  #sidebar-container > .sidebar-view:not(#sidebar-view-settings-home):not(#sidebar-view-contacts):not(#sidebar-view-groups):not(#sidebar-view-search) > .settings-view-header > button:first-child,
+  #sidebar-container #sidebar-view-settings-profile > div:first-child > button:first-child,
+  #sidebar-container #sidebar-view-accounts-switcher > div:first-child > button:first-child,
+  [data-theme="dark"] #sidebar-container > .sidebar-view:not(#sidebar-view-settings-home):not(#sidebar-view-contacts):not(#sidebar-view-groups):not(#sidebar-view-search) > .settings-view-header > button:first-child,
+  [data-theme="dark"] #sidebar-container #sidebar-view-settings-profile > div:first-child > button:first-child,
+  [data-theme="dark"] #sidebar-container #sidebar-view-accounts-switcher > div:first-child > button:first-child {
+    display: inline-flex !important;
+    width: 40px !important;
+    height: 40px !important;
+    min-width: 40px !important;
+    min-height: 40px !important;
+    padding: 0 !important;
+    border-radius: 999px !important;
+    background: var(--ios-tg-pill-bg) !important;
+    background-image: none !important;
+    border: 0.5px solid var(--ios-tg-pill-border) !important;
+    box-shadow: var(--ios-tg-pill-shadow) !important;
+    -webkit-backdrop-filter: blur(20px) saturate(185%) !important;
+    backdrop-filter: blur(20px) saturate(185%) !important;
+    color: var(--ios-tg-btn-ink) !important;
+    z-index: 2 !important;
+  }
+
+  #sidebar-container .settings-view-header > button::before {
+    display: none !important;
+  }
+
+  #sidebar-container .settings-view-header > button:first-child svg,
+  #sidebar-container #sidebar-view-settings-profile > div:first-child > button:first-child svg,
+  #sidebar-container #sidebar-view-accounts-switcher > div:first-child > button:first-child svg {
+    width: 20px !important;
+    height: 20px !important;
+    color: var(--ios-tg-btn-ink) !important;
+  }
+
+  /* Centered 17px Semibold iOS UINavigationBar Title */
+  #sidebar-container .settings-view-header > h2,
+  #sidebar-container #sidebar-view-settings-profile > div:first-child > h2,
+  #sidebar-container #sidebar-view-accounts-switcher > div:first-child > h2 {
+    position: absolute !important;
+    left: 56px !important;
+    right: 56px !important;
+    text-align: center !important;
+    font-size: 17px !important;
+    font-weight: 600 !important;
+    letter-spacing: -0.02em !important;
+    color: var(--ios-tg-ink) !important;
+    margin: 0 !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    pointer-events: none !important;
+  }
+
+  /* Accounts Switcher right bar button as crisp borderless iOS action */
+  #sidebar-container #sidebar-view-accounts-switcher > div:first-child > button:last-child {
+    margin-left: auto !important;
+    background: transparent !important;
+    color: var(--ios-tg-accent) !important;
+    font-size: 15.5px !important;
+    font-weight: 500 !important;
+    padding: 6px 8px !important;
+    box-shadow: none !important;
+    border: 0 !important;
+    z-index: 2 !important;
+  }
+
+  /* Subpage Scrollers (dock is hidden, clean bottom padding) */
+  #sidebar-container #sidebar-view-notifications > .overflow-y-auto,
+  #sidebar-container #sidebar-view-data-storage > .overflow-y-auto,
+  #sidebar-container #sidebar-view-privacy-security > .overflow-y-auto,
+  #sidebar-container #sidebar-view-privacy-keys > .overflow-y-auto,
+  #sidebar-container #sidebar-view-privacy-status > .overflow-y-auto,
+  #sidebar-container #sidebar-view-general-settings > .overflow-y-auto,
+  #sidebar-container #sidebar-view-chat-folders > .overflow-y-auto,
+  #sidebar-container #sidebar-view-stickers-emoji > .overflow-y-auto,
+  #sidebar-container #sidebar-view-language > .overflow-y-auto,
+  #sidebar-container #sidebar-view-sessions-shortcuts > .overflow-y-auto,
+  #sidebar-container #sidebar-view-settings-profile > .overflow-y-auto,
+  #sidebar-container #sidebar-view-settings-birthday > .overflow-y-auto,
+  #sidebar-container #sidebar-view-accounts-switcher > .overflow-y-auto {
+    background: var(--ios-tg-grouped) !important;
+    padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  #sidebar-container #group-add-members-scroll,
+  #sidebar-container #sidebar-view-group-create-final > .overflow-y-auto {
+    background: var(--ios-tg-grouped) !important;
+    padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  /* Inner subpage wrapper backgrounds */
+  #sidebar-container .notification-settings-view,
+  #sidebar-container .telegram-general,
+  #sidebar-container .telegram-privacy,
+  #sidebar-container .telegram-data-storage,
+  #sidebar-container .telegram-folders,
+  #sidebar-container .stickers-settings-view,
+  #sidebar-container .lang-settings-view,
+  #sidebar-container .sessions-settings-view,
+  #sidebar-container .profile-edit-view,
+  [data-theme="dark"] #sidebar-container .notification-settings-view,
+  [data-theme="dark"] #sidebar-container .telegram-general,
+  [data-theme="dark"] #sidebar-container .telegram-privacy,
+  [data-theme="dark"] #sidebar-container .telegram-data-storage,
+  [data-theme="dark"] #sidebar-container .telegram-folders,
+  [data-theme="dark"] #sidebar-container .stickers-settings-view,
+  [data-theme="dark"] #sidebar-container .lang-settings-view,
+  [data-theme="dark"] #sidebar-container .sessions-settings-view,
+  [data-theme="dark"] #sidebar-container .profile-edit-view {
+    background: var(--ios-tg-grouped) !important;
+    padding: 14px 16px 28px !important;
+    --tg-blue: var(--ios-tg-accent) !important;
+    --tg-card: var(--ios-tg-card) !important;
+    --tg-panel: var(--ios-tg-grouped) !important;
+    --tg-muted: var(--ios-tg-secondary) !important;
+    --tg-line: var(--ios-tg-hairline) !important;
+  }
+
+  /* Unified Apple iOS 12px Shadowless insetGrouped Cards */
+  #sidebar-container .notification-card,
+  #sidebar-container .general-card,
+  #sidebar-container .privacy-card,
+  #sidebar-container .storage-card,
+  #sidebar-container .folders-card,
+  #sidebar-container .stickers-card,
+  #sidebar-container .lang-card,
+  #sidebar-container .sessions-card,
+  #sidebar-container .profile-edit-card,
+  #sidebar-container .crypto-card,
+  #sidebar-container .crypto-tools,
+  #sidebar-container #group-add-members-list-card,
+  #sidebar-container #accounts-switcher-list > *,
+  [data-theme="dark"] #sidebar-container .notification-card,
+  [data-theme="dark"] #sidebar-container .general-card,
+  [data-theme="dark"] #sidebar-container .privacy-card,
+  [data-theme="dark"] #sidebar-container .storage-card,
+  [data-theme="dark"] #sidebar-container .folders-card,
+  [data-theme="dark"] #sidebar-container .stickers-card,
+  [data-theme="dark"] #sidebar-container .lang-card,
+  [data-theme="dark"] #sidebar-container .sessions-card,
+  [data-theme="dark"] #sidebar-container .profile-edit-card,
+  [data-theme="dark"] #sidebar-container .crypto-card,
+  [data-theme="dark"] #sidebar-container .crypto-tools,
+  [data-theme="dark"] #sidebar-container #group-add-members-list-card,
+  [data-theme="dark"] #sidebar-container #accounts-switcher-list > * {
+    background: var(--ios-tg-card) !important;
+    border-radius: 12px !important;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+
+  /* Remove highlight bar inside Notifications card on portrait */
+  #sidebar-container .notification-row.is-highlighted {
+    background: transparent !important;
+    min-height: 46px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+  }
+
+  /* Muted Apple iOS 13px Section Labels (replace loud Material blue/purple titles!) */
+  #sidebar-container .notification-card h3,
+  #sidebar-container .general-section-title,
+  #sidebar-container .privacy-section-title,
+  #sidebar-container .storage-section-title,
+  #sidebar-container .folders-section-title,
+  #sidebar-container .stickers-section-header,
+  #sidebar-container .lang-section-header,
+  #sidebar-container .sessions-card h3,
+  #sidebar-container .profile-edit-section-title,
+  #sidebar-container #sidebar-view-group-create-final .profile-edit-card span.text-brand-light,
+  [data-theme="dark"] #sidebar-container .notification-card h3,
+  [data-theme="dark"] #sidebar-container .general-section-title,
+  [data-theme="dark"] #sidebar-container .privacy-section-title,
+  [data-theme="dark"] #sidebar-container .storage-section-title,
+  [data-theme="dark"] #sidebar-container .folders-section-title,
+  [data-theme="dark"] #sidebar-container .stickers-section-header,
+  [data-theme="dark"] #sidebar-container .lang-section-header,
+  [data-theme="dark"] #sidebar-container .sessions-card h3,
+  [data-theme="dark"] #sidebar-container .profile-edit-section-title,
+  #right-panel .chat-details-ai-settings > .chat-details-section-title,
+  [data-theme="dark"] #right-panel .chat-details-ai-settings > .chat-details-section-title {
+    color: var(--ios-tg-section-label) !important;
+    font-size: 13px !important;
+    font-weight: 500 !important;
+    letter-spacing: 0.01em !important;
+    margin-bottom: 10px !important;
+  }
+
+  /* 0.5px hairlines inside grouped cards */
+  #sidebar-container .notification-row + .notification-row,
+  #sidebar-container .general-row + .general-row,
+  #sidebar-container .privacy-row + .privacy-row,
+  #sidebar-container .storage-row + .storage-row,
+  #sidebar-container .sessions-row + .sessions-row,
+  #sidebar-container .shortcut-row + .shortcut-row,
+  #sidebar-container .crypto-row + .crypto-row,
+  #sidebar-container #group-add-members-list-card .group-add-member-item + .group-add-member-item {
+    border-top: 0.5px solid var(--ios-tg-hairline) !important;
+  }
+
+  #sidebar-container .stickers-divider,
+  #sidebar-container .lang-divider,
+  #sidebar-container .lang-inner-divider {
+    height: 0.5px !important;
+    background: var(--ios-tg-hairline) !important;
+  }
+
+  /* Authentic iOS Green UISwitch (#34c759 Light / #30d158 Dark) */
+  #sidebar-container .telegram-switch,
+  #sidebar-container .stickers-switch,
+  #sidebar-container .lang-switch,
+  #sidebar-container .privacy-switch,
+  #sidebar-container .storage-check,
+  #right-panel .chat-details-switch {
+    width: 48px !important;
+    height: 28px !important;
+    min-width: 48px !important;
+    border-radius: 999px !important;
+    background: var(--ios-tg-switch-off) !important;
+    border: 0 !important;
+    padding: 0 !important;
+    transition: background-color 0.2s ease !important;
+  }
+
+  #sidebar-container .telegram-switch::before,
+  #sidebar-container .stickers-switch::before,
+  #sidebar-container .lang-switch::before,
+  #sidebar-container .privacy-switch::after,
+  #sidebar-container .storage-check::before,
+  #right-panel .chat-details-switch > span {
+    width: 24px !important;
+    height: 24px !important;
+    top: 2px !important;
+    left: 2px !important;
+    border-radius: 999px !important;
+    background: #ffffff !important;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.22) !important;
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1) !important;
+  }
+
+  #right-panel .chat-details-switch > span {
+    position: absolute !important;
+    display: block !important;
+  }
+
+  #sidebar-container input:checked + .telegram-switch,
+  #sidebar-container input:checked + .stickers-switch,
+  #sidebar-container input:checked + .lang-switch,
+  #sidebar-container .privacy-switch.is-on,
+  #sidebar-container .privacy-switch[aria-checked="true"],
+  #sidebar-container .storage-check[aria-checked="true"],
+  #right-panel .chat-details-switch.is-on,
+  [data-theme="dark"] #sidebar-container input:checked + .telegram-switch,
+  [data-theme="dark"] #sidebar-container input:checked + .stickers-switch,
+  [data-theme="dark"] #sidebar-container input:checked + .lang-switch,
+  [data-theme="dark"] #sidebar-container .storage-check[aria-checked="true"],
+  [data-theme="dark"] #right-panel .chat-details-switch.is-on {
+    background: var(--ios-tg-switch-on) !important;
+  }
+
+  #sidebar-container input:checked + .telegram-switch::before,
+  #sidebar-container input:checked + .stickers-switch::before,
+  #sidebar-container input:checked + .lang-switch::before,
+  #sidebar-container .privacy-switch.is-on::after,
+  #sidebar-container .privacy-switch[aria-checked="true"]::after,
+  #sidebar-container .storage-check[aria-checked="true"]::before,
+  #right-panel .chat-details-switch.is-on > span {
+    transform: translateX(20px) !important;
+  }
+
+  /* Unified iOS System Blue Actions, Radios, Checkboxes & Sliders */
+  #sidebar-container .profile-edit-save,
+  #sidebar-container .crypto-primary,
+  #sidebar-container .folders-create,
+  #sidebar-container #group-add-next-btn,
+  #sidebar-container #group-create-submit-btn,
+  #right-panel #ai-model-save-settings,
+  [data-theme="dark"] #sidebar-container .profile-edit-save,
+  [data-theme="dark"] #sidebar-container .crypto-primary,
+  [data-theme="dark"] #sidebar-container .folders-create,
+  [data-theme="dark"] #sidebar-container #group-add-next-btn,
+  [data-theme="dark"] #sidebar-container #group-create-submit-btn,
+  [data-theme="dark"] #right-panel #ai-model-save-settings {
+    background: var(--ios-tg-accent) !important;
+    color: #ffffff !important;
+    box-shadow: none !important;
+  }
+
+  #sidebar-container #group-add-members-list-card .group-member-checkbox-custom:checked,
+  [data-theme="dark"] #sidebar-container #group-add-members-list-card .group-member-checkbox-custom:checked {
+    background-color: var(--ios-tg-accent) !important;
+    border-color: var(--ios-tg-accent) !important;
+  }
+
+  #sidebar-container .notification-link-row,
+  #sidebar-container .storage-action,
+  #sidebar-container #privacy-read-timer,
+  #sidebar-container .profile-edit-at-prefix,
+  [data-theme="dark"] #sidebar-container #sidebar-view-settings-profile .profile-edit-at-prefix,
+  #sidebar-container .crypto-copy-btn {
+    color: var(--ios-tg-accent) !important;
+  }
+
+  #sidebar-container #privacy-read-timer,
+  #sidebar-container .crypto-copy-btn {
+    background: var(--ios-tg-accent-soft) !important;
+  }
+
+  #sidebar-container input[type="range"] {
+    accent-color: var(--ios-tg-accent) !important;
+  }
+
+  #sidebar-container .lang-radio-row.is-selected .lang-radio-circle,
+  #sidebar-container .privacy-option.is-selected .telegram-radio,
+  #sidebar-container .general-radio-option.is-selected .telegram-radio {
+    border-color: var(--ios-tg-accent) !important;
+  }
+
+  #sidebar-container .lang-radio-row.is-selected .lang-radio-circle::after,
+  #sidebar-container .privacy-option.is-selected .telegram-radio::after,
+  #sidebar-container .general-radio-option.is-selected .telegram-radio::after {
+    background: var(--ios-tg-accent) !important;
+  }
+
+  #sidebar-container .terminate-all-btn,
+  #sidebar-container .session-btn-terminate,
+  #right-panel #right-panel-reset-key-btn.chat-details-reset-btn {
+    color: var(--ios-tg-destructive) !important;
+  }
+
+  #sidebar-container .terminate-all-btn {
+    background: rgba(255, 59, 48, 0.12) !important;
+  }
+
+  [data-theme="dark"] #sidebar-container .terminate-all-btn {
+    background: rgba(255, 69, 58, 0.16) !important;
+  }
+
+  #sidebar-container .crypto-print code,
+  [data-theme="dark"] #sidebar-container .crypto-print code {
+    background: var(--ios-tg-elevated) !important;
+    color: var(--ios-tg-ink) !important;
+  }
+
+  /* Fix New Group Step 2 Avatar contrast & single camera SVG icon */
+  #sidebar-container #sidebar-view-group-create-final .profile-edit-avatar {
+    background: linear-gradient(180deg, #5ac8fa 0%, #007aff 100%) !important;
+    color: #ffffff !important;
+    border: 0 !important;
+    overflow: visible !important;
+  }
+
+  #sidebar-container #sidebar-view-group-create-final #group-avatar-placeholder {
+    color: #ffffff !important;
+  }
+
+  #sidebar-container #sidebar-view-group-create-final .profile-edit-avatar-icon {
+    opacity: 1 !important;
+    background: var(--ios-tg-accent) !important;
+    border: 2px solid var(--ios-tg-card) !important;
+    width: 30px !important;
+    height: 30px !important;
+    inset: auto 0 0 auto !important;
+    border-radius: 999px !important;
+  }
+
+  #sidebar-container #sidebar-view-group-create-final .profile-edit-avatar-icon svg:only-child {
+    display: block !important;
+    width: 15px !important;
+    height: 15px !important;
+    margin: 0 !important;
+    stroke: #ffffff !important;
+    stroke-width: 2.2 !important;
+  }
+
+  /* ── 19.9 Active Chat & AI Assistant — Identical Centered iOS Topbars ── */
+  #chat-header-normal,
+  #ai-header-normal {
+    padding: calc(6px + env(safe-area-inset-top, 0px)) 10px 6px !important;
+  }
+
+  #chat-header-normal::before,
+  #ai-header-normal::before {
+    display: none !important;
+  }
+
+  #chat-header-normal .chat-header-bubble,
+  #ai-header-normal .chat-header-bubble {
+    min-height: 48px !important;
+    padding: 4px 6px !important;
+    border-radius: 999px !important;
+    background: var(--ios-tg-glass) !important;
+    -webkit-backdrop-filter: blur(22px) saturate(190%) !important;
+    backdrop-filter: blur(22px) saturate(190%) !important;
+    border: 0.5px solid var(--ios-tg-glass-border) !important;
+    box-shadow: 0 2px 14px rgba(0, 0, 0, 0.08) !important;
+  }
+
+  [data-theme="dark"] #chat-header-normal .chat-header-bubble,
+  [data-theme="dark"] #ai-header-normal .chat-header-bubble {
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.42) !important;
+  }
+
+  /* Hide redundant Search & Info buttons on both Chat AND AI Assistant */
+  #chat-header-search-btn,
+  #chat-header-info-btn,
+  #ai-header-search-btn,
+  #ai-header-normal .chat-header-actions > button[data-ichat-onclick*="openAiSearch"],
+  #ai-header-normal .chat-header-actions > button[data-ichat-onclick*="toggleAiRightPanel"] {
+    display: none !important;
+  }
+
+  /* Telegram iOS Layout: [←]   Centered Title/Subtitle   [Avatar] [⋮] */
+  #chat-header-details.chat-header-profile,
+  #ai-header-normal .chat-header-profile {
+    flex-direction: row-reverse !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+    padding: 0 2px !important;
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+  }
+
+  #chat-header-details .chat-header-identity,
+  #ai-header-normal .chat-header-identity {
+    flex: 1 1 auto !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    text-align: center !important;
+    min-width: 0 !important;
+  }
+
+  #ai-header-normal .chat-header-subline {
+    justify-content: center !important;
+  }
+
+  #chat-header-name,
+  #ai-header-title {
+    font-size: 15.5px !important;
+    line-height: 19px !important;
+    font-weight: 600 !important;
+    letter-spacing: -0.015em !important;
+    color: var(--ios-tg-ink) !important;
+    justify-content: center !important;
+    max-width: 100% !important;
+  }
+
+  #chat-header-status,
+  #ai-header-model-status {
+    font-size: 11.5px !important;
+    line-height: 15px !important;
+    color: var(--ios-tg-secondary) !important;
+  }
+
+  .chat-header-icon-btn,
+  [data-theme="dark"] .chat-header-icon-btn {
+    width: 34px !important;
+    height: 34px !important;
+    min-width: 34px !important;
+    min-height: 34px !important;
+    color: var(--ios-tg-accent) !important;
+  }
+
+  /* Authentic Telegram iOS Night Bubbles (Blue self / #1c1c1e peer) */
+  [data-theme="dark"] .message-bubble-custom.bubble-self {
+    background: var(--ios-tg-out-bubble) !important;
+    background-color: var(--ios-tg-out-bubble) !important;
+    background-image: none !important;
+    color: var(--ios-tg-out-ink) !important;
+  }
+
+  [data-theme="dark"] .message-bubble-custom.bubble-self .message-meta-line,
+  [data-theme="dark"] .message-bubble-custom.bubble-self .message-meta-line * {
+    color: var(--ios-tg-out-meta) !important;
+  }
+
+  [data-theme="dark"] .message-bubble-custom.bubble-peer {
+    background: var(--ios-tg-in-bubble) !important;
+    background-color: var(--ios-tg-in-bubble) !important;
+    color: var(--ios-tg-in-ink) !important;
+  }
+
+  [data-theme="dark"] .message-bubble-custom.bubble-peer .message-meta-line {
+    color: var(--ios-tg-secondary) !important;
+  }
+
+  /* Crisp System Notice Pills */
+  .system-capsule,
+  .message-row-system .system-capsule {
+    max-width: 88% !important;
+    font-size: 12px !important;
+    line-height: 1.4 !important;
+    padding: 5px 12px !important;
+    border-radius: 14px !important;
+    text-wrap: balance;
+  }
+
+  /* ── 19.10 Floating Composer Pill & Symmetrical Mobile Emoji Sheet ──── */
+  .chat-footer,
+  #ai-input-wrapper {
+    padding: 6px 10px calc(10px + env(safe-area-inset-bottom, 0px)) !important;
+    background: transparent !important;
+  }
+
+  .chat-footer::before,
+  #ai-input-wrapper::before {
+    display: none !important;
+  }
+
+  .chat-input-capsule,
+  #ai-input-wrapper .chat-input-capsule {
+    min-height: 44px !important;
+    padding: 4px 5px 4px 6px !important;
+    border-radius: 24px !important;
+    background: var(--ios-tg-glass) !important;
+    -webkit-backdrop-filter: blur(22px) saturate(190%) !important;
+    backdrop-filter: blur(22px) saturate(190%) !important;
+    border: 0.5px solid var(--ios-tg-glass-border) !important;
+    box-shadow: 0 2px 14px rgba(0, 0, 0, 0.08) !important;
+    gap: 4px !important;
+  }
+
+  [data-theme="dark"] .chat-input-capsule,
+  [data-theme="dark"] #ai-input-wrapper .chat-input-capsule {
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.44) !important;
+  }
+
+  .telegram-composer-send,
+  #ai-send-btn,
+  [data-theme="dark"] .telegram-composer-send,
+  [data-theme="dark"] #ai-send-btn {
+    width: 34px !important;
+    height: 34px !important;
+    min-width: 34px !important;
+    min-height: 34px !important;
+    padding: 0 !important;
+    background: var(--ios-tg-accent) !important;
+    box-shadow: none !important;
+  }
+
+  .telegram-composer-send svg,
+  #ai-send-btn svg {
+    width: 17px !important;
+    height: 17px !important;
+  }
+
+  /* Symmetrical full-width mobile emoji picker sheet */
+  #emoji-picker,
+  [data-theme="dark"] #emoji-picker {
+    left: 10px !important;
+    right: 10px !important;
+    width: auto !important;
+    max-width: none !important;
+    border-radius: 18px !important;
+    background: var(--ios-tg-card) !important;
+    border: 0.5px solid var(--ios-tg-hairline) !important;
+    box-shadow: 0 10px 32px rgba(0, 0, 0, 0.18) !important;
+  }
+
+  #emoji-picker .emoji-tab-btn.is-active,
+  [data-theme="dark"] #emoji-picker .emoji-tab-btn.is-active {
+    background: var(--ios-tg-accent-soft) !important;
+    color: var(--ios-tg-accent) !important;
+  }
+
+  /* ── 19.11 Full-Bleed Native iOS Info View, Group Manage & Invite ────── */
+  #right-panel.chat-details-panel,
+  [data-theme="dark"] #right-panel.chat-details-panel {
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    border-radius: 0 !important;
+    border: 0 !important;
+    background: var(--ios-tg-grouped) !important;
+    box-shadow: none !important;
+    z-index: 45 !important;
+  }
+
+  /* Fix DOUBLE HEADER on Group Manage & Group Invite subviews! */
+  #right-panel:has(#right-panel-group-manage-view:not(.hidden)) > .chat-details-header,
+  #right-panel:has(#right-panel-group-invite-view:not(.hidden)) > .chat-details-header {
+    display: none !important;
+  }
+
+  #right-panel .chat-details-header,
+  [data-theme="dark"] #right-panel .chat-details-header,
+  #right-panel .group-manage-topbar,
+  [data-theme="dark"] #right-panel .group-manage-topbar {
+    position: relative !important;
+    height: calc(52px + env(safe-area-inset-top, 0px)) !important;
+    min-height: calc(52px + env(safe-area-inset-top, 0px)) !important;
+    padding: env(safe-area-inset-top, 0px) 16px 0 !important;
+    background: var(--ios-tg-grouped) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    border-bottom: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+  }
+
+  #right-panel .chat-details-title,
+  #right-panel .group-manage-topbar h3 {
+    position: absolute !important;
+    left: 64px !important;
+    right: 64px !important;
+    text-align: center !important;
+    font-size: 17px !important;
+    font-weight: 600 !important;
+    letter-spacing: -0.02em !important;
+    color: var(--ios-tg-ink) !important;
+    margin: 0 !important;
+    pointer-events: none !important;
+  }
+
+  #right-panel .chat-details-close,
+  #right-panel .group-manage-topbar > button:first-child,
+  [data-theme="dark"] #right-panel .chat-details-close,
+  [data-theme="dark"] #right-panel .group-manage-topbar > button:first-child {
+    width: 40px !important;
+    height: 40px !important;
+    min-width: 40px !important;
+    min-height: 40px !important;
+    border-radius: 999px !important;
+    background: var(--ios-tg-pill-bg) !important;
+    border: 0.5px solid var(--ios-tg-pill-border) !important;
+    box-shadow: var(--ios-tg-pill-shadow) !important;
+    -webkit-backdrop-filter: blur(20px) saturate(185%) !important;
+    backdrop-filter: blur(20px) saturate(185%) !important;
+    color: var(--ios-tg-btn-ink) !important;
+  }
+
+  #right-panel .chat-details-close {
+    margin-left: auto !important;
+  }
+
+  #right-panel-main-view,
+  [data-theme="dark"] #right-panel-main-view,
+  #right-panel .group-manage-panel,
+  #right-panel .group-manage-scroll,
+  [data-theme="dark"] #right-panel .group-manage-panel,
+  [data-theme="dark"] #right-panel .group-manage-scroll {
+    background: var(--ios-tg-grouped) !important;
+    padding: 0 16px calc(32px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  #right-panel .group-manage-scroll {
+    padding-top: 0 !important;
+  }
+
+  #right-panel .group-manage-topbar {
+    margin: 0 -16px 12px !important;
+    position: sticky !important;
+    top: 0 !important;
+    z-index: 10 !important;
+  }
+
+  #right-panel .chat-details-card,
+  #right-panel #right-panel-group-section:not(.hidden),
+  [data-theme="dark"] #right-panel .chat-details-card,
+  [data-theme="dark"] #right-panel #right-panel-group-section:not(.hidden) {
+    border-radius: 12px !important;
+    background: var(--ios-tg-card) !important;
+    box-shadow: none !important;
+    border: 0 !important;
+    margin: 0 0 12px !important;
+  }
+
+  #right-panel #right-panel-summary-card .chat-details-info-row + .chat-details-info-row {
+    position: relative !important;
+  }
+
+  #right-panel #right-panel-summary-card .chat-details-info-row + .chat-details-info-row::before {
+    content: "";
+    position: absolute;
+    left: 48px;
+    right: 0;
+    top: 0;
+    height: 0.5px;
+    background: var(--ios-tg-hairline);
+  }
+
+  #right-panel #right-panel-actions-card.chat-details-actions:not(.hidden) {
+    gap: 8px !important;
+    margin: 0 0 12px !important;
+  }
+
+  #right-panel #right-panel-actions-card.chat-details-actions button,
+  [data-theme="dark"] #right-panel #right-panel-actions-card.chat-details-actions button {
+    height: 58px !important;
+    border-radius: 12px !important;
+    background: var(--ios-tg-card) !important;
+    color: var(--ios-tg-accent) !important;
+    box-shadow: none !important;
+    border: 0 !important;
+  }
+
+  #right-panel #right-panel-group-section .chat-details-tabs button.is-active,
+  [data-theme="dark"] #right-panel #right-panel-group-section .chat-details-tabs button.is-active {
+    color: var(--ios-tg-accent) !important;
+    border-bottom-color: var(--ios-tg-accent) !important;
+  }
+
+  #right-panel #right-panel-group-section .chat-details-tabs button.is-active::after,
+  [data-theme="dark"] #right-panel #right-panel-group-section .chat-details-tabs button.is-active::after {
+    background: var(--ios-tg-accent) !important;
+  }
+
+  #right-panel #right-panel-invite-group-btn,
+  #right-panel #right-panel-manage-group-btn,
+  [data-theme="dark"] #right-panel #right-panel-invite-group-btn,
+  [data-theme="dark"] #right-panel #right-panel-manage-group-btn,
+  #right-panel .chat-details-verify-btn,
+  [data-theme="dark"] #right-panel .chat-details-verify-btn {
+    color: var(--ios-tg-accent) !important;
+  }
+
+  #right-panel .chat-details-verify-btn,
+  [data-theme="dark"] #right-panel .chat-details-verify-btn {
+    background: var(--ios-tg-accent-soft) !important;
+  }
+
+  /* Fix Group Info owner badge, AI Model Info section header & single-pill member search */
+  [data-theme="dark"] #right-panel .chat-details-member-role,
+  [data-theme="dark"] #right-panel .member-role-badge,
+  [data-theme="dark"] #right-panel .group-member-role.is-owner {
+    background: var(--ios-tg-accent-soft) !important;
+    color: var(--ios-tg-accent) !important;
+  }
+
+  #right-panel #right-panel-ai-settings-card > h5.chat-details-section-title,
+  [data-theme="dark"] #right-panel #right-panel-ai-settings-card > h5.chat-details-section-title {
+    color: var(--ios-tg-section-label) !important;
+    font-size: 13px !important;
+    font-weight: 500 !important;
+  }
+
+  #right-panel .group-manage-search,
+  [data-theme="dark"] #right-panel .group-manage-search {
+    height: 38px !important;
+    padding: 0 12px !important;
+    border-radius: 999px !important;
+    background: var(--ios-tg-search-grouped) !important;
+    border: 0 !important;
+  }
+
+  #right-panel .group-manage-search #group-manage-member-search,
+  #right-panel .group-manage-search #group-manage-invite-search,
+  [data-theme="dark"] #right-panel .group-manage-search #group-manage-member-search,
+  [data-theme="dark"] #right-panel .group-manage-search #group-manage-invite-search {
+    height: 38px !important;
+    min-height: 38px !important;
+    background: transparent !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+  }
+
+  /* Fix tall AI Model Name <select> with crisp centered single chevron */
+  #right-panel #ai-model-name,
+  [data-theme="dark"] #right-panel #ai-model-name {
+    appearance: none !important;
+    -webkit-appearance: none !important;
+    height: 42px !important;
+    line-height: 42px !important;
+    padding: 0 36px 0 12px !important;
+    border-radius: 10px !important;
+    background-color: var(--ios-tg-search) !important;
+    color: var(--ios-tg-ink) !important;
+    border: 0 !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238e8e93' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") !important;
+    background-repeat: no-repeat !important;
+    background-position: right 12px center !important;
+    background-size: 16px 16px !important;
+  }
+
+  #right-panel #ai-model-name::picker-icon {
+    display: none !important;
+  }
+
+  /* ── 19.12 Crisp iOS Context Menus & Modals ──────────────────────────── */
+  #main-menu-dropdown.main-menu-dropdown,
+  #main-menu-more-submenu.main-menu-more-submenu,
+  #chat-header-more-dropdown,
+  #ai-header-more-dropdown,
+  #settings-home-more-dropdown,
+  #contacts-fab-menu,
+  #search-results-dropdown,
+  .context-menu {
+    background: var(--ios-tg-menu) !important;
+    border-radius: 14px !important;
+    border: 0.5px solid var(--ios-tg-hairline) !important;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  [data-theme="dark"] #main-menu-dropdown.main-menu-dropdown,
+  [data-theme="dark"] #main-menu-more-submenu.main-menu-more-submenu,
+  [data-theme="dark"] #chat-header-more-dropdown,
+  [data-theme="dark"] #ai-header-more-dropdown,
+  [data-theme="dark"] #settings-home-more-dropdown,
+  [data-theme="dark"] #contacts-fab-menu,
+  [data-theme="dark"] #search-results-dropdown,
+  [data-theme="dark"] .context-menu {
+    background: var(--ios-tg-menu) !important;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.60) !important;
+  }
+
+  #key-vault-dialog,
+  #fingerprint-modal .workspace-modal-card,
+  #privacy-blocked-modal .workspace-modal-card {
+    border-radius: 16px !important;
+    background: var(--ios-tg-card) !important;
+    color: var(--ios-tg-ink) !important;
+  }
+
+  /* ── 19.13 Authentic iOS 26 Floating Liquid Glass Tab Bar (TabBarComponent) */
+  .mobile-liquid-dock-nav {
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+    width: calc(100% - 32px) !important;
+    max-width: 460px !important;
+  }
+
+  .mobile-dock-bar {
+    height: 60px !important;
+    padding: 4px !important;
+  }
+
+  /* Hide canvas rim PNG so rounded capsule ends stay crystal clean on #ffffff */
+  .mobile-dock-rim {
+    display: none !important;
+  }
+
+  .mobile-dock-surface {
+    background: var(--ios-tg-pill-bg) !important;
+    -webkit-backdrop-filter: blur(24px) saturate(190%) !important;
+    backdrop-filter: blur(24px) saturate(190%) !important;
+    border: 0.5px solid var(--ios-tg-pill-border) !important;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.10), inset 0 0.5px 0 rgba(255, 255, 255, 0.90) !important;
+  }
+
+  [data-theme="dark"] .mobile-dock-surface {
+    box-shadow: 0 10px 32px rgba(0, 0, 0, 0.56), inset 0 0.5px 0 rgba(255, 255, 255, 0.14) !important;
+  }
+
+  .mobile-dock-cell {
+    color: #1c1c1e !important;
+  }
+
+  [data-theme="dark"] .mobile-dock-cell {
+    color: rgba(235, 235, 245, 0.72) !important;
+  }
+
+  .mobile-dock-cell.is-resting-active,
+  .mobile-dock-cell.is-inside-active {
+    color: var(--ios-tg-accent) !important;
+  }
+
+  /* Neutral smoky glass resting platter (exact LiquidLensView _UITabSelectionView) */
+  .mobile-dock-platter {
+    background: rgba(0, 0, 0, 0.058) !important;
+    box-shadow: none !important;
+  }
+
+  [data-theme="dark"] .mobile-dock-platter {
+    background: rgba(255, 255, 255, 0.12) !important;
+    box-shadow: none !important;
+  }
+
+  .mobile-dock-label {
+    font-size: 10.5px !important;
+    line-height: 13px !important;
+    font-weight: 500 !important;
+    letter-spacing: -0.01em !important;
+  }
+
+  .mobile-dock-cell.is-resting-active .mobile-dock-label,
+  .mobile-dock-label.is-active {
+    font-weight: 600 !important;
+    color: var(--ios-tg-accent) !important;
+  }
+
+  /* ── 19.14 Final Dark-Mode iOS Blue/Green Parity ───────────────────────── */
+  [data-theme="dark"] .main-menu-toggle-track.is-on {
+    background: var(--ios-tg-switch-on) !important;
+    border-color: var(--ios-tg-switch-on) !important;
+  }
+
+  [data-theme="dark"] #emoji-picker .emoji-tab-btn.is-active::after {
+    background: var(--ios-tg-accent) !important;
+  }
+
+  [data-theme="dark"] #sidebar-container input[type="range"]::-webkit-slider-thumb {
+    background: var(--ios-tg-accent) !important;
+  }
+
+  [data-theme="dark"] #sidebar-container .wallpaper-item.is-active,
+  [data-theme="dark"] #sidebar-container .wallpaper-item.selected {
+    border-color: var(--ios-tg-accent) !important;
+  }
+
+  [data-theme="dark"] #sidebar-container .general-radio-item.is-selected .general-radio,
+  [data-theme="dark"] #sidebar-container .general-theme-row.is-selected .telegram-radio,
+  [data-theme="dark"] #sidebar-container .general-card input[type="radio"]:checked {
+    accent-color: var(--ios-tg-accent) !important;
+    border-color: var(--ios-tg-accent) !important;
+  }
+
+  [data-theme="dark"] #sidebar-container .general-radio-item.is-selected .general-radio::after,
+  [data-theme="dark"] #sidebar-container .general-theme-row.is-selected .telegram-radio::after {
+    background: var(--ios-tg-accent) !important;
+  }
+
+  [data-theme="dark"] #key-vault-dialog .kv-primary-btn,
+  [data-theme="dark"] #key-vault-dialog button[data-action="connect"],
+  [data-theme="dark"] #key-vault-dialog .kv-btn-primary,
+  [data-theme="dark"] #key-vault-dialog .kv-device-icon {
+    background: var(--ios-tg-accent) !important;
+    color: #ffffff !important;
+  }
+
+  [data-theme="dark"] #key-vault-dialog .kv-badge-current {
+    background: var(--ios-tg-accent-soft) !important;
+    color: var(--ios-tg-accent) !important;
+  }
+}

@@ -1,0 +1,105 @@
+# Issue #174: blocking secret scan and runtime dependency audit.
+# Runs on pull requests, pushes to main, and manual dispatch.
+# Note: secret-scan uses --no-git for fast PR scans; schedule full-history
+# audits separately when rotating credentials.
+name: Security scan
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install and verify gitleaks CLI
+        run: |
+          set -euo pipefail
+          GITLEAKS_VERSION="8.24.2"
+          EXPECTED_SHA256="fa0500f6b7e41d28791ebc680f5dd9899cd42b58629218a5f041efa899151a8e"
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" -o /tmp/gitleaks.tar.gz
+          echo "${EXPECTED_SHA256}  /tmp/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          sudo install -m 0755 /tmp/gitleaks /usr/local/bin/gitleaks
+          gitleaks version
+
+      - name: Run gitleaks secret scan
+        run: gitleaks detect --source . --no-git --config .gitleaks.toml --redact --exit-code 1
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Audit Python runtime dependencies (pip-audit)
+        run: |
+          python -m pip install --no-cache-dir 'pip-audit==2.9.0'
+          pip-audit -r requirements.txt --strict --progress-spinner off
+
+      - name: Audit mobile runtime dependencies (npm audit)
+        run: npm --prefix mobile audit --omit=dev --audit-level=high
+
+      - name: Audit desktop dependencies (fail-closed; ignores build-only node-tar)
+        run: |
+          python - <<'PY'
+          import json, subprocess, sys
+          proc = subprocess.run(
+              ['npm', '--prefix', 'desktop', 'audit', '--audit-level=high', '--json'],
+              capture_output=True, text=True, encoding='utf-8'
+          )
+          if proc.returncode not in (0, 1):
+              print(f'npm audit failed with exit {proc.returncode}: {proc.stderr}', file=sys.stderr)
+              sys.exit(proc.returncode or 1)
+          try:
+              data = json.loads(proc.stdout)
+          except json.JSONDecodeError as exc:
+              print(f'npm audit returned invalid JSON: {exc}\n{proc.stderr}', file=sys.stderr)
+              sys.exit(1)
+          if 'error' in data or not isinstance(data.get('vulnerabilities'), dict):
+              print(f'npm audit reported error: {data.get("error") or proc.stderr}', file=sys.stderr)
+              sys.exit(1)
+          vulns = data['vulnerabilities']
+          # electron-builder bundles build-time node-tar (<8.0.0); it is not shipped
+          # in the app runtime. Resolve each package's advisory root(s) so any other
+          # high/critical advisory (including Electron itself) strictly fails CI.
+          ignored_roots = {'tar'}
+          def only_ignored_roots(pkg, seen):
+              if pkg in ignored_roots:
+                  return True
+              if pkg in seen or pkg not in vulns:
+                  return False
+              seen.add(pkg)
+              via = vulns[pkg].get('via') or []
+              if not via:
+                  return False
+              return all(isinstance(v, str) and only_ignored_roots(v, seen) for v in via)
+          blocking = {
+              name: info for name, info in vulns.items()
+              if info.get('severity') in ('high', 'critical') and not only_ignored_roots(name, set())
+          }
+          if blocking:
+              print('Blocking desktop high/critical vulnerabilities:', sorted(blocking.keys()), file=sys.stderr)
+              sys.exit(1)
+          ignored = sorted(n for n, i in vulns.items() if i.get('severity') in ('high', 'critical'))
+          print(f'Desktop audit passed (build-only roots ignored: {sorted(ignored_roots)}; affected: {ignored})')
+          PY

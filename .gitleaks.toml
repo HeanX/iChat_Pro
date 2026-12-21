@@ -1,0 +1,24 @@
+# Minimal gitleaks allowlist for iChat Pro (#174).
+# Blocks real private keys, API tokens, and credentials in product code & docs,
+# while allowing documented synthetic fixtures, cryptographic test vectors,
+# and example configuration templates.
+title = "iChat Pro secret-scan policy"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Synthetic test vectors, example configs, and unit-test fixtures"
+paths = [
+  '''^\.env\.example$''',
+  '''^deploy/env\.production\.example$''',
+  '''^deploy/staging/env\.staging\.example$''',
+  '''^docs/phase4/e2ee-key-vault-vectors\.json$''',
+  '''^accounts/tests\.py$''',
+  '''^accounts/tests/''',
+  '''^chat/tests/''',
+  '''^deploy/tests/''',
+  '''^scripts/test_.*\.py$''',
+  '''^mobile/tests/''',
+  '''^mobile/android/app/src/(test|androidTest)/''',
+]

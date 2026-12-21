@@ -640,6 +640,7 @@ async function handlePrivateMessageReceived(data, meta) {
   };
 
   if (conv) {
+    if (!isSystem && typeof markConversationSecure === 'function') markConversationSecure(conv);
     updateSidebarPreview(
       conv,
       decryptError ? 'Encrypted message' : newMsg.senderAuthWarning
@@ -755,6 +756,7 @@ async function handleGroupMessageReceived(data, meta) {
   if (consumeTerminalMessage(payload, convId)) return true;
   if (v3 && !decryptError && mergeOutgoingEcho(payload, convId)) return true;
   const conv = conversationsById[convId];
+  if (conv && !isSystem && typeof markConversationSecure === 'function') markConversationSecure(conv);
 
   const isActive = convId === Number(activeChatId);
   if (isActive) {
@@ -1229,6 +1231,19 @@ function sendReadReceipts(conv, batch = messages) {
 // ============================================================================
 // T14 Helper: update chat header with online/last-seen presence
 // ============================================================================
+function markConversationSecure(conv) {
+  if (!conv || (conv.type !== 'single' && conv.type !== 'group') || conv.is_secure) return;
+  conv.is_secure = true;
+  if (Number(activeChatId) === Number(conv.id)) {
+    const securityBanner = document.getElementById('chat-input-security-banner');
+    if (securityBanner) securityBanner.classList.remove('hidden');
+    updateHeaderPresence(conv);
+  }
+}
+if (typeof window !== 'undefined') {
+  window.markConversationSecure = markConversationSecure;
+}
+
 function renderHeaderE2eeSuffix(conv) {
   if (!conv || !conv.is_secure) return '';
   const e2eeShort = _t4('E2EE', '端到端加密', '端對端加密', 'E2EE');
@@ -1249,7 +1264,7 @@ function updateHeaderPresence(conv) {
         _t4('Typing', '正在输入', '正在輸入', '入力中') +
         '</span><span class="typing-indicator-dots">' +
         '<span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span></span>';
-      statusEl.innerHTML = typingHtml;
+      statusEl.innerHTML = typingHtml + renderHeaderE2eeSuffix(conv);
       return;
     }
   }

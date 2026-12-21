@@ -5,4 +5,4 @@
 -r requirements.txt
 
 # P4 Test T12 (#193): statement/branch coverage collection.
-coverage==7.16.2
+coverage==7.18.0

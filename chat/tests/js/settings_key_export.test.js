@@ -88,6 +88,7 @@ function createPanel(options = {}) {
       getElementById: id => elements.get(id) || null,
     },
     window: {
+      addEventListener() {},
       iChatKeyManager: options.kmgr
         ? {
             loadCurrentRecord: () => {

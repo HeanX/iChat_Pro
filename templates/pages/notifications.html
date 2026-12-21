@@ -23,9 +23,9 @@
     </button>
   </section>
 
-  <p class="notification-hint">
-    Give Telegram permission to send notifications.<br>
-    You may need to refresh the page to see the changes.
+  <p class="notification-hint" data-i18n="notification_permission_hint">
+    请授予 iChat Pro 发送通知的权限。<br>
+    修改后可能需要刷新页面以使更改生效。
   </p>
 
   <section class="notification-card">
@@ -37,17 +37,17 @@
     </label>
     <div class="notification-volume-row">
       <div class="notification-volume-label">
-        <span>Volume</span>
+        <span data-i18n="volume_label">音量</span>
         <button type="button" id="notif-volume-val" data-ichat-onclick="testNotificationVolume()">80%</button>
       </div>
       <input type="range" min="0" max="100" value="80" id="notif-volume" data-field="volume">
     </div>
   </section>
 
-  <p class="notification-hint">Drag and release or click to test the volume.</p>
+  <p class="notification-hint" data-i18n="volume_test_hint">拖动松开或点击滑块以测试音量。</p>
 
   <section class="notification-card compact">
-    <h3 data-i18n="sound_effects">Sound Effects</h3>
+    <h3 data-i18n="message_sounds">消息音效</h3>
     <label class="notification-row is-highlighted">
       <span data-i18n="message_sent_sound_effect">Message Sent</span>
       <input type="checkbox" id="notif-sent-sound" data-sound-field="message_sent_sound">

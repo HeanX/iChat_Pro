@@ -11,7 +11,7 @@
         </button>
 
         <!-- Profile Info (Clicking opens model details panel) -->
-        <div data-ichat-onclick="toggleAiRightPanel()" class="chat-header-profile cursor-pointer" title="Model Info">
+        <div data-ichat-onclick="toggleAiRightPanel()" class="chat-header-profile cursor-pointer" title="模型信息" data-i18n-title="ai_model_info">
           <!-- Sparkles Icon Avatar with Blue-Purple Gradient -->
           <div id="ai-header-avatar" class="chat-header-avatar overflow-hidden">
             <i data-lucide="sparkles" class="w-5.5 h-5.5"></i>
@@ -30,18 +30,18 @@
       <!-- Right Side Actions -->
       <div class="chat-header-actions">
         <!-- AI Search Button -->
-        <button data-ichat-onclick="openAiSearch()" class="chat-header-icon-btn" title="Search AI Messages">
+        <button data-ichat-onclick="openAiSearch()" class="chat-header-icon-btn" title="搜索 AI 消息" data-i18n-title="ai_search_btn">
           <i data-lucide="search" class="w-5 h-5"></i>
         </button>
 
         <!-- AI Info Button -->
-        <button data-ichat-onclick="toggleAiRightPanel()" class="chat-header-icon-btn" title="Model Info">
+        <button data-ichat-onclick="toggleAiRightPanel()" class="chat-header-icon-btn" title="模型信息" data-i18n-title="ai_model_info">
           <i data-lucide="info" class="w-5 h-5"></i>
         </button>
 
         <!-- Three dots menu -->
         <div class="relative">
-          <button id="ai-header-more-btn" data-ichat-onclick="toggleAiMoreMenu(event)" class="chat-header-icon-btn" title="More Operations">
+          <button id="ai-header-more-btn" data-ichat-onclick="toggleAiMoreMenu(event)" class="chat-header-icon-btn" title="更多操作" data-i18n-title="more_operations">
             <i data-lucide="more-vertical" class="w-5 h-5"></i>
           </button>
 
@@ -49,16 +49,16 @@
           <div id="ai-header-more-dropdown" class="hidden absolute right-0 mt-1.5 w-[230px] bg-bgSidebar/90 dark:bg-bgSidebar/95 backdrop-blur-lg border border-borderColor/60 rounded-[20px] shadow-xl z-50 py-1.5 animate-fadeIn select-none">
             <button data-ichat-onclick="createAiAssistantSession(); toggleAiMoreMenu(event);" class="menu-item-custom">
               <i data-lucide="sparkles"></i>
-              <span>新建 Assistant</span>
+              <span data-i18n="ai_new_assistant">新建 AI 助手</span>
             </button>
             <button data-ichat-onclick="renameAiAssistantSession(activeAiAssistantId); toggleAiMoreMenu(event);" class="menu-item-custom">
               <i data-lucide="edit-3"></i>
-              <span>重命名</span>
+              <span data-i18n="ai_rename">重命名</span>
             </button>
             <!-- Clear History -->
             <button data-ichat-onclick="clearAiChat(); toggleAiMoreMenu(event);" class="menu-item-custom danger">
               <i data-lucide="trash-2"></i>
-              <span>清空聊天历史</span>
+              <span data-i18n="ai_clear_history">清空聊天历史</span>
             </button>
           </div>
         </div>
@@ -70,7 +70,7 @@
   <div id="ai-search-overlay" class="chat-search-overlay hidden">
     <div class="chat-search-bar">
       <i data-lucide="search"></i>
-      <input id="ai-search-input" type="text" placeholder="搜索AI消息" autocomplete="off">
+      <input id="ai-search-input" type="text" placeholder="搜索 AI 消息" data-i18n-placeholder="ai_search_placeholder" autocomplete="off">
       <button id="ai-search-prev" type="button" class="chat-search-nav hidden" title="上一个">
         <i data-lucide="chevron-up"></i>
       </button>
@@ -123,13 +123,13 @@
         <div class="telegram-composer-field flex-1 bg-bgSearch border border-borderColor/50 rounded-custom-lg px-4 py-2 flex items-end space-x-2">
           <textarea id="ai-input-textarea" rows="1" aria-describedby="ai-data-note" data-ichat-oninput="adjustTextareaHeight(this)"
             class="flex-1 bg-transparent text-textMain placeholder-textSecondary/70 focus:outline-none resize-none max-h-[160px] text-sm py-1 font-sans custom-scrollbar"
-            placeholder="Ask AI Assistant..."></textarea>
+            placeholder="Ask AI Assistant..." data-i18n-placeholder="ai_input_placeholder"></textarea>
         </div>
 
         <!-- AI Message Dispatcher Button -->
         <button data-ichat-onclick="sendAiMessage()" id="ai-send-btn"
           class="telegram-composer-send p-3 bg-brand-light dark:bg-brand-dark hover:opacity-95 text-white rounded-full shadow-md hover:scale-105 transition-all focus:outline-none flex items-center justify-center flex-shrink-0"
-          title="Send to AI">
+          title="发送消息" data-i18n-title="send_message">
           <i data-lucide="send" class="w-5.5 h-5.5"></i>
         </button>
       </div>

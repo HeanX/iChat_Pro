@@ -516,6 +516,61 @@ def exercise(url, password, secondary_url, restart=None):
         def received(page, text):
             page.wait_for_function("text => document.body.innerText.includes(text)", arg=text)
 
+        if "--single-device" in sys.argv:
+            page = browser.new_page(viewport={"width": 360, "height": 736})
+            page.set_default_timeout(15000)
+
+            def password_login():
+                page.goto(url + "/login/?mode=password", wait_until="domcontentloaded")
+                page.fill("[name=username]", "syncAlice")
+                page.fill("[name=password]", password)
+                page.click("#submit-btn")
+                page.wait_for_url(url + "/", wait_until="domcontentloaded")
+
+            password_login()
+            secret = page.locator("[data-vault-view=backup] output:visible")
+            key = secret.inner_text()
+            assert key and not page.evaluate("k => JSON.stringify(localStorage).includes(k)", key)
+            page.reload(wait_until="domcontentloaded")
+            page.wait_for_selector("[data-vault-view=reminder]:visible")
+            assert not secret.count()
+            page.click("[data-vault-action=backup-confirmed]")
+            page.reload(wait_until="domcontentloaded")
+            page.wait_for_function("!!iChatKeyVault.current()")
+            assert not page.locator("[data-vault-view=reminder]").is_visible()
+            print("Unconfirmed backup reminder survives reload and clears on confirmation OK")
+
+            page.evaluate("addNewAccount()")
+            page.wait_for_url("**/login/**")
+            password_login()
+            page.wait_for_function("!!iChatKeyVault.current()")
+            logout = "document.querySelector('#key-vault-dialog [data-key-vault-logout=normal]').click()"
+            with page.expect_event("dialog") as warning:
+                page.once("dialog", lambda dialog: dialog.dismiss())
+                page.evaluate(logout)
+            assert warning.value.message == page.evaluate("t('vault_logout_single')")
+            page.wait_for_selector("#key-vault-dialog[aria-busy]", state="detached")
+            assert page.evaluate("!!iChatKeyVault.current()")
+            page.once("dialog", lambda dialog: dialog.accept())
+            page.evaluate(logout)
+            page.wait_for_url("**/login/**")
+            password_login()
+            page.wait_for_selector("#sidebar-chat-view [data-key-preview]")
+            page.evaluate("refreshKeyUI()")
+            assert page.locator("#key-status-text").text_content() == page.evaluate("t('vault_locked_device')")
+            assert page.locator("#key-info-card").evaluate("el => el.hidden")
+            print("Switch, cancelled logout, normal logout and locked status OK")
+            page.click("#sidebar-chat-view [data-key-backup]")
+            page.wait_for_selector("[data-vault-view=unlock]:visible")
+            page.fill("#vault-unlock-credential", key)
+            page.click("[data-vault-view=unlock] [type=submit]")
+            page.wait_for_function("!!iChatKeyVault.current()")
+            page.wait_for_selector("#sidebar-chat-view [data-key-preview]", state="hidden")
+            assert not errors, errors
+            print("Direct backup recovery on the only device OK")
+            browser.close()
+            return
+
         a = login("syncAlice", True, page=browser.new_context().new_page())
         peer = login("syncBob", True)
         send(peer, "before-join")
@@ -749,6 +804,7 @@ def exercise(url, password, secondary_url, restart=None):
         second.wait_for_function("!!window.iChatKeyVault?.current() && !!conversationsById[1]")
         second.evaluate("selectChat(1)")
         received(second, "before-join")
+        second.once("dialog", lambda dialog: dialog.accept())
         second.evaluate("document.querySelector('#key-vault-dialog [data-key-vault-logout=normal]').click()")
         second.wait_for_url("**/login/**")
         second.close()
@@ -778,6 +834,7 @@ def exercise(url, password, secondary_url, restart=None):
         received(a, "group-outgoing")
         print("Group messages OK")
         original_id = b.evaluate("iChatKeyVault.current().messageDevice().device_id")
+        b.once("dialog", lambda dialog: dialog.accept())
         b.evaluate("document.querySelector('#key-vault-dialog [data-key-vault-logout=normal]').click()")
         b.wait_for_url("**/login/**", wait_until="domcontentloaded")
         a.goto("about:blank")

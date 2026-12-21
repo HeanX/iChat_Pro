@@ -245,7 +245,7 @@
         if (existingConv && (allowSameConversation || String(existingConv.id) !== String(window.activeChatId))) {
           if (!allItems.some(function (c) { return String(c.id) === String(existingConv.id); })) {
             allItems.push(normalizeForwardTargetAvatar(Object.assign({}, existingConv, {
-              avatar_url: existingConv.avatar_url || user.avatar_url || '',
+              avatar_url: '',
               avatar_color: existingConv.avatar_color || user.avatar_color || '#5c6bc0',
             })));
           }
@@ -259,7 +259,7 @@
           username: user.username,
           peer_user_type: user.user_type || 'user',
           initials: (user.nickname || user.username || '?').slice(0, 2).toUpperCase(),
-          avatar_url: firstNonEmpty(user.avatar_url, user.peer_avatar_url, user.profile_avatar_url),
+          avatar_url: '',
           avatar_color: user.avatar_color || '#5c6bc0',
         }));
       });
@@ -278,7 +278,7 @@
         var avatarClass = 'w-9 h-9 rounded-full overflow-hidden text-white flex items-center justify-center font-bold text-xs flex-shrink-0';
         var avatarStyle = 'background-color:' + color;
         var avatarInner = '';
-        if (target.avatar_url) {
+        if (target.avatar_url && (isAiTarget || target.type === 'group')) {
           if (isAiTarget) {
             avatarClass += ' ai-model-avatar';
             avatarStyle = 'background-color:#ffffff';
@@ -298,7 +298,8 @@
             ? (t('botLabel', 'Bot') || 'Bot')
             : (target.peer_user_type === 'agent' ? (t('agentLabel', 'Agent') || 'Agent') : t('privateChat', 'Private')));
         item.innerHTML =
-          '<div class="' + avatarClass + '" style="' + avatarStyle + '">' +
+          '<div' + (!isAiTarget && target.type === 'single' && Number(target.peer_id) > 0
+            ? ' data-peer-avatar="' + Number(target.peer_id) + '"' : '') + ' class="' + avatarClass + '" style="' + avatarStyle + '">' +
           avatarInner +
           '</div>' +
           '<div class="min-w-0 flex-1">' +
@@ -449,7 +450,7 @@
   function normalizeForwardTargetAvatar(target) {
     if (!target) return target;
     var conv = findConversationForForwardTarget(target);
-    var avatarUrl = firstNonEmpty(
+    var avatarUrl = target.type === 'single' && !target.is_ai_assistant ? '' : firstNonEmpty(
       target.avatar_url,
       target.peer_avatar_url,
       target.profile_avatar_url,

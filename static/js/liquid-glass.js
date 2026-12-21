@@ -16,6 +16,7 @@
 
   var SVG_NS = 'http://www.w3.org/2000/svg';
   var mapCache = new Map();
+  var interactiveGlowBound = false;
 
   function clamp(v, lo, hi) {
     return v < lo ? lo : v > hi ? hi : v;
@@ -462,13 +463,13 @@
       maskContentUnits: 'userSpaceOnUse',
       x: '-80',
       y: '-80',
-      width: '520',
+      width: '720',
       height: '220'
     });
     var maskBgRect = svgEl('rect', {
       x: '-80',
       y: '-80',
-      width: '520',
+      width: '720',
       height: '220',
       fill: '#ffffff'
     });
@@ -1154,6 +1155,8 @@
   }
 
   function bindInteractiveGlow() {
+    if (interactiveGlowBound) return;
+    interactiveGlowBound = true;
     document.addEventListener('pointermove', function (e) {
       var target = e.target && e.target.closest ? e.target.closest('.lg-interactive') : null;
       if (!target) return;

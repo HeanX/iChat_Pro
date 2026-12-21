@@ -672,6 +672,7 @@ class EncryptedFile(models.Model):
     status = models.CharField(
         max_length=20, choices=Status.choices, default=Status.UPLOADING,
     )
+    completion_notification_pending = models.BooleanField(default=False)
     storage_path = models.CharField(
         max_length=512, blank=True,
         help_text="Relative path to merged ciphertext file under MEDIA_ROOT.",
@@ -707,6 +708,10 @@ class EncryptedFile(models.Model):
 
     def __str__(self):
         return f"EncryptedFile #{self.id} ({self.message_kind}) by #{self.owner_id}"
+
+    @property
+    def merged_storage_path(self):
+        return f'uploads/files/{self.pk}.enc'
 
 
 class EncryptedFileChunk(models.Model):

@@ -13,7 +13,7 @@ const plain = '你好 · M4';
 const e2eeCap = 'X-iChat-E2EE-Cap';
 const serializable = value => JSON.parse(JSON.stringify(value));
 const errorCode = code => error => error.code === code;
-const chatSource = source('chat');
+const chatSource = source('chat') + '\n' + source('services/chat-sync') + '\n' + source('services/chat-send');
 
 function loadChatFunctions(root, names) {
     for (const name of names) {
@@ -505,8 +505,8 @@ test('realtime, history and the sync walker apply the same authenticated v3 mess
 test('the chat send entry retries a definitive WebSocket 409 over HTTP with the same signed reference and client ID', async () => {
     const f = await fixture();
     const web = f.root;
-    const input = { value: plain };
     const conv = { id: 61, type: 'single', peer_id: f.bob.uid };
+    const input = { value: plain, draftOwner: conv.id };
     const sent = [];
     const http = [];
     vm.runInContext(source('chat-connection'), web);

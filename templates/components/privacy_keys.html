@@ -6,57 +6,66 @@
   <div class="flex-1 overflow-y-auto custom-scrollbar">
     <div class="telegram-privacy crypto-page crypto-keys" id="key-mgmt-panel">
       <div class="crypto-hero">
-        <div class="crypto-symbol" aria-hidden="true"><i data-lucide="key-round"></i></div>
+        <div class="crypto-symbol" aria-hidden="true"><i data-lucide="shield-check"></i></div>
         <h3 id="key-status-text" aria-live="polite">…</h3>
         <p {% if e2ee_online_sync %}data-i18n="vault_trust_login"{% else %}data-i18n="manage_keys_desc"{% endif %}></p>
       </div>
 
+      <div id="key-history-note" class="crypto-history-note" role="status" hidden></div>
+
+      <button type="button" data-open-key-vault class="crypto-primary">
+        <i data-lucide="smartphone" aria-hidden="true"></i>
+        <span data-i18n="vault_manage_vault">Devices &amp; Key Sync</span>
+      </button>
+
       <section class="privacy-card crypto-card" id="key-info-card" hidden>
         <div class="crypto-print">
-          <div class="crypto-print-label" data-i18n="privacy_fingerprint">Key fingerprint</div>
+          <div class="crypto-print-head">
+            <div class="crypto-print-label" data-i18n="privacy_fingerprint">Key fingerprint</div>
+            <button type="button" id="btn-copy-key-fingerprint" class="crypto-copy-btn" data-ichat-onclick="copyKeyFingerprint()">
+              <i data-lucide="copy" aria-hidden="true"></i>
+              <span data-i18n="privacy_copy_fp">Copy</span>
+            </button>
+          </div>
           <code id="key-fingerprint-display">—</code>
         </div>
         <div class="crypto-row">
-          <span class="crypto-row-label" data-i18n="privacy_version">Active key version</span>
-          <span class="crypto-pill" id="key-version-display">—</span>
+          <span class="crypto-row-label" data-i18n="privacy_sync_state">Device sync</span>
+          <span class="crypto-pill" id="key-sync-state-display">—</span>
         </div>
         <div class="crypto-row">
           <span class="crypto-row-label" data-i18n="privacy_trusted">Trusted by</span>
           <span class="crypto-pill" id="key-trusted-by-display">—</span>
         </div>
+        <span id="key-version-display" hidden>—</span>
       </section>
-
-      <button type="button" data-open-key-vault class="crypto-primary">
-        <i data-lucide="smartphone" aria-hidden="true"></i>
-        <span data-i18n="vault_manage_vault">Vault and encryption devices</span>
-      </button>
 
       <details class="crypto-tools" {% if not e2ee_online_sync %}open{% endif %}>
         <summary>
-          <span class="crypto-summary-icon" aria-hidden="true"><i data-lucide="sliders-horizontal"></i></span>
-          <span data-i18n="vault_advanced">Advanced and legacy keys</span>
+          <span class="crypto-summary-icon" aria-hidden="true"><i data-lucide="archive"></i></span>
+          <span data-i18n="privacy_backup_tools">Backup &amp; recovery</span>
           <i class="crypto-chevron" data-lucide="chevron-down" aria-hidden="true"></i>
         </summary>
         <div class="crypto-tools-body">
           <div class="crypto-tools-list">
             <button type="button" class="crypto-action" id="btn-key-export" data-ichat-onclick="keyMgrExport()">
-              <span class="crypto-action-icon" aria-hidden="true"><i data-lucide="download"></i></span>
+              <span class="crypto-action-icon crypto-icon-blue" aria-hidden="true"><i data-lucide="download"></i></span>
               <span data-i18n="privacy_export">Export Backup</span>
               <i class="crypto-action-chevron" data-lucide="chevron-right" aria-hidden="true"></i>
             </button>
             <button type="button" class="crypto-action" data-ichat-onclick="chooseKeyBackup()">
-              <span class="crypto-action-icon" aria-hidden="true"><i data-lucide="upload"></i></span>
+              <span class="crypto-action-icon crypto-icon-green" aria-hidden="true"><i data-lucide="upload"></i></span>
               <span data-i18n="privacy_import">Import Backup</span>
               <i class="crypto-action-chevron" data-lucide="chevron-right" aria-hidden="true"></i>
             </button>
             <input type="file" id="key-import-input" accept=".json" hidden data-ichat-onchange="keyMgrImport(event)">
             <button type="button" class="crypto-action" id="btn-key-upload" data-ichat-onclick="keyMgrUpload()">
-              <span class="crypto-action-icon" aria-hidden="true"><i data-lucide="cloud-upload"></i></span>
+              <span class="crypto-action-icon crypto-icon-indigo" aria-hidden="true"><i data-lucide="cloud-upload"></i></span>
               <span data-i18n="privacy_upload">Upload to Server</span>
               <i class="crypto-action-chevron" data-lucide="chevron-right" aria-hidden="true"></i>
             </button>
             <button type="button" class="crypto-action" id="btn-key-generate" data-ichat-onclick="keyMgrGenerate()">
-              <span class="crypto-action-icon" aria-hidden="true"><i data-lucide="refresh-cw"></i></span>
+              <span class="crypto-action-icon crypto-icon-amber" aria-hidden="true"><i data-lucide="refresh-cw"></i></span>
               <span data-i18n="privacy_generate">Generate Keys</span>
               <i class="crypto-action-chevron" data-lucide="chevron-right" aria-hidden="true"></i>
             </button>

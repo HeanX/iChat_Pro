@@ -1,6 +1,6 @@
 # iChat Pro 系统性介绍文档
 
-> 更新日期：2026-10-07；核对代码基线：`f2f60ec`。现行说明已按代码和验收证据更新。
+> 以下为 2026-10-07 阶段材料，代码基线 `f2f60ec`。12 月汇报请使用[项目介绍与加密解析](testing/ichat-progress-20261215.md)及[三分钟演示步骤](testing/stage-20261215.md)。
 > 当前状态见 [项目现状](current-status.md)；文档用途与归档规则见 [文档维护索引](documentation-status.md)。
 
 ## 本次更新

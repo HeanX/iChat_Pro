@@ -1,0 +1,9 @@
+﻿实验组,前一步,后一步,类型,错误文本,归因
+desk,S06,S07,pageerror,Cannot set properties of null (setting 'textContent'),同一实验两页共享日志，未记录页面与堆栈
+desk,S07,S08,pageerror,Cannot set properties of null (setting 'textContent'),同一实验两页共享日志，未记录页面与堆栈
+desk,S18,S19,pageerror,Cannot set properties of null (setting 'textContent'),同一实验两页共享日志，未记录页面与堆栈
+desk,S19,S20,pageerror,Cannot set properties of null (setting 'textContent'),同一实验两页共享日志，未记录页面与堆栈
+mobile,S06,S07,pageerror,Cannot set properties of null (setting 'textContent'),同一实验两页共享日志，未记录页面与堆栈
+mobile,S07,S08,pageerror,Cannot set properties of null (setting 'textContent'),同一实验两页共享日志，未记录页面与堆栈
+mobile,S18,S19,pageerror,Cannot set properties of null (setting 'textContent'),同一实验两页共享日志，未记录页面与堆栈
+mobile,S19,S20,pageerror,Cannot set properties of null (setting 'textContent'),同一实验两页共享日志，未记录页面与堆栈

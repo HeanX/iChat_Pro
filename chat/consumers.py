@@ -1,3 +1,4 @@
+from collections import deque
 from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs
 
@@ -75,6 +76,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         if not await self._authorize(sensitive=False, outbound=False, handshake=True):
             return
         self.user_group_name = self.user_group(user.pk)
+        self._recent_upload_completions = deque(maxlen=256)
 
         # R-05 fix: track per-user live connections in the shared cache
         # (Redis across Daphne workers in production, LocMem in single-process
@@ -100,11 +102,13 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
 
         await self.channel_layer.group_add(self.user_group_name, self.channel_name)
         await self.accept()
+        from accounts.avatar_events import avatar_checkpoints
         await self.send_event(
             'connection.ready',
             data={
                 **self.revocation_scope,
                 'heartbeat_interval_seconds': self.heartbeat_interval_seconds,
+                **await sync_to_async(avatar_checkpoints)(user.pk),
             },
         )
 
@@ -213,7 +217,10 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             })
             return
         if event == 'connection.ping':
-            await self.send_event('connection.pong', request_id=request_id, data={})
+            from accounts.avatar_events import avatar_checkpoints
+            await self.send_event('connection.pong', request_id=request_id, data={
+                **await sync_to_async(avatar_checkpoints)(self.scope['user'].pk),
+            })
             return
 
         try:
@@ -380,7 +387,15 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         await self._send_channel_event('message.deleted', event)
 
     async def file_upload_completed(self, event):
-        await self._send_channel_event('file.upload.completed', event)
+        name = 'file.upload.completed'
+        if not await self._authorize(event=name):
+            return
+        file_id = event['data']['file_id']
+        # Redis can enqueue the event before its reply is lost. In that case
+        # a later HTTP retry can publish the same file_id again.
+        if file_id not in self._recent_upload_completions:
+            await self._send_event(name, data=event['data'])
+            self._recent_upload_completions.append(file_id)
 
     # ──── Helpers ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -940,7 +955,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             'sender_name': sender_name,
             'sender_initials': ChatConsumer.initials(sender_name),
             'sender_avatar_color': ChatConsumer.avatar_color(sender_name),
-            'sender_avatar_url': ChatConsumer.avatar_url(group_msg.sender),
+            'sender_avatar_url': ChatConsumer.avatar_url(group_msg.sender, viewer_id or recipient.receiver_id),
             'receiver_id': recipient.receiver_id,
             'message_type': group_msg.message_type,
             **messaging.group_recipient_envelope(recipient, viewer_id, device_id),
@@ -989,18 +1004,10 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         return file_obj
 
     @staticmethod
-    def avatar_url(user):
-        try:
-            if user.profile and user.profile.avatar:
-                timestamp = int(user.profile.updated_at.timestamp())
-                return f"{user.profile.avatar.url}?t={timestamp}"
-        except Exception:
-            try:
-                if user.profile and user.profile.avatar:
-                    return user.profile.avatar.url
-            except Exception:
-                pass
-        return ''
+    def avatar_url(user, viewer_id):
+        from accounts.models import authorized_avatar_url
+
+        return authorized_avatar_url(viewer_id, user)
 
     @staticmethod
     def display_name(user):

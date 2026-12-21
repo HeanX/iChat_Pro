@@ -1,0 +1,189 @@
+﻿路径,正文,边界,发起端,步骤,操作,源表,源表行号,当步被监测调用（原轮仅本人）,原轮对端调用,对端主动指令
+本人首屏与菜单,§2,区分展开和首屏写入,desk,01,登录无头像演示用户，首页加载完成,steps.csv,2,renderRightPanelMembers×2,0,—
+本人首屏与菜单,§2,区分展开和首屏写入,desk,02,打开主菜单,steps.csv,3,0,0,—
+本人首屏与菜单,§2,区分展开和首屏写入,desk,03,关闭菜单并导航到资料编辑,steps.csv,4,0,0,—
+资料保存,§2,本人三处及旧抽屉，保护建群两个子节点,desk,04,编辑页向隐藏群输入放入蓝色样图,steps.csv,5,previewGroupAvatar×1,0,—
+资料保存,§2,本人三处及旧抽屉，保护建群两个子节点,desk,05,无个人头像，点击资料保存,steps.csv,6,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,desk,06,重载首页,steps.csv,7,renderRightPanelMembers×2,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,desk,07,直接重置建群流程,steps.csv,8,resetGroupCreationFlow×1,0,—
+裁剪关闭及消费,§5.2,合成重放单列,desk,08,选择个人图进入裁剪,steps.csv,9,openAvatarEditor×1,0,—
+裁剪关闭及消费,§5.2,合成重放单列,desk,09,关闭裁剪返回,steps.csv,10,renderRightPanelMembers×2,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,desk,10,第二浏览器登录联系人，选中私聊,steps.csv,11,0,renderRightPanelMembers×2,—
+裁剪关闭及消费,§5.2,合成重放单列,desk,11,选择个人图进入裁剪,steps.csv,12,openAvatarEditor×1,0,—
+裁剪关闭及消费,§5.2,合成重放单列,desk,12,确认蓝色裁剪，返回后等候,steps.csv,13,syncProfileUi×1 / renderRightPanelMembers×2,handleProfileUpdatedEvent×1,—
+裁剪关闭及消费,§5.2,合成重放单列,desk,13,合成 pageshow，模拟已消费后的重放,steps.csv,14,0,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,desk,14,重载首页,steps.csv,15,renderRightPanelMembers×2,0,—
+资料保存,§2,本人三处及旧抽屉，保护建群两个子节点,desk,15,资料页向隐藏群输入放入样图,steps.csv,16,previewGroupAvatar×1,0,—
+资料保存,§2,本人三处及旧抽屉，保护建群两个子节点,desk,16,已有头像，点击资料保存,steps.csv,17,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,desk,17,直接导航建群末页,steps.csv,18,0,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,desk,18,重载并尝试选择成员，未进入末页,steps.csv,19,renderRightPanelMembers×2,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,desk,19,隐藏群输入选图,steps.csv,20,previewGroupAvatar×1,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,desk,20,导航个人编辑,steps.csv,21,0,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,desk,21,点击资料保存,steps.csv,22,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,desk,22,直接导航建群末页,steps.csv,23,0,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,desk,23,重复设置同一文件，未观测 change 回调,steps.csv,24,0,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,desk,24,直接重置建群流程,steps.csv,25,resetGroupCreationFlow×1,0,—
+生日保存,§2,检查相同同步入口,desk,25,重载，打开生日弹层并保存演示日期,steps.csv,26,renderRightPanelMembers×2 / saveBirthdayFromModal×1 / postProfileForm×1 / syncProfileUi×1,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,desk,26,重载，直接导航建群末页,steps.csv,27,renderRightPanelMembers×2,0,—
+空图回退,§1.4,合成调用，检查相机,desk,27,直接调用空图同步，合成字段,steps.csv,28,syncProfileUi×1,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,desk,28,重载后打开个人编辑,steps.csv,29,renderRightPanelMembers×2,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,desk,29,点击资料保存,steps.csv,30,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,desk,30,启动建群并尝试选择成员，末页未显示,steps.csv,31,resetGroupCreationFlow×1,0,—
+跨页资料与文件,§1.3–1.5,核对文字、文件与内存,desk,31,隐藏群输入选橙色图,steps.csv,32,previewGroupAvatar×1,0,—
+跨页资料与文件,§1.3–1.5,核对文字、文件与内存,desk,32,对端准备详情监听，本端选橙色个人图,steps.csv,33,openAvatarEditor×1,0,—
+跨页资料与文件,§1.3–1.5,核对文字、文件与内存,desk,33,确认裁剪返回，观察对端,steps.csv,34,syncProfileUi×1 / renderRightPanelMembers×2,handleProfileUpdatedEvent×1,—
+准备及旁证,§4,按原表动作读取，未计保持未计,desk,34,启动建群，末页未显示,steps.csv,35,resetGroupCreationFlow×1,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,desk,35,隐藏群输入选绿色图,steps.csv,36,previewGroupAvatar×1,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,desk,36,重载并导航编辑,steps.csv,37,renderRightPanelMembers×2,0,—
+裁剪关闭及消费,§5.2,合成重放单列,desk,37,合成 pageshow，无结果重放,steps.csv,38,0,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,desk,38,重载并程序选成员，末页未显示,steps.csv,39,renderRightPanelMembers×2 / resetGroupCreationFlow×1,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,desk,39,隐藏群输入选图,steps.csv,40,previewGroupAvatar×1,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,desk,40,导航编辑并保存,steps.csv,41,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,desk,41,再启动建群，末页未显示,steps.csv,42,resetGroupCreationFlow×1,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,desk,42,隐藏群输入选图,steps.csv,43,previewGroupAvatar×1,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,desk,43,直接导航建群末页,steps.csv,44,0,0,—
+建群草稿,§1.1,图片节点与选择值分开,desk,44,重载，启动建群，选择末行成员并点下一步,steps.csv,45,renderRightPanelMembers×2 / resetGroupCreationFlow×1,0,—
+建群草稿,§1.1,图片节点与选择值分开,desk,45,群输入选绿色样图,steps.csv,46,previewGroupAvatar×1,0,—
+建群草稿,§1.1,图片节点与选择值分开,desk,46,导航编辑并保存，未另选个人图,steps.csv,47,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,—
+建群草稿,§1.1,图片节点与选择值分开,desk,47,重新启动建群，选择末行成员并点下一步,steps.csv,48,resetGroupCreationFlow×1,0,—
+建群草稿,§1.1,图片节点与选择值分开,desk,48,重新选绿色群图,steps.csv,49,previewGroupAvatar×1,0,—
+建群草稿,§1.1,图片节点与选择值分开,desk,49,改选紫色群图,steps.csv,50,previewGroupAvatar×1,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,desk,50,重载并打开个人资料,steps.csv,51,renderRightPanelMembers×2,0,—
+实时刷新,§1.2,对端为桌面，重绘指令单列,desk,51,对端建立新一轮详情观察,steps.csv,52,0,0,—
+实时刷新,§1.2,对端为桌面，重绘指令单列,desk,52,选择紫色个人图,steps.csv,53,openAvatarEditor×1,0,—
+实时刷新,§1.2,对端为桌面，重绘指令单列,desk,53,确认裁剪，观察对端,steps.csv,54,syncProfileUi×1 / renderRightPanelMembers×2,handleProfileUpdatedEvent×1,—
+空图回退,§1.4,合成调用，检查相机,desk,54,检查同步后的头像子节点,steps.csv,55,0,0,—
+空图回退,§1.4,合成调用，检查相机,desk,55,直接调用合成空头像同步，对照回退,steps.csv,56,syncProfileUi×1,0,—
+实时刷新,§1.2,对端为桌面，重绘指令单列,desk,56,对端直接调用 updateDetailsPanelRich,steps.csv,57,0,被监测函数 0，直接重绘函数未包裹,updateDetailsPanelRich×1
+准备及旁证,§4,按原表动作读取，未计保持未计,desk,57,重载主页,steps.csv,58,renderRightPanelMembers×2,0,—
+资料保存,§2,本人三处及旧抽屉，保护建群两个子节点,desk,58,编辑页保存，记录直接删除和插入,steps.csv,59,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,—
+资料保存,§2,本人三处及旧抽屉，保护建群两个子节点,desk,59,设置与编辑往返后再次保存,steps.csv,60,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,—
+生日保存,§2,检查相同同步入口,desk,60,保存生日，记录直接写入,steps.csv,61,saveBirthdayFromModal×1 / postProfileForm×1 / syncProfileUi×1,0,—
+裁剪关闭及消费,§5.2,合成重放单列,desk,61,合成 pageshow，检查重放,steps.csv,62,0,0,—
+资料保存,§2,本人三处及旧抽屉，保护建群两个子节点,desk,62,重载后编辑保存，重新装载计数器,steps.csv,63,renderRightPanelMembers×2 / submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,—
+实时刷新,§1.2,对端为桌面，重绘指令单列,desk,63,确认对端右栏可见并命中真实头像,steps.csv,64,0,0,—
+实时刷新,§1.2,对端为桌面，重绘指令单列,desk,64,选择绿色个人图,steps.csv,65,openAvatarEditor×1,0,—
+实时刷新,§1.2,对端为桌面，重绘指令单列,desk,65,确认裁剪返回，再查对端右栏,steps.csv,66,syncProfileUi×1 / renderRightPanelMembers×2,handleProfileUpdatedEvent×1,—
+实时刷新,§1.2,对端为桌面，重绘指令单列,desk,66,对端直接重绘详情再查,steps.csv,67,0,被监测函数 0，直接重绘函数未包裹,updateDetailsPanelRich×1
+本人首屏与菜单,§2,区分展开和首屏写入,mobile,01,登录无头像演示用户，首页加载完成,steps.csv,68,0,0,—
+本人首屏与菜单,§2,区分展开和首屏写入,mobile,02,打开主菜单,steps.csv,69,0,0,—
+本人首屏与菜单,§2,区分展开和首屏写入,mobile,03,关闭菜单并导航到资料编辑,steps.csv,70,0,0,—
+资料保存,§2,本人三处及旧抽屉，保护建群两个子节点,mobile,04,编辑页向隐藏群输入放入蓝色样图,steps.csv,71,previewGroupAvatar×1,0,—
+资料保存,§2,本人三处及旧抽屉，保护建群两个子节点,mobile,05,无个人头像，点击资料保存,steps.csv,72,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,mobile,06,重载首页,steps.csv,73,0,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,mobile,07,直接重置建群流程,steps.csv,74,resetGroupCreationFlow×1,0,—
+裁剪关闭及消费,§5.2,合成重放单列,mobile,08,选择个人图进入裁剪,steps.csv,75,openAvatarEditor×1,0,—
+裁剪关闭及消费,§5.2,合成重放单列,mobile,09,关闭裁剪返回,steps.csv,76,0,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,mobile,10,第二浏览器登录联系人，选中私聊,steps.csv,77,0,renderRightPanelMembers×2,—
+裁剪关闭及消费,§5.2,合成重放单列,mobile,11,选择个人图进入裁剪,steps.csv,78,openAvatarEditor×1,0,—
+裁剪关闭及消费,§5.2,合成重放单列,mobile,12,确认蓝色裁剪，返回后等候,steps.csv,79,syncProfileUi×1,handleProfileUpdatedEvent×1,—
+裁剪关闭及消费,§5.2,合成重放单列,mobile,13,合成 pageshow，模拟已消费后的重放,steps.csv,80,0,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,mobile,14,重载首页,steps.csv,81,0,0,—
+资料保存,§2,本人三处及旧抽屉，保护建群两个子节点,mobile,15,资料页向隐藏群输入放入样图,steps.csv,82,previewGroupAvatar×1,0,—
+资料保存,§2,本人三处及旧抽屉，保护建群两个子节点,mobile,16,已有头像，点击资料保存,steps.csv,83,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,mobile,17,直接导航建群末页,steps.csv,84,0,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,mobile,18,重载并尝试选择成员，未进入末页,steps.csv,85,0,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,mobile,19,隐藏群输入选图,steps.csv,86,previewGroupAvatar×1,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,mobile,20,导航个人编辑,steps.csv,87,0,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,mobile,21,点击资料保存,steps.csv,88,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,mobile,22,直接导航建群末页,steps.csv,89,0,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,mobile,23,重复设置同一文件，未观测 change 回调,steps.csv,90,0,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,mobile,24,直接重置建群流程,steps.csv,91,resetGroupCreationFlow×1,0,—
+生日保存,§2,检查相同同步入口,mobile,25,重载，打开生日弹层并保存演示日期,steps.csv,92,saveBirthdayFromModal×1 / postProfileForm×1 / syncProfileUi×1,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,mobile,26,重载，直接导航建群末页,steps.csv,93,0,0,—
+空图回退,§1.4,合成调用，检查相机,mobile,27,直接调用空图同步，合成字段,steps.csv,94,syncProfileUi×1,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,mobile,28,重载后打开个人编辑,steps.csv,95,0,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,mobile,29,点击资料保存,steps.csv,96,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,mobile,30,启动建群并尝试选择成员，末页未显示,steps.csv,97,resetGroupCreationFlow×1,0,—
+跨页资料与文件,§1.3–1.5,核对文字、文件与内存,mobile,31,隐藏群输入选橙色图,steps.csv,98,previewGroupAvatar×1,0,—
+跨页资料与文件,§1.3–1.5,核对文字、文件与内存,mobile,32,对端准备详情监听，本端选橙色个人图,steps.csv,99,openAvatarEditor×1,0,—
+跨页资料与文件,§1.3–1.5,核对文字、文件与内存,mobile,33,确认裁剪返回，观察对端,steps.csv,100,syncProfileUi×1,handleProfileUpdatedEvent×1,—
+准备及旁证,§4,按原表动作读取，未计保持未计,mobile,34,启动建群，末页未显示,steps.csv,101,resetGroupCreationFlow×1,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,mobile,35,隐藏群输入选绿色图,steps.csv,102,previewGroupAvatar×1,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,mobile,36,重载并导航编辑,steps.csv,103,0,0,—
+裁剪关闭及消费,§5.2,合成重放单列,mobile,37,合成 pageshow，无结果重放,steps.csv,104,0,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,mobile,38,重载并程序选成员，末页未显示,steps.csv,105,resetGroupCreationFlow×1,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,mobile,39,隐藏群输入选图,steps.csv,106,previewGroupAvatar×1,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,mobile,40,导航编辑并保存,steps.csv,107,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,mobile,41,再启动建群，末页未显示,steps.csv,108,resetGroupCreationFlow×1,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,mobile,42,隐藏群输入选图,steps.csv,109,previewGroupAvatar×1,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,mobile,43,直接导航建群末页,steps.csv,110,0,0,—
+建群草稿,§1.1,图片节点与选择值分开,mobile,44,重载，启动建群，选择末行成员并点下一步,steps.csv,111,resetGroupCreationFlow×1,0,—
+建群草稿,§1.1,图片节点与选择值分开,mobile,45,群输入选绿色样图,steps.csv,112,previewGroupAvatar×1,0,—
+建群草稿,§1.1,图片节点与选择值分开,mobile,46,导航编辑并保存，未另选个人图,steps.csv,113,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,—
+建群草稿,§1.1,图片节点与选择值分开,mobile,47,重新启动建群，选择末行成员并点下一步,steps.csv,114,resetGroupCreationFlow×1,0,—
+建群草稿,§1.1,图片节点与选择值分开,mobile,48,重新选绿色群图,steps.csv,115,previewGroupAvatar×1,0,—
+建群草稿,§1.1,图片节点与选择值分开,mobile,49,改选紫色群图,steps.csv,116,previewGroupAvatar×1,0,—
+准备及旁证,§4,按原表动作读取，未计保持未计,mobile,50,重载并打开个人资料,steps.csv,117,0,0,—
+实时刷新,§1.2,对端为桌面，重绘指令单列,mobile,51,对端建立新一轮详情观察,steps.csv,118,0,0,—
+实时刷新,§1.2,对端为桌面，重绘指令单列,mobile,52,选择紫色个人图,steps.csv,119,openAvatarEditor×1,0,—
+实时刷新,§1.2,对端为桌面，重绘指令单列,mobile,53,确认裁剪，观察对端,steps.csv,120,syncProfileUi×1,handleProfileUpdatedEvent×1,—
+空图回退,§1.4,合成调用，检查相机,mobile,54,检查同步后的头像子节点,steps.csv,121,0,0,—
+空图回退,§1.4,合成调用，检查相机,mobile,55,直接调用合成空头像同步，对照回退,steps.csv,122,syncProfileUi×1,0,—
+实时刷新,§1.2,对端为桌面，重绘指令单列,mobile,56,对端直接调用 updateDetailsPanelRich,steps.csv,123,0,被监测函数 0，直接重绘函数未包裹,updateDetailsPanelRich×1
+准备及旁证,§4,按原表动作读取，未计保持未计,mobile,57,重载主页,steps.csv,124,0,0,—
+资料保存,§2,本人三处及旧抽屉，保护建群两个子节点,mobile,58,编辑页保存，记录直接删除和插入,steps.csv,125,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,—
+资料保存,§2,本人三处及旧抽屉，保护建群两个子节点,mobile,59,设置与编辑往返后再次保存,steps.csv,126,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,—
+生日保存,§2,检查相同同步入口,mobile,60,保存生日，记录直接写入,steps.csv,127,saveBirthdayFromModal×1 / postProfileForm×1 / syncProfileUi×1,0,—
+裁剪关闭及消费,§5.2,合成重放单列,mobile,61,合成 pageshow，检查重放,steps.csv,128,0,0,—
+资料保存,§2,本人三处及旧抽屉，保护建群两个子节点,mobile,62,重载后编辑保存，重新装载计数器,steps.csv,129,submitProfileEditForm×1 / postProfileForm×1 / syncProfileUi×1,0,—
+实时刷新,§1.2,对端为桌面，重绘指令单列,mobile,63,确认对端右栏可见并命中真实头像,steps.csv,130,0,0,—
+实时刷新,§1.2,对端为桌面，重绘指令单列,mobile,64,选择绿色个人图,steps.csv,131,openAvatarEditor×1,0,—
+实时刷新,§1.2,对端为桌面，重绘指令单列,mobile,65,确认裁剪返回，再查对端右栏,steps.csv,132,syncProfileUi×1,handleProfileUpdatedEvent×1,—
+实时刷新,§1.2,对端为桌面，重绘指令单列,mobile,66,对端直接重绘详情再查,steps.csv,133,0,被监测函数 0，直接重绘函数未包裹,updateDetailsPanelRich×1
+本人检索快照,§5.3,合成同步并直接渲染,desk,S01,首次加载本人空图，取姓名与检索快照,supplement.csv,2,"[['self', 'call', 'renderRightPanelMembers', None], ['self', 'call', 'renderRightPanelMembers', None], ['self', 'call', 'renderRightPanelMembers', None], ['self', 'call', 'renderRightPanelMembers', None]]",见合并列,见操作
+权限收紧,§5.1,早期粗计与后续匹配分开,desk,S02,独立联系人登录，本人直接调设置接口允许所有人,supplement.csv,3,"[['peer', 'call', 'renderRightPanelMembers', None], ['peer', 'call', 'renderRightPanelMembers', None]]",见合并列,见操作
+跨页资料与文件,§1.3–1.5,核对文字、文件与内存,desk,S03,正常裁剪返回，取四处名称及图片状态,supplement.csv,4,"[['self', 'call', 'openAvatarEditor', None], ['peer', 'call', 'handleProfileUpdatedEvent', 'image'], ['self', 'call', 'syncProfileUi', 'image'], ['self', 'call', 'renderRightPanelMembers', None], ['self', 'call', 'renderRightPanelMembers', None]]",见合并列,见操作
+权限收紧,§5.1,早期粗计与后续匹配分开,desk,S04,对端重载，记录允许时的图片,supplement.csv,5,"[['peer', 'call', 'renderRightPanelMembers', None], ['peer', 'call', 'renderRightPanelMembers', None]]",见合并列,见操作
+权限收紧,§5.1,早期粗计与后续匹配分开,desk,S05,本人直接调设置接口设为无人，等候约 1.8 秒,supplement.csv,6,[],见合并列,见操作
+权限收紧,§5.1,早期粗计与后续匹配分开,desk,S06,对端重载，核对会话和两类模板节点,supplement.csv,7,"[['peer', 'call', 'renderRightPanelMembers', None], ['peer', 'call', 'renderRightPanelMembers', None]]",见合并列,见操作
+权限收紧,§5.1,早期粗计与后续匹配分开,desk,S07,对端打开独立联系人，按图片路径片段粗计,supplement.csv,8,"[['peer', 'call', 'renderRightPanelMembers', None]]",见合并列,见操作
+权限收紧,§5.1,早期粗计与后续匹配分开,desk,S08,对端打开独立群详情，按图片路径片段粗计,supplement.csv,9,"[['peer', 'call', 'renderRightPanelMembers', None]]",见合并列,见操作
+跨页资料与文件,§1.3–1.5,核对文字、文件与内存,desk,S09,本人重载确认名称状态,supplement.csv,10,"[['self', 'call', 'renderRightPanelMembers', None], ['self', 'call', 'renderRightPanelMembers', None]]",见合并列,见操作
+FAB,§5.3,直接调用,desk,S10,直接调用联系人 FAB 新建群函数,supplement.csv,11,"[['self', 'call', 'resetGroupCreationFlow', None]]",见合并列,见操作
+裁剪失败,§5.2,模拟响应,desk,S11,浏览器模拟裁剪 400 JSON 后返回,supplement.csv,12,"[['self', 'call', 'openAvatarEditor', None], ['self', 'call', 'renderRightPanelMembers', None], ['self', 'call', 'renderRightPanelMembers', None]]",见合并列,见操作
+裁剪失败,§5.2,模拟响应,desk,S12,直接再开裁剪页，核对内嵌图及待处理值,supplement.csv,13,[],见合并列,见操作
+裁剪失败,§5.2,模拟响应,desk,S13,关闭并重载，核对清理,supplement.csv,14,"[['self', 'call', 'renderRightPanelMembers', None], ['self', 'call', 'renderRightPanelMembers', None], ['self', 'call', 'renderRightPanelMembers', None], ['self', 'call', 'renderRightPanelMembers', None]]",见合并列,见操作
+确认重入,§5.2,拦截请求，禁止折算保存数,desk,S14,拦截确认及 Enter 的请求,supplement.csv,15,"[['self', 'call', 'openAvatarEditor', None]]",见合并列,见操作
+确认重入,§5.2,拦截请求，禁止折算保存数,desk,S15,关闭后中止未转发请求,supplement.csv,16,"[['self', 'call', 'renderRightPanelMembers', None], ['self', 'call', 'renderRightPanelMembers', None]]",见合并列,见操作
+权限收紧,§5.1,早期粗计与后续匹配分开,desk,S16,本人重载并 GET 回读可见性,supplement.csv,17,"[['self', 'call', 'renderRightPanelMembers', None], ['self', 'call', 'renderRightPanelMembers', None]]",见合并列,见操作
+权限收紧,§5.1,早期粗计与后续匹配分开,desk,S17,对端重载并进入联系人,supplement.csv,18,"[['peer', 'call', 'renderRightPanelMembers', None], ['peer', 'call', 'renderRightPanelMembers', None]]",见合并列,见操作
+权限收紧,§5.1,早期粗计与后续匹配分开,desk,S18,对端调用建群入口打开选人页,supplement.csv,19,"[['peer', 'call', 'resetGroupCreationFlow', None]]",见合并列,见操作
+权限收紧,§5.1,早期粗计与后续匹配分开,desk,S19,对端打开独立联系人,supplement.csv,20,"[['peer', 'call', 'renderRightPanelMembers', None]]",见合并列,见操作
+权限收紧,§5.1,早期粗计与后续匹配分开,desk,S20,对端打开独立群详情,supplement.csv,21,"[['peer', 'call', 'renderRightPanelMembers', None]]",见合并列,见操作
+确认重入,§5.2,拦截请求，禁止折算保存数,desk,S21,再次进入裁剪，点击一次并截留请求,supplement.csv,22,"[['self', 'call', 'renderRightPanelMembers', None], ['self', 'call', 'renderRightPanelMembers', None], ['self', 'call', 'openAvatarEditor', None]]",见合并列,见操作
+确认重入,§5.2,拦截请求，禁止折算保存数,desk,S22,焦点在确认按钮时按一次 Enter，累计计数,supplement.csv,23,[],见合并列,见操作
+确认重入,§5.2,拦截请求，禁止折算保存数,desk,S23,关闭后中止截留请求并重载,supplement.csv,24,"[['self', 'call', 'renderRightPanelMembers', None], ['self', 'call', 'renderRightPanelMembers', None], ['self', 'call', 'renderRightPanelMembers', None], ['self', 'call', 'renderRightPanelMembers', None]]",见合并列,见操作
+候选及选择行,§5.3–5.4,离线合并另查 invite-order.json,desk,S24,对端重载，直接取邀请候选及生成片段,supplement.csv,25,"[['peer', 'call', 'renderRightPanelMembers', None], ['peer', 'call', 'renderRightPanelMembers', None]]",见合并列,见操作
+候选及选择行,§5.3–5.4,离线合并另查 invite-order.json,desk,S25,选择一个成员并进入末页,supplement.csv,26,"[['peer', 'call', 'resetGroupCreationFlow', None]]",见合并列,见操作
+本人检索快照,§5.3,合成同步并直接渲染,desk,S26,本人重载后直接调用检索渲染,supplement.csv,27,"[['self', 'call', 'renderRightPanelMembers', None], ['self', 'call', 'renderRightPanelMembers', None]]",见合并列,见操作
+本人检索快照,§5.3,合成同步并直接渲染,desk,S27,合成空头像触发同步，直接调用检索渲染,supplement.csv,28,"[['self', 'call', 'syncProfileUi', 'empty']]",见合并列,见操作
+本人检索快照,§5.3,合成同步并直接渲染,desk,S28,本人重载后再次核对,supplement.csv,29,"[['self', 'call', 'renderRightPanelMembers', None], ['self', 'call', 'renderRightPanelMembers', None]]",见合并列,见操作
+本人检索快照,§5.3,合成同步并直接渲染,mobile,S01,首次加载本人空图，取姓名与检索快照,supplement.csv,30,[],见合并列,见操作
+权限收紧,§5.1,早期粗计与后续匹配分开,mobile,S02,独立联系人登录，本人直接调设置接口允许所有人,supplement.csv,31,"[['peer', 'call', 'renderRightPanelMembers', None], ['peer', 'call', 'renderRightPanelMembers', None]]",见合并列,见操作
+跨页资料与文件,§1.3–1.5,核对文字、文件与内存,mobile,S03,正常裁剪返回，取四处名称及图片状态,supplement.csv,32,"[['self', 'call', 'openAvatarEditor', None], ['peer', 'call', 'handleProfileUpdatedEvent', 'image'], ['self', 'call', 'syncProfileUi', 'image']]",见合并列,见操作
+权限收紧,§5.1,早期粗计与后续匹配分开,mobile,S04,对端重载，记录允许时的图片,supplement.csv,33,"[['peer', 'call', 'renderRightPanelMembers', None], ['peer', 'call', 'renderRightPanelMembers', None]]",见合并列,见操作
+权限收紧,§5.1,早期粗计与后续匹配分开,mobile,S05,本人直接调设置接口设为无人，等候约 1.8 秒,supplement.csv,34,[],见合并列,见操作
+权限收紧,§5.1,早期粗计与后续匹配分开,mobile,S06,对端重载，核对会话和两类模板节点,supplement.csv,35,"[['peer', 'call', 'renderRightPanelMembers', None], ['peer', 'call', 'renderRightPanelMembers', None]]",见合并列,见操作
+权限收紧,§5.1,早期粗计与后续匹配分开,mobile,S07,对端打开独立联系人，按图片路径片段粗计,supplement.csv,36,"[['peer', 'call', 'renderRightPanelMembers', None]]",见合并列,见操作
+权限收紧,§5.1,早期粗计与后续匹配分开,mobile,S08,对端打开独立群详情，按图片路径片段粗计,supplement.csv,37,"[['peer', 'call', 'renderRightPanelMembers', None]]",见合并列,见操作
+跨页资料与文件,§1.3–1.5,核对文字、文件与内存,mobile,S09,本人重载确认名称状态,supplement.csv,38,[],见合并列,见操作
+FAB,§5.3,直接调用,mobile,S10,直接调用联系人 FAB 新建群函数,supplement.csv,39,"[['self', 'call', 'resetGroupCreationFlow', None]]",见合并列,见操作
+裁剪失败,§5.2,模拟响应,mobile,S11,浏览器模拟裁剪 400 JSON 后返回,supplement.csv,40,"[['self', 'call', 'openAvatarEditor', None]]",见合并列,见操作
+裁剪失败,§5.2,模拟响应,mobile,S12,直接再开裁剪页，核对内嵌图及待处理值,supplement.csv,41,[],见合并列,见操作
+裁剪失败,§5.2,模拟响应,mobile,S13,关闭并重载，核对清理,supplement.csv,42,[],见合并列,见操作
+确认重入,§5.2,拦截请求，禁止折算保存数,mobile,S14,拦截确认及 Enter 的请求,supplement.csv,43,"[['self', 'call', 'openAvatarEditor', None]]",见合并列,见操作
+确认重入,§5.2,拦截请求，禁止折算保存数,mobile,S15,关闭后中止未转发请求,supplement.csv,44,[],见合并列,见操作
+权限收紧,§5.1,早期粗计与后续匹配分开,mobile,S16,本人重载并 GET 回读可见性,supplement.csv,45,[],见合并列,见操作
+权限收紧,§5.1,早期粗计与后续匹配分开,mobile,S17,对端重载并进入联系人,supplement.csv,46,"[['peer', 'call', 'renderRightPanelMembers', None], ['peer', 'call', 'renderRightPanelMembers', None]]",见合并列,见操作
+权限收紧,§5.1,早期粗计与后续匹配分开,mobile,S18,对端调用建群入口打开选人页,supplement.csv,47,"[['peer', 'call', 'resetGroupCreationFlow', None]]",见合并列,见操作
+权限收紧,§5.1,早期粗计与后续匹配分开,mobile,S19,对端打开独立联系人,supplement.csv,48,"[['peer', 'call', 'renderRightPanelMembers', None]]",见合并列,见操作
+权限收紧,§5.1,早期粗计与后续匹配分开,mobile,S20,对端打开独立群详情,supplement.csv,49,"[['peer', 'call', 'renderRightPanelMembers', None]]",见合并列,见操作
+确认重入,§5.2,拦截请求，禁止折算保存数,mobile,S21,再次进入裁剪，点击一次并截留请求,supplement.csv,50,"[['self', 'call', 'openAvatarEditor', None]]",见合并列,见操作
+确认重入,§5.2,拦截请求，禁止折算保存数,mobile,S22,焦点在确认按钮时按一次 Enter，累计计数,supplement.csv,51,[],见合并列,见操作
+确认重入,§5.2,拦截请求，禁止折算保存数,mobile,S23,关闭后中止截留请求并重载,supplement.csv,52,[],见合并列,见操作
+候选及选择行,§5.3–5.4,离线合并另查 invite-order.json,mobile,S24,对端重载，直接取邀请候选及生成片段,supplement.csv,53,"[['peer', 'call', 'renderRightPanelMembers', None], ['peer', 'call', 'renderRightPanelMembers', None]]",见合并列,见操作
+候选及选择行,§5.3–5.4,离线合并另查 invite-order.json,mobile,S25,选择一个成员并进入末页,supplement.csv,54,"[['peer', 'call', 'resetGroupCreationFlow', None]]",见合并列,见操作
+本人检索快照,§5.3,合成同步并直接渲染,mobile,S26,本人重载后直接调用检索渲染,supplement.csv,55,[],见合并列,见操作
+本人检索快照,§5.3,合成同步并直接渲染,mobile,S27,合成空头像触发同步，直接调用检索渲染,supplement.csv,56,"[['self', 'call', 'syncProfileUi', 'empty']]",见合并列,见操作
+本人检索快照,§5.3,合成同步并直接渲染,mobile,S28,本人重载后再次核对,supplement.csv,57,[],见合并列,见操作

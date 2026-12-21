@@ -1,0 +1,376 @@
+{
+  "chromium": "143.0.7499.4",
+  "source": "templates/pages/profile_edit_sidebar.html:261–343",
+  "sha256": "bf4a2fa60fb90a29c6e1935859be6885e0e2d61c8fe0131aaef11d814c4a1773",
+  "cases": [
+    {
+      "target": "edit",
+      "fixture": "<div class=\"main-menu-avatar-wrap\"></div><button id=\"edit\" class=\"profile-edit-avatar\"><span>X</span><span class=\"profile-edit-avatar-icon\"><i></i></span></button><div class=\"drawer-avatar-wrap\"></div>",
+      "result": [
+        {
+          "image": true,
+          "error": null,
+          "targets": [
+            {
+              "key": "main-menu-avatar-wrap",
+              "images": 1,
+              "iconChildren": 0,
+              "children": 1,
+              "text": ""
+            },
+            {
+              "key": "edit",
+              "images": 1,
+              "iconChildren": 1,
+              "children": 2,
+              "text": ""
+            },
+            {
+              "key": "drawer-avatar-wrap",
+              "images": 1,
+              "iconChildren": 0,
+              "children": 1,
+              "text": ""
+            }
+          ]
+        },
+        {
+          "image": false,
+          "error": null,
+          "targets": [
+            {
+              "key": "main-menu-avatar-wrap",
+              "images": 0,
+              "iconChildren": 0,
+              "children": 1,
+              "text": "X"
+            },
+            {
+              "key": "edit",
+              "images": 0,
+              "iconChildren": 0,
+              "children": 1,
+              "text": "X"
+            },
+            {
+              "key": "drawer-avatar-wrap",
+              "images": 0,
+              "iconChildren": 0,
+              "children": 1,
+              "text": "X"
+            }
+          ]
+        },
+        {
+          "image": true,
+          "error": "NotFoundError",
+          "targets": [
+            {
+              "key": "main-menu-avatar-wrap",
+              "images": 1,
+              "iconChildren": 0,
+              "children": 1,
+              "text": ""
+            },
+            {
+              "key": "edit",
+              "images": 0,
+              "iconChildren": 0,
+              "children": 0,
+              "text": ""
+            },
+            {
+              "key": "drawer-avatar-wrap",
+              "images": 0,
+              "iconChildren": 0,
+              "children": 1,
+              "text": "X"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "target": "group",
+      "fixture": "<div class=\"main-menu-avatar-wrap\"></div><button id=\"group\" class=\"profile-edit-avatar\"><span id=\"group-avatar-placeholder\">G</span><img id=\"group-avatar-preview\"><span class=\"profile-edit-avatar-icon\"><i></i></span></button><div class=\"drawer-avatar-wrap\"></div>",
+      "result": [
+        {
+          "image": true,
+          "error": null,
+          "targets": [
+            {
+              "key": "main-menu-avatar-wrap",
+              "images": 1,
+              "iconChildren": 0,
+              "children": 1,
+              "text": ""
+            },
+            {
+              "key": "group",
+              "images": 1,
+              "iconChildren": 1,
+              "children": 2,
+              "text": ""
+            },
+            {
+              "key": "drawer-avatar-wrap",
+              "images": 1,
+              "iconChildren": 0,
+              "children": 1,
+              "text": ""
+            }
+          ]
+        },
+        {
+          "image": false,
+          "error": null,
+          "targets": [
+            {
+              "key": "main-menu-avatar-wrap",
+              "images": 0,
+              "iconChildren": 0,
+              "children": 1,
+              "text": "X"
+            },
+            {
+              "key": "group",
+              "images": 0,
+              "iconChildren": 0,
+              "children": 1,
+              "text": "X"
+            },
+            {
+              "key": "drawer-avatar-wrap",
+              "images": 0,
+              "iconChildren": 0,
+              "children": 1,
+              "text": "X"
+            }
+          ]
+        },
+        {
+          "image": true,
+          "error": "NotFoundError",
+          "targets": [
+            {
+              "key": "main-menu-avatar-wrap",
+              "images": 1,
+              "iconChildren": 0,
+              "children": 1,
+              "text": ""
+            },
+            {
+              "key": "group",
+              "images": 0,
+              "iconChildren": 0,
+              "children": 0,
+              "text": ""
+            },
+            {
+              "key": "drawer-avatar-wrap",
+              "images": 0,
+              "iconChildren": 0,
+              "children": 1,
+              "text": "X"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "target": "both",
+      "fixture": "<div class=\"main-menu-avatar-wrap\"></div><button id=\"edit\" class=\"profile-edit-avatar\"><span>X</span><span class=\"profile-edit-avatar-icon\"><i></i></span></button><button id=\"group\" class=\"profile-edit-avatar\"><span id=\"group-avatar-placeholder\">G</span><img id=\"group-avatar-preview\"><span class=\"profile-edit-avatar-icon\"><i></i></span></button><div class=\"drawer-avatar-wrap\"></div>",
+      "result": [
+        {
+          "image": true,
+          "error": null,
+          "targets": [
+            {
+              "key": "main-menu-avatar-wrap",
+              "images": 1,
+              "iconChildren": 0,
+              "children": 1,
+              "text": ""
+            },
+            {
+              "key": "edit",
+              "images": 1,
+              "iconChildren": 1,
+              "children": 2,
+              "text": ""
+            },
+            {
+              "key": "group",
+              "images": 1,
+              "iconChildren": 1,
+              "children": 2,
+              "text": ""
+            },
+            {
+              "key": "drawer-avatar-wrap",
+              "images": 1,
+              "iconChildren": 0,
+              "children": 1,
+              "text": ""
+            }
+          ]
+        },
+        {
+          "image": false,
+          "error": null,
+          "targets": [
+            {
+              "key": "main-menu-avatar-wrap",
+              "images": 0,
+              "iconChildren": 0,
+              "children": 1,
+              "text": "X"
+            },
+            {
+              "key": "edit",
+              "images": 0,
+              "iconChildren": 0,
+              "children": 1,
+              "text": "X"
+            },
+            {
+              "key": "group",
+              "images": 0,
+              "iconChildren": 0,
+              "children": 1,
+              "text": "X"
+            },
+            {
+              "key": "drawer-avatar-wrap",
+              "images": 0,
+              "iconChildren": 0,
+              "children": 1,
+              "text": "X"
+            }
+          ]
+        },
+        {
+          "image": true,
+          "error": "NotFoundError",
+          "targets": [
+            {
+              "key": "main-menu-avatar-wrap",
+              "images": 1,
+              "iconChildren": 0,
+              "children": 1,
+              "text": ""
+            },
+            {
+              "key": "edit",
+              "images": 0,
+              "iconChildren": 0,
+              "children": 0,
+              "text": ""
+            },
+            {
+              "key": "group",
+              "images": 0,
+              "iconChildren": 0,
+              "children": 1,
+              "text": "X"
+            },
+            {
+              "key": "drawer-avatar-wrap",
+              "images": 0,
+              "iconChildren": 0,
+              "children": 1,
+              "text": "X"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "target": "edit-control",
+      "fixture": "<div class=\"main-menu-avatar-wrap\"></div><button id=\"edit\" class=\"profile-edit-avatar\"><span>X</span><span class=\"profile-edit-avatar-icon\"><i></i></span></button><div class=\"drawer-avatar-wrap\"></div>",
+      "result": [
+        {
+          "image": true,
+          "error": null,
+          "targets": [
+            {
+              "key": "main-menu-avatar-wrap",
+              "images": 1,
+              "iconChildren": 0,
+              "children": 1,
+              "text": ""
+            },
+            {
+              "key": "edit",
+              "images": 1,
+              "iconChildren": 1,
+              "children": 2,
+              "text": ""
+            },
+            {
+              "key": "drawer-avatar-wrap",
+              "images": 1,
+              "iconChildren": 0,
+              "children": 1,
+              "text": ""
+            }
+          ]
+        },
+        {
+          "image": true,
+          "error": null,
+          "targets": [
+            {
+              "key": "main-menu-avatar-wrap",
+              "images": 1,
+              "iconChildren": 0,
+              "children": 1,
+              "text": ""
+            },
+            {
+              "key": "edit",
+              "images": 1,
+              "iconChildren": 1,
+              "children": 2,
+              "text": ""
+            },
+            {
+              "key": "drawer-avatar-wrap",
+              "images": 1,
+              "iconChildren": 0,
+              "children": 1,
+              "text": ""
+            }
+          ]
+        },
+        {
+          "image": true,
+          "error": null,
+          "targets": [
+            {
+              "key": "main-menu-avatar-wrap",
+              "images": 1,
+              "iconChildren": 0,
+              "children": 1,
+              "text": ""
+            },
+            {
+              "key": "edit",
+              "images": 1,
+              "iconChildren": 1,
+              "children": 2,
+              "text": ""
+            },
+            {
+              "key": "drawer-avatar-wrap",
+              "images": 1,
+              "iconChildren": 0,
+              "children": 1,
+              "text": ""
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

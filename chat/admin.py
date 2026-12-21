@@ -1,7 +1,13 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.models import User
+from django.db import transaction
+from django.db.models import F
 from django.utils.translation import gettext_lazy as _
+
+from accounts.avatar_events import invalidate_viewers
+from accounts.forms import ManagedPasswordOnlyForm, StaffPasswordOnlyForm
+from accounts.models import UserProfile
 
 from .models import (
     AdminOperationLog,
@@ -26,11 +32,13 @@ admin.site.index_title = _("注意：后台不存储、不展示消息明文 —
 # ---------------------------------------------------------------------------
 # User admin — manage accounts and enable/disable status
 # ---------------------------------------------------------------------------
+admin.site.password_change_form = StaffPasswordOnlyForm
 admin.site.unregister(User)
 
 
 @admin.register(User)
 class CustomUserAdmin(BaseUserAdmin):
+    change_password_form = ManagedPasswordOnlyForm
     list_display = [
         "id",
         "username",
@@ -42,6 +50,25 @@ class CustomUserAdmin(BaseUserAdmin):
     list_filter = ["is_active", "is_staff", "is_superuser"]
     search_fields = ["username", "email"]
     actions = ["activate_users", "deactivate_users"]
+
+    @transaction.atomic
+    def save_model(self, request, obj, form, change):
+        if not change:
+            return super().save_model(request, obj, form, change)
+        # Match the command lock order. Do not let an unrelated admin edit
+        # restore identity fields from a stale form.
+        current = User.objects.select_for_update().get(pk=obj.pk)
+        fields = {
+            field.name for field in obj._meta.concrete_fields
+            if not field.primary_key and field.name != 'password' and field.name in form.changed_data
+        }
+        changed = any(getattr(current, name) != getattr(obj, name)
+                      for name in fields & {'username', 'first_name', 'last_name'})
+        if fields:
+            obj.save(update_fields=fields)
+        obj.refresh_from_db()
+        if changed:
+            UserProfile.objects.filter(user_id=obj.pk).update(profile_revision=F('profile_revision') + 1)
 
     @admin.action(description=_("Activate selected users"))
     def activate_users(self, request, queryset):
@@ -57,9 +84,16 @@ class CustomUserAdmin(BaseUserAdmin):
         self.message_user(request, _(f"{updated} user(s) activated."))
 
     @admin.action(description=_("Deactivate selected users"))
+    @transaction.atomic
     def deactivate_users(self, request, queryset):
-        updated = queryset.update(is_active=False)
-        for user in queryset:
+        from functools import partial
+        from accounts.avatar_events import notify_subject
+
+        # Bulk update bypasses post_save and can change the admin list filter.
+        users = list(queryset.select_for_update().only('id', 'username'))
+        updated = User.objects.filter(pk__in=[user.pk for user in users]).update(is_active=False)
+        for user in users:
+            transaction.on_commit(partial(notify_subject, user.pk), robust=True)
             AdminOperationLog.objects.create(
                 admin=request.user,
                 action=AdminOperationLog.Action.DEACTIVATE_USER,
@@ -70,8 +104,48 @@ class CustomUserAdmin(BaseUserAdmin):
         self.message_user(request, _(f"{updated} user(s) deactivated."))
 
 
+class _ConversationAvatarAdmin(admin.ModelAdmin):
+    """Capture both sides of an admin change before old relationships disappear."""
+
+    def _audience(self, rows):
+        group_ids = {row.pk if self.model is Conversation else row.conversation_id for row in rows}
+        viewers = set(ConversationMember.objects.filter(
+            conversation_id__in=group_ids, status=ConversationMember.Status.ACTIVE,
+        ).values_list('user_id', flat=True))
+        if self.model is ConversationMember:
+            viewers.update(row.user_id for row in rows)
+        return viewers
+
+    @transaction.atomic
+    def save_model(self, request, obj, form, change):
+        previous = self.model.objects.select_for_update().get(pk=obj.pk) if change else None
+        changed = previous is None or any(
+            getattr(previous, field) != getattr(obj, field) for field in self.avatar_fields
+        )
+        viewers = self._audience([previous]) if changed and previous else set()
+        super().save_model(request, obj, form, change)
+        if changed:
+            invalidate_viewers(viewers | self._audience([obj]))
+
+    @transaction.atomic
+    def delete_model(self, request, obj):
+        current = self.model.objects.select_for_update().get(pk=obj.pk)
+        viewers = self._audience([current])
+        super().delete_model(request, obj)
+        invalidate_viewers(viewers)
+
+    @transaction.atomic
+    def delete_queryset(self, request, queryset):
+        # Freeze the selection so the notification and cascade cover the same rows.
+        selected = list(self.model.objects.select_for_update().filter(pk__in=queryset.values('pk')))
+        viewers = self._audience(selected)
+        super().delete_queryset(request, self.model.objects.filter(pk__in=[row.pk for row in selected]))
+        invalidate_viewers(viewers)
+
+
 @admin.register(Conversation)
-class ConversationAdmin(admin.ModelAdmin):
+class ConversationAdmin(_ConversationAvatarAdmin):
+    avatar_fields = ('type', 'status', 'avatar')
     list_display = [
         "id",
         "name",
@@ -88,7 +162,8 @@ class ConversationAdmin(admin.ModelAdmin):
 
 
 @admin.register(ConversationMember)
-class ConversationMemberAdmin(admin.ModelAdmin):
+class ConversationMemberAdmin(_ConversationAvatarAdmin):
+    avatar_fields = ('conversation_id', 'user_id', 'status')
     list_display = [
         "id",
         "conversation",

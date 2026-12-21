@@ -707,6 +707,7 @@ function renderGroupManageSidebar() {
   renderGroupManageAnnouncement();
   renderGroupManagePendingInvitations();
   renderGroupManageMembers();
+  if (typeof window !== "undefined" && typeof window.decorateTelegramAvatars === "function") window.decorateTelegramAvatars(document.getElementById("right-panel-group-manage-view"));
   if (window.lucide) window.lucide.createIcons();
 }
 
@@ -734,6 +735,7 @@ function renderGroupInviteSidebar() {
   const myRole = document.getElementById("group-invite-my-role");
   if (myRole) myRole.textContent = me ? getRoleTranslation(me.role) : "";
   renderGroupManageInviteList();
+  if (typeof window !== "undefined" && typeof window.decorateTelegramAvatars === "function") window.decorateTelegramAvatars(document.getElementById("right-panel-group-invite-view"));
   if (window.lucide) window.lucide.createIcons();
 }
 
@@ -803,6 +805,7 @@ function renderGroupManageMembers() {
       </div>
     </div>`;
   }).join("") || `<div class="text-xs text-textSecondary text-center py-6">${currentLanguage === "zh" ? "暂无成员" : "No members"}</div>`;
+  if (typeof window !== "undefined" && typeof window.decorateTelegramAvatars === "function") window.decorateTelegramAvatars(list);
 }
 
 async function groupManageApproveInvitation(invitationId) {
@@ -936,6 +939,7 @@ function renderGroupManageInviteList(query) {
       ${actionHtml}
     </div>`;
   }).join("") || `<div class="text-xs text-textSecondary text-center py-4">${cleaned ? _t4("No matching contacts", "没有匹配的联系人", "沒有符合的聯絡人", "一致する連絡先はありません") : _t4("No contacts to invite", "没有可邀请的联系人", "獲得可能な連絡先はありません", "招待できる連絡先はありません")}</div>`;
+  if (typeof window !== "undefined" && typeof window.decorateTelegramAvatars === "function") window.decorateTelegramAvatars(list);
   if (window.lucide) window.lucide.createIcons();
 }
 
@@ -1046,6 +1050,7 @@ function renderPendingGroupInvitations() {
       </div>
     </section>`;
   }).join("");
+  if (typeof window !== "undefined" && typeof window.decorateTelegramAvatars === "function") window.decorateTelegramAvatars(tray);
 }
 
 function renderPendingKeyVerifications() {

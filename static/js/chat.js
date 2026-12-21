@@ -1745,6 +1745,7 @@ function renderRightPanelMembers(conv) {
     `;
     list.appendChild(row);
   });
+  if (typeof window !== "undefined" && typeof window.decorateTelegramAvatars === "function") window.decorateTelegramAvatars(list);
 }
 
 // WebSocket sync, incoming routing & presence extracted to static/js/services/chat-sync.js
@@ -1876,6 +1877,7 @@ async function selectChat(chatId) {
       headerAvatar.style.backgroundColor = conv.avatar_color || '#5c6bc0';
     }
     headerAvatar.className = `chat-header-avatar w-10 h-10 rounded-full text-white flex items-center justify-center font-bold text-sm shadow-sm overflow-hidden`;
+    if (typeof window !== "undefined" && typeof window.decorateTelegramAvatars === "function") window.decorateTelegramAvatars(headerAvatar.parentElement || headerAvatar);
   }
   const headerNameEl = document.getElementById("chat-header-name");
   if (headerNameEl) {
@@ -2117,6 +2119,7 @@ async function updateDetailsPanelRich(conv) {
       avatar.style.backgroundColor = conv.avatar_color || "#5c6bc0";
     }
     avatar.className = "chat-details-avatar";
+    if (typeof window !== "undefined" && typeof window.decorateTelegramAvatars === "function") window.decorateTelegramAvatars(avatar.parentElement || avatar);
   }
 
   if (name) {
@@ -3897,7 +3900,8 @@ function setupEventListeners() {
     const fabMenu = document.getElementById("contacts-fab-menu");
     const fabBtn = document.getElementById("contacts-fab-btn");
     if (fabMenu && !fabMenu.classList.contains("hidden")) {
-      if (fabBtn && !fabBtn.contains(e.target) && !fabMenu.contains(e.target)) {
+      const clickedFabTrigger = e.target && e.target.closest && e.target.closest('[data-ichat-onclick*="toggleContactsFab"]');
+      if (fabBtn && !fabBtn.contains(e.target) && !fabMenu.contains(e.target) && !clickedFabTrigger) {
         closeContactsFab();
       }
     }
@@ -4673,6 +4677,7 @@ function renderTrustList(trusts) {
       '</span>';
     list.appendChild(row);
   });
+  if (typeof window !== "undefined" && typeof window.decorateTelegramAvatars === "function") window.decorateTelegramAvatars(list);
 }
 
 async function refreshSecurityStatus() {
@@ -5003,6 +5008,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   setupInfiniteScroll();
 
   applyLanguage();
+  if (typeof window !== "undefined" && typeof window.decorateTelegramAvatars === "function") window.decorateTelegramAvatars(document);
 });
 
 // Reactive i18n integration powered by static/js/core/i18n.js (window.iChatI18n)

@@ -154,9 +154,15 @@ function renderGroupsSidebar(query) {
     const preview = group.last_message_preview
       ? renderSidebarPreview(group, group.last_message_preview, group.last_message_sender_id)
       : escapeHtml(_t4("Open group chat", "打开群聊", "打開群聊", "グループチャットを開く"));
+    const gradAttr = !group.avatar_url && typeof window !== 'undefined' && typeof window.getTelegramAvatarGrad === 'function'
+      ? ` data-tg-grad="${window.getTelegramAvatarGrad(safeAvatarColor, group.id)}"`
+      : '';
+    const cjkAttr = !group.avatar_url && typeof window !== 'undefined' && typeof window.isCjkMultiInitials === 'function' && window.isCjkMultiInitials(group.initials || group.name)
+      ? ' data-cjk-2="1"'
+      : '';
     return `<div class="groups-sidebar-row" data-group-id="${Number(group.id)}">
       <button type="button" class="groups-sidebar-main" data-ichat-onclick="openGroupFromSidebar(${Number(group.id)})">
-        <span class="groups-sidebar-avatar" style="${avatarStyle}">${avatarInner}</span>
+        <span class="groups-sidebar-avatar"${gradAttr}${cjkAttr} style="${avatarStyle}">${avatarInner}</span>
         <span class="groups-sidebar-copy">
           <span class="groups-sidebar-title">${safeName}</span>
           <span class="groups-sidebar-subtitle">${preview}</span>
@@ -262,13 +268,25 @@ function appendChatItemToSidebar(conv) {
   const safeUnread = escapeHtml(unreadCount);
   const safeAvatarColor = /^#[0-9a-fA-F]{6}$/.test(conv.avatar_color || '') ? conv.avatar_color : '#5c6bc0';
   const directPhoto = conv.type === "group" || conv.is_ai_assistant ? conv.avatar_url : "";
+  var aiSparkleSvg = '<svg class="tg-ai-avatar-glyph" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">'
+    + '<path d="M12 2.5l1.95 5.55L19.5 10l-5.55 1.95L12 17.5l-1.95-5.55L4.5 10l5.55-1.95L12 2.5z"/>'
+    + '<path d="M18.2 14.8l.85 2.35 2.35.85-2.35.85-.85 2.35-.85-2.35-2.35-.85 2.35-.85.85-2.35z"/>'
+    + '</svg>';
   var avatarInner = directPhoto
     ? `<img src="${escapeHtml(conv.avatar_url)}" class="${conv.avatar_fit === 'contain' ? 'ai-model-logo-img' : 'w-full h-full object-cover rounded-full'}">`
-    : safeInitials;
+    : (conv.is_ai_assistant ? aiSparkleSvg : safeInitials);
   var avatarBgStyle = directPhoto
     ? (conv.avatar_fit === 'contain' ? 'background-color: #ffffff' : 'background-color: transparent')
     : `background-color: ${safeAvatarColor}`;
   var avatarExtraClass = conv.avatar_fit === 'contain' ? ' ai-model-avatar flex items-center justify-center' : '';
+  var avatarGradAttr = directPhoto
+    ? ''
+    : (conv.is_ai_assistant
+      ? ' data-tg-grad="ai"'
+      : (typeof window !== 'undefined' && typeof window.getTelegramAvatarGrad === 'function' ? ` data-tg-grad="${window.getTelegramAvatarGrad(safeAvatarColor, conv.id)}"` : ''));
+  var avatarCjkAttr = (!directPhoto && !conv.is_ai_assistant && typeof window !== 'undefined' && typeof window.isCjkMultiInitials === 'function' && window.isCjkMultiInitials(conv.initials))
+    ? ' data-cjk-2="1"'
+    : '';
 
   const isSelectedChat = conv.is_ai_assistant
     ? (typeof activeSpecialChatId !== 'undefined' && activeSpecialChatId === conv.id)
@@ -279,7 +297,7 @@ function appendChatItemToSidebar(conv) {
       class="chat-item-btn telegram-chat-item w-full text-left focus:outline-none relative group select-none ${isSelectedChat ? 'active' : ''}">
 
       <div class="telegram-chat-avatar-wrap">
-        <div class="telegram-chat-avatar${avatarExtraClass}"${conv.type === "single" && !conv.is_ai_assistant ? peerAvatarAttr(conv.peer_id) : ""} style="${avatarBgStyle}; overflow: hidden;">
+        <div class="telegram-chat-avatar${avatarExtraClass}"${conv.type === "single" && !conv.is_ai_assistant ? peerAvatarAttr(conv.peer_id) : ""}${avatarGradAttr}${avatarCjkAttr} style="${avatarBgStyle}; overflow: hidden;">
           ${avatarInner}
         </div>
       </div>
@@ -395,7 +413,11 @@ function appendChatItemToSidebar(conv) {
 }
 
 function renderSidebarPreviewMarkdown(text) {
-  const singleLine = String(text || '').replace(/\s*\r?\n\s*/g, ' ').trim();
+  let singleLine = String(text || '').replace(/\s*\r?\n\s*/g, ' ').trim();
+  const decryptMatch = singleLine.match(/^\[((?:无法解密|無法解密|Cannot decrypt|Unable to decrypt|復号できません)[\s\S]*)\]$/i);
+  if (decryptMatch) {
+    singleLine = decryptMatch[1].replace(/^(无法解密|無法解密|復号できません):\s*/, '$1：');
+  }
   const markdownPayload = getMarkdownPayload(singleLine);
   if (markdownPayload !== null) {
     return renderInlineMarkdown(markdownPayload);

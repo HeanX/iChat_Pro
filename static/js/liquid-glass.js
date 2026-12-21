@@ -463,13 +463,13 @@
       maskContentUnits: 'userSpaceOnUse',
       x: '-80',
       y: '-80',
-      width: '520',
+      width: '720',
       height: '220'
     });
     var maskBgRect = svgEl('rect', {
       x: '-80',
       y: '-80',
-      width: '520',
+      width: '720',
       height: '220',
       fill: '#ffffff'
     });

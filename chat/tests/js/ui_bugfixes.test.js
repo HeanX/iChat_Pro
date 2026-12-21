@@ -137,3 +137,59 @@ test('CSS and translations fix menu hidden specificity (#08), header z-index (#0
   assert.equal((TRANSLATIONS_JS.match(/menu_group_info:/g) || []).length, 4);
   assert.equal((TRANSLATIONS_JS.match(/quick_emojis:/g) || []).length, 4);
 });
+
+test('avatar-gradients.js maps hue buckets, detects multi-char CJK initials, and skips images/AI logos', () => {
+  const AVATAR_GRAD_JS = fs.readFileSync(path.join(__dirname, '../../../static/js/components/avatar-gradients.js'), 'utf8');
+  const makeAvatar = ({ bg = '', text = '', hasImg = false, classes = [], grad = '' } = {}) => {
+    const attrs = new Map();
+    if (grad) attrs.set('data-tg-grad', grad);
+    const classSet = new Set(classes);
+    return {
+      id: '',
+      style: { backgroundColor: bg },
+      textContent: text,
+      classList: { contains: (c) => classSet.has(c) },
+      querySelector: (sel) => (sel === 'img' && hasImg ? {} : null),
+      getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      removeAttribute: (k) => attrs.delete(k),
+      _attrs: attrs,
+    };
+  };
+  const cjk = makeAvatar({ bg: '#f5a623', text: '软件' });
+  const latin = makeAvatar({ bg: '#e94e77', text: 'BO' });
+  const photo = makeAvatar({ bg: '#3390ec', text: 'A', hasImg: true, grad: '' });
+  photo.setAttribute('data-cjk-2', '1');
+  const aiLogo = makeAvatar({ bg: '#ffffff', text: '', classes: ['ai-model-avatar'] });
+  const aiSparkle = makeAvatar({ bg: '#5b6ee1', text: '', grad: 'ai' });
+
+  const ctx = {
+    window: {},
+    document: { querySelectorAll: () => [cjk, latin, photo, aiLogo, aiSparkle] },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(AVATAR_GRAD_JS, ctx);
+
+  const api = ctx.window.iChatAvatarGradients;
+  assert.equal(api.getTelegramAvatarGrad('#ff516a', 'a'), '0');
+  assert.equal(api.getTelegramAvatarGrad('#f5a623', 'b'), '1');
+  assert.equal(api.getTelegramAvatarGrad('#665fff', 'c'), '2');
+  assert.equal(api.getTelegramAvatarGrad('#34c759', 'd'), '3');
+  assert.equal(api.getTelegramAvatarGrad('#28c9b7', 'e'), '4');
+  assert.equal(api.getTelegramAvatarGrad('#2a9ef1', 'f'), '5');
+  assert.equal(api.getTelegramAvatarGrad('#d669ed', 'g'), '6');
+  assert.match(api.getTelegramAvatarGrad('', 'fallback-seed'), /^[0-6]$/);
+  assert.equal(api.isCjkMultiInitials('软件'), true);
+  assert.equal(api.isCjkMultiInitials('BO'), false);
+  assert.equal(api.isCjkMultiInitials('王'), false);
+
+  api.decorateTelegramAvatars();
+  assert.equal(cjk.getAttribute('data-tg-grad'), '1');
+  assert.equal(cjk.getAttribute('data-cjk-2'), '1');
+  assert.equal(latin.getAttribute('data-tg-grad'), '0');
+  assert.equal(latin.getAttribute('data-cjk-2'), null);
+  assert.equal(photo.getAttribute('data-tg-grad'), null);
+  assert.equal(photo.getAttribute('data-cjk-2'), null);
+  assert.equal(aiLogo.getAttribute('data-tg-grad'), null);
+  assert.equal(aiSparkle.getAttribute('data-tg-grad'), 'ai');
+});

@@ -119,7 +119,8 @@ function renderAccountsSwitcher() {
     list.appendChild(card);
   });
 
-  if (window.lucide) window.lucide.createIcons();
+  if (typeof window !== 'undefined' && window.lucide) window.lucide.createIcons();
+  if (typeof window !== 'undefined' && typeof window.decorateTelegramAvatars === 'function') window.decorateTelegramAvatars(list);
 }
 
 function switchGroupSession(url) {
@@ -159,7 +160,8 @@ function addNewAccount() {
 // ============================================================================
 
 function toggleContactsFab(event) {
-  event.stopPropagation();
+  if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+  if (event && typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
   const btn = document.getElementById('contacts-fab-btn');
   const menu = document.getElementById('contacts-fab-menu');
   if (!btn || !menu) return;
@@ -575,6 +577,7 @@ function showSearchEmpty() {
     if (emptyState) emptyState.classList.add('hidden');
     resultsCard.classList.remove('hidden');
     resultsContent.classList.remove('hidden');
+    if (typeof window !== 'undefined' && typeof window.decorateTelegramAvatars === 'function') window.decorateTelegramAvatars(resultsContent);
     return;
   }
 

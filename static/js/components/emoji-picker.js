@@ -141,7 +141,10 @@
       }
     }
     const capsule = activeWindow.querySelector('.chat-input-capsule');
-    if (
+    if (typeof global.innerWidth === 'number' && global.innerWidth <= 767) {
+      picker.style.left = '10px';
+      picker.style.right = '10px';
+    } else if (
       capsule &&
       typeof capsule.getBoundingClientRect === 'function' &&
       typeof activeWindow.getBoundingClientRect === 'function'

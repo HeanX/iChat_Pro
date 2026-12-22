@@ -26,7 +26,7 @@ jobs:
       PYTHONUTF8: '1'
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # GitHub-hosted ephemeral runners only; refuse anything else.
       - name: Enforce GitHub-hosted runner

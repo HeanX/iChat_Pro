@@ -15,7 +15,7 @@
     "test:files": "node --test ../chat/tests/js/desktop_file_io.test.js"
   },
   "devDependencies": {
-    "electron": "^45.7.0",
+    "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
     "rcedit": "^5.0.0"
   },

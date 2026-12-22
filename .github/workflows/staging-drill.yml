@@ -51,7 +51,7 @@ jobs:
       # fetch-depth 2: the rollback leg needs HEAD^ (a known predecessor of the
       # pushed HEAD); the drill refuses to run without it.
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 2
 

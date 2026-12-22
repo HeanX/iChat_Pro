@@ -11,13 +11,13 @@
     "config:generate": "node ./scripts/write-capacitor-config.js"
   },
   "dependencies": {
-    "@capacitor/android": "8.5.3",
-    "@capacitor/app": "8.1.2",
-    "@capacitor/core": "8.5.3",
-    "@capacitor/network": "8.0.1",
-    "@capacitor/preferences": "8.0.1"
+    "@capacitor/android": "9.2.0",
+    "@capacitor/app": "9.0.2",
+    "@capacitor/core": "9.2.0",
+    "@capacitor/network": "9.0.2",
+    "@capacitor/preferences": "9.0.2"
   },
   "devDependencies": {
-    "@capacitor/cli": "8.5.3"
+    "@capacitor/cli": "9.2.0"
   }
 }

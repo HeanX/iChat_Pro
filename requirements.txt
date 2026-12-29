@@ -7,5 +7,5 @@ asgiref==3.13.0
 sqlparse==0.6.1
 tzdata==2026.6
 cryptography==51.0.1
-psycopg[binary]==3.3.10
+psycopg[binary]==3.3.11
 redis==8.2.1
